@@ -1,0 +1,239 @@
+/// In-memory stand-in for the backend. Every datasource reads and writes the
+/// JSON-shaped records below and parses them through the existing models'
+/// `fromJson`, so swapping in a real API later only touches the datasources.
+///
+/// State lives for the lifetime of the app process — a restart reseeds it.
+library;
+
+/// Short artificial latency so loading states still render briefly.
+const Duration mockLatency = Duration(milliseconds: 250);
+
+Future<void> simulateLatency() => Future<void>.delayed(mockLatency);
+
+String _ago({int days = 0, int hours = 0, int minutes = 0}) =>
+    DateTime.now().subtract(Duration(days: days, hours: hours, minutes: minutes)).toIso8601String();
+
+class MockDb {
+  MockDb._();
+
+  // ---------------------------------------------------------------- admin
+
+  static final Map<String, dynamic> admin = {
+    'id': 'user-admin',
+    'email': 'admin@garuda.app',
+    'phone_number': '+919000000001',
+    'full_name': 'Garuda Admin',
+    'role': 'admin',
+  };
+
+  // ---------------------------------------------------------------- users
+
+  static Map<String, dynamic> _user(String id, String name, String role, String phone, String email, int daysAgo,
+          {bool active = true}) =>
+      {
+        'id': id,
+        'email': email,
+        'phone_number': phone,
+        'full_name': name,
+        'role': role,
+        'profile_image_url': '',
+        'is_email_verified': email.isNotEmpty,
+        'is_phone_verified': true,
+        'is_active': active,
+        'created_at': _ago(days: daysAgo),
+      };
+
+  static final List<Map<String, dynamic>> users = [
+    _user('user-admin', 'Garuda Admin', 'admin', '+919000000001', 'admin@garuda.app', 500),
+    _user('user-priya', 'Priya Sharma', 'customer', '+919876543210', 'priya.sharma@example.com', 210),
+    _user('user-rahul', 'Rahul Krishnan', 'customer', '+919900011122', 'rahul.k@example.com', 150),
+    _user('user-meera', 'Meera Subramanian', 'customer', '+919884455667', 'meera.s@example.com', 98),
+    _user('user-vikram', 'Vikram Rao', 'customer', '+919445566778', '', 60),
+    _user('user-ananya', 'Ananya Pillai', 'customer', '+919500123456', 'ananya.p@example.com', 45),
+    _user('user-nikhil', 'Nikhil Varma', 'customer', '+919677788990', '', 12),
+    _user('user-farhan', 'Farhan Ali', 'customer', '+919566778899', 'farhan.ali@example.com', 30, active: false),
+    _user('user-arjun', 'Arjun Mehta', 'restaurant_owner', '+919811122233', 'arjun@spicegarden.in', 380),
+    _user('user-lakshmi', 'Lakshmi Iyer', 'restaurant_owner', '+919822233344', 'lakshmi@dosacorner.in', 360),
+    _user('user-marco', 'Marco D\'Souza', 'restaurant_owner', '+919833344455', 'marco@pizzapiazza.in', 300),
+    _user('user-wei', 'Wei Chen', 'restaurant_owner', '+919844455566', 'wei@dragonwok.in', 280),
+    _user('user-sam', 'Sam Joseph', 'restaurant_owner', '+919855566677', 'sam@burgerbarn.in', 200),
+    _user('user-nisha', 'Nisha Kapoor', 'restaurant_owner', '+919866677788', 'nisha@sweettooth.in', 150),
+    _user('user-selvi', 'Selvi Murugan', 'restaurant_owner', '+919877788899', 'selvi@chettinadkitchen.in', 3),
+    _user('user-karthik', 'Karthik Raja', 'delivery_partner', '+919840012345', 'karthik.raja@example.com', 400),
+    _user('user-sanjay', 'Sanjay Kumar', 'delivery_partner', '+919840098765', 'sanjay.k@example.com', 220),
+    _user('user-ravi', 'Ravi Shankar', 'delivery_partner', '+919840055511', '', 5),
+    _user('user-imran', 'Imran Khan', 'delivery_partner', '+919840066622', 'imran.k@example.com', 2),
+  ];
+
+  // ---------------------------------------------------------- restaurants
+
+  static Map<String, dynamic> _restaurant(String id, String name, String status,
+          {String reason = '', bool active = true, bool accepting = true}) =>
+      {
+        'id': id,
+        'name': name,
+        'city': 'Chennai',
+        'approval_status': status,
+        'rejection_reason': reason,
+        'is_active': active,
+        'is_accepting_orders': accepting,
+      };
+
+  static final List<Map<String, dynamic>> restaurants = [
+    _restaurant('rest-chettinad-kitchen', 'Chettinad Kitchen', 'pending'),
+    _restaurant('rest-tandoor-tales', 'Tandoor Tales', 'pending'),
+    _restaurant('rest-spice-garden', 'Spice Garden', 'approved'),
+    _restaurant('rest-dosa-corner', 'Dosa Corner', 'approved'),
+    _restaurant('rest-pizza-piazza', 'Pizza Piazza', 'approved'),
+    _restaurant('rest-dragon-wok', 'Dragon Wok', 'approved'),
+    _restaurant('rest-burger-barn', 'Burger Barn', 'approved'),
+    _restaurant('rest-sweet-tooth', 'Sweet Tooth', 'approved', accepting: false),
+    _restaurant('rest-quick-bites', 'Quick Bites', 'rejected',
+        reason: 'FSSAI licence number could not be verified.', active: false),
+  ];
+
+  // ------------------------------------------------------ delivery partners
+
+  static Map<String, dynamic> _partner(String id, String name, String phone, String vehicle, String number, String status,
+          {required bool verified, double rating = 0, int deliveries = 0, int daysAgo = 30}) =>
+      {
+        'id': id,
+        'full_name': name,
+        'phone_number': phone,
+        'vehicle_type': vehicle,
+        'vehicle_number': number,
+        'license_number': 'TN${number.replaceAll(' ', '')}',
+        'status': status,
+        'is_verified': verified,
+        'rating_avg': rating,
+        'total_deliveries': deliveries,
+        'created_at': _ago(days: daysAgo),
+      };
+
+  static final List<Map<String, dynamic>> partners = [
+    _partner('dp-karthik', 'Karthik Raja', '+919840012345', 'motorcycle', 'TN 09 AB 4521', 'on_delivery',
+        verified: true, rating: 4.8, deliveries: 342, daysAgo: 400),
+    _partner('dp-sanjay', 'Sanjay Kumar', '+919840098765', 'scooter', 'TN 07 CK 1190', 'online',
+        verified: true, rating: 4.6, deliveries: 198, daysAgo: 220),
+    _partner('dp-ravi', 'Ravi Shankar', '+919840055511', 'bicycle', 'TN 10 RS 0001', 'offline', verified: false, daysAgo: 5),
+    _partner('dp-imran', 'Imran Khan', '+919840066622', 'motorcycle', 'TN 22 IK 7788', 'offline', verified: false, daysAgo: 2),
+  ];
+
+  // -------------------------------------------------------------- orders
+
+  static Map<String, dynamic> _item(String food, int qty, num unit, {String? variant, List<String> addons = const []}) =>
+      {'food_name': food, 'variant_name': variant, 'addon_names': addons, 'quantity': qty, 'line_total': unit * qty};
+
+  static Map<String, dynamic> _order(String number, String restaurant, String customer, String phone, String address,
+      List<Map<String, dynamic>> items, String status, String createdAt,
+      {String paymentMethod = 'online', String? partner, String? partnerPhone, num discount = 0, String? notes}) {
+    final subtotal = items.fold<num>(0, (sum, i) => sum + (i['line_total'] as num));
+    final tax = (subtotal * 0.05).roundToDouble();
+    return {
+      'id': 'order-${number.split('-').last}',
+      'order_number': number,
+      'restaurant_name': restaurant,
+      'items': items,
+      'customer_name': customer,
+      'customer_phone': phone,
+      'delivery_address_text': address,
+      'status': status,
+      'payment_status': status == 'cancelled' ? 'refunded' : (paymentMethod == 'cod' && status != 'delivered' ? 'pending' : 'paid'),
+      'payment_method': paymentMethod,
+      'subtotal': subtotal,
+      'delivery_fee': 30,
+      'tax_amount': tax,
+      'discount_amount': discount,
+      'total_amount': subtotal + 30 + tax - discount,
+      'notes': notes,
+      'created_at': createdAt,
+      'delivery_partner_name': partner,
+      'delivery_partner_phone': partnerPhone,
+    };
+  }
+
+  static const _priyaAddress = 'Flat 4B, Lotus Apartments, 18 Harrington Rd, Chetpet, Chennai, 600031';
+
+  static final List<Map<String, dynamic>> orders = [
+    _order('GRD-1045', 'Spice Garden', 'Rahul Krishnan', '+919900011122', '7 Poes Garden, Teynampet, Chennai 600086',
+        [_item('Chicken Dum Biryani', 2, 280, variant: 'Half', addons: ['Boiled Egg']), _item('Butter Chicken', 1, 320)],
+        'placed', _ago(minutes: 1),
+        notes: 'Less spicy please'),
+    _order('GRD-1044', 'Spice Garden', 'Meera Subramanian', '+919884455667', '22 Luz Church Rd, Mylapore, Chennai 600004',
+        [_item('Paneer Tikka Masala', 1, 260), _item('Butter Naan', 3, 50)], 'accepted', _ago(minutes: 6),
+        paymentMethod: 'cod'),
+    _order('GRD-1042', 'Spice Garden', 'Priya Sharma', '+919876543210', _priyaAddress,
+        [_item('Chicken Dum Biryani', 1, 490, variant: 'Full', addons: ['Extra Raita']), _item('Butter Naan', 2, 50)],
+        'out_for_delivery', _ago(minutes: 28),
+        partner: 'Karthik Raja', partnerPhone: '+919840012345'),
+    _order('GRD-1041', 'Spice Garden', 'Vikram Rao', '+919445566778', '3 Boat Club Rd, R A Puram, Chennai 600028',
+        [_item('Mutton Biryani', 2, 360)], 'preparing', _ago(minutes: 14)),
+    _order('GRD-1040', 'Spice Garden', 'Ananya Pillai', '+919500123456', '18 Kotturpuram Main Rd, Chennai 600085',
+        [_item('Veg Dum Biryani', 1, 200), _item('Butter Naan', 2, 50)], 'ready_for_pickup', _ago(minutes: 32)),
+    _order('GRD-1039', 'Burger Barn', 'Nikhil Varma', '+919677788990', '14 3rd Main Rd, Anna Nagar West, Chennai 600040',
+        [_item('Classic Smash Burger', 2, 279, addons: ['Extra Cheese Slice']), _item('Peri Peri Fries', 1, 129)],
+        'ready_for_pickup', _ago(minutes: 24),
+        paymentMethod: 'cod'),
+    _order('GRD-1038', 'Pizza Piazza', 'Priya Sharma', '+919876543210', _priyaAddress,
+        [_item('Margherita', 1, 559, variant: 'Large 12"', addons: ['Extra Cheese']), _item('Penne Arrabbiata', 1, 279)],
+        'delivered', _ago(days: 1, hours: 3),
+        partner: 'Karthik Raja', partnerPhone: '+919840012345', discount: 50),
+    _order('GRD-1036', 'Spice Garden', 'Suresh Menon', '+919962233445', '9 Greenways Rd, Chennai 600028',
+        [_item('Butter Chicken', 2, 320), _item('Butter Naan', 4, 50)], 'delivered', _ago(hours: 3),
+        partner: 'Karthik Raja', partnerPhone: '+919840012345'),
+    _order('GRD-1035', 'Spice Garden', 'Divya Natarajan', '+919789900112', '41 TTK Rd, Alwarpet, Chennai 600018',
+        [_item('Chicken Dum Biryani', 1, 280, variant: 'Half')], 'delivered', _ago(hours: 5),
+        paymentMethod: 'cod', partner: 'Sanjay Kumar', partnerPhone: '+919840098765'),
+    _order('GRD-1034', 'Dosa Corner', 'Meera Subramanian', '+919884455667', '22 Luz Church Rd, Mylapore, Chennai 600004',
+        [_item('Idli Vada Combo', 2, 90), _item('Filter Coffee', 2, 40)], 'delivered', _ago(hours: 6),
+        partner: 'Sanjay Kumar', partnerPhone: '+919840098765'),
+    _order('GRD-1033', 'Spice Garden', 'Farhan Ali', '+919566778899', '6 Royapettah High Rd, Chennai 600014',
+        [_item('Mutton Biryani', 1, 360)], 'cancelled', _ago(hours: 7)),
+    _order('GRD-1031', 'Dosa Corner', 'Priya Sharma', '+919876543210', _priyaAddress,
+        [_item('Masala Dosa', 2, 110), _item('Filter Coffee', 2, 40)], 'delivered', _ago(days: 3, hours: 10),
+        paymentMethod: 'cod', partner: 'Sanjay Kumar', partnerPhone: '+919840098765'),
+    _order('GRD-1027', 'Dragon Wok', 'Priya Sharma', '+919876543210', _priyaAddress,
+        [_item('Veg Hakka Noodles', 1, 180)], 'cancelled', _ago(days: 6, hours: 2)),
+  ];
+
+  // --------------------------------------------------------------- stats
+
+  static Map<String, dynamic> dashboardStats() {
+    int count(List<Map<String, dynamic>> list, bool Function(Map<String, dynamic>) test) => list.where(test).length;
+    final now = DateTime.now();
+    bool isToday(Map<String, dynamic> o) {
+      final created = DateTime.parse(o['created_at'] as String);
+      return created.year == now.year && created.month == now.month && created.day == now.day;
+    }
+
+    final todays = orders.where(isToday).toList();
+    return {
+      'users': {
+        'customer': count(users, (u) => u['role'] == 'customer'),
+        'restaurant_owner': count(users, (u) => u['role'] == 'restaurant_owner'),
+        'delivery_partner': count(users, (u) => u['role'] == 'delivery_partner'),
+        'admin': count(users, (u) => u['role'] == 'admin'),
+        'total': users.length,
+      },
+      'restaurants': {
+        'pending': count(restaurants, (r) => r['approval_status'] == 'pending'),
+        'approved': count(restaurants, (r) => r['approval_status'] == 'approved'),
+        'rejected': count(restaurants, (r) => r['approval_status'] == 'rejected'),
+        'total': restaurants.length,
+      },
+      'orders': {
+        'active': count(orders, (o) => o['status'] != 'delivered' && o['status'] != 'cancelled'),
+        'today_count': todays.length,
+        'today_revenue': todays
+            .where((o) => o['status'] != 'cancelled')
+            .fold<num>(0, (sum, o) => sum + (o['total_amount'] as num)),
+        'total': orders.length,
+      },
+      'delivery': {
+        'online': count(partners, (p) => p['status'] != 'offline'),
+        'unverified': count(partners, (p) => p['is_verified'] != true),
+        'total': partners.length,
+      },
+    };
+  }
+}

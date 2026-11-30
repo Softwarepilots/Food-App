@@ -1,37 +1,41 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
-import '../../../../core/network/api_response.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../models/user_model.dart';
 
 class AuthRemoteDataSource {
-  final Dio _dio;
-
   AuthRemoteDataSource(this._dio);
 
-  Future<AuthResultModel> login({required String email, required String password}) async {
-    try {
-      final response = await _dio.post(ApiConstants.login, data: {'email': email, 'password': password});
-      return AuthResultModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  final Dio _dio;
 
-  Future<void> logout(String refreshToken) async {
-    try {
-      await _dio.post(ApiConstants.logout, data: {'refresh': refreshToken});
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #4 POST /auth/login/ `{ email, password }` → `{ user, access, refresh }`.
+  /// Wrong credentials → [UnauthorizedException]. A non-admin or deactivated account →
+  /// 403 [ServerException] with the server's message, and no tokens are issued.
+  Future<AuthResultModel> login({
+    required String email,
+    required String password,
+  }) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.login,
+      // role: the server refuses non-admins with 403 and issues no tokens.
+      data: {'email': email.trim(), 'password': password, 'role': 'admin'},
+    );
+    return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
 
-  Future<UserModel> getCurrentUser() async {
-    try {
-      final response = await _dio.get(ApiConstants.me);
-      return UserModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #6 POST /auth/logout/ `{ refresh }`: revokes this device's refresh token.
+  Future<void> logout(String refreshToken) => apiCall(() async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.logout,
+      data: {'refresh': refreshToken},
+    );
+  });
+
+  /// #7 GET /auth/me/ → the signed-in user. The Splash uses it to check the stored
+  /// session still works and still belongs to an admin.
+  Future<UserModel> getCurrentUser() => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.me);
+    return UserModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
 }

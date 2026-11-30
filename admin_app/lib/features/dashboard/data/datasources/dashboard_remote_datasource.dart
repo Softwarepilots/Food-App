@@ -1,20 +1,21 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
-import '../../../../core/network/api_response.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../models/dashboard_stats_model.dart';
 
 class DashboardRemoteDataSource {
-  final Dio _dio;
-
   DashboardRemoteDataSource(this._dio);
 
-  Future<DashboardStatsModel> getStats() async {
-    try {
-      final response = await _dio.get(ApiConstants.dashboardStats);
-      return DashboardStatsModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  final Dio _dio;
+
+  /// #44 GET /dashboard/stats/ → `{ users, restaurants, orders, delivery }` (16 figures).
+  Future<DashboardStatsModel> getStats() => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.dashboardStats,
+    );
+    return DashboardStatsModel.fromJson(
+      res.data!['data'] as Map<String, dynamic>,
+    );
+  });
 }

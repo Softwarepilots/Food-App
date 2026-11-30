@@ -1,0 +1,27 @@
+import '../../../../core/mock/mock_db.dart';
+import '../../../../core/network/api_response.dart';
+import '../models/admin_user_model.dart';
+
+class AdminUsersRemoteDataSource {
+  Future<PaginatedResult<AdminUserModel>> getUsers({String? role, String? search}) async {
+    await simulateLatency();
+    final query = search?.trim().toLowerCase() ?? '';
+    return PaginatedResult.single(
+      MockDb.users
+          .where((u) => role == null || u['role'] == role)
+          .where((u) =>
+              query.isEmpty ||
+              (u['full_name'] as String).toLowerCase().contains(query) ||
+              (u['email'] as String).toLowerCase().contains(query) ||
+              (u['phone_number'] as String).contains(query))
+          .map(AdminUserModel.fromJson)
+          .toList(),
+    );
+  }
+
+  Future<AdminUserModel> setActive(String userId, bool isActive) async {
+    await simulateLatency();
+    final json = MockDb.users.firstWhere((u) => u['id'] == userId)..['is_active'] = isActive;
+    return AdminUserModel.fromJson(json);
+  }
+}

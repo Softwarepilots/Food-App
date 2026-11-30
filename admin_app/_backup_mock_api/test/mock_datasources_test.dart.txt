@@ -1,0 +1,58 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:garuda_admin/features/dashboard/data/datasources/dashboard_remote_datasource.dart';
+import 'package:garuda_admin/features/delivery_partners/data/datasources/delivery_partner_admin_remote_datasource.dart';
+import 'package:garuda_admin/features/orders/data/datasources/admin_order_remote_datasource.dart';
+import 'package:garuda_admin/features/restaurants/data/datasources/restaurant_admin_remote_datasource.dart';
+import 'package:garuda_admin/features/users/data/datasources/admin_users_remote_datasource.dart';
+
+/// Exercises every mock datasource call so seed data that no longer parses
+/// through the models' `fromJson` fails here instead of on a screen.
+void main() {
+  test('admin flows parse, filter and mutate', () async {
+    final stats = await DashboardRemoteDataSource().getStats();
+    expect(stats.restaurants.pending, 2);
+    expect(stats.orders.todayRevenue, greaterThan(0));
+
+    final restaurants = RestaurantAdminRemoteDataSource();
+    final pending = (await restaurants.getRestaurants(
+      approvalStatus: 'pending',
+    )).items;
+    expect(
+      (await restaurants.approve(pending.first.id)).approvalStatus,
+      'approved',
+    );
+    expect(
+      (await restaurants.reject(
+        pending.last.id,
+        'Incomplete documents',
+      )).rejectionReason,
+      'Incomplete documents',
+    );
+    expect(
+      (await DashboardRemoteDataSource().getStats()).restaurants.pending,
+      0,
+    );
+
+    final users = AdminUsersRemoteDataSource();
+    expect(
+      (await users.getUsers(role: 'delivery_partner')).items,
+      hasLength(4),
+    );
+    expect(
+      (await users.getUsers(search: 'priya')).items.single.fullName,
+      'Priya Sharma',
+    );
+    expect((await users.setActive('user-farhan', true)).isActive, isTrue);
+
+    final partners = DeliveryPartnerAdminRemoteDataSource();
+    final unverified = (await partners.getPartners(isVerified: false)).items;
+    expect(
+      (await partners.setVerified(unverified.first.id, true)).isVerified,
+      isTrue,
+    );
+
+    final orders = AdminOrderRemoteDataSource();
+    expect((await orders.getOrders()).items, isNotEmpty);
+    expect((await orders.getOrders(status: 'cancelled')).items, hasLength(2));
+  });
+}

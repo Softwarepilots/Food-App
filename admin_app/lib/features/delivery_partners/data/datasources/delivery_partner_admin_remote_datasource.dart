@@ -1,34 +1,53 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/delivery_partner_admin_model.dart';
 
 class DeliveryPartnerAdminRemoteDataSource {
-  final Dio _dio;
-
   DeliveryPartnerAdminRemoteDataSource(this._dio);
 
-  Future<PaginatedResult<DeliveryPartnerAdminModel>> getPartners({bool? isVerified}) async {
-    try {
-      final response = await _dio.get(ApiConstants.adminDeliveryPartners, queryParameters: {
-        'is_verified': ?isVerified,
-      });
-      return PaginatedResult.fromJson(
-        response.data as Map<String, dynamic>,
-        (json) => DeliveryPartnerAdminModel.fromJson(json),
-      );
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  final Dio _dio;
 
-  Future<DeliveryPartnerAdminModel> setVerified(String partnerId, bool isVerified) async {
-    try {
-      final response = await _dio.post(ApiConstants.verifyDeliveryPartner(partnerId), data: {'is_verified': isVerified});
-      return DeliveryPartnerAdminModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #50 GET /delivery/admin/partners/ `?is_verified` → riders, newest first.
+  // ponytail: one page of 100 (the API max); add paging when there are more riders.
+  Future<PaginatedResult<DeliveryPartnerAdminModel>> getPartners({
+    bool? isVerified,
+  }) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.adminPartners,
+      queryParameters: {'is_verified': ?isVerified, 'page_size': 100},
+    );
+    final items = (res.data!['data'] as List<dynamic>)
+        .map(
+          (json) =>
+              DeliveryPartnerAdminModel.fromJson(json as Map<String, dynamic>),
+        )
+        .toList();
+    final meta = res.data!['meta'] as Map<String, dynamic>?;
+    return PaginatedResult(
+      items: items,
+      meta: ApiMeta(
+        count: meta?['count'] as int? ?? items.length,
+        next: meta?['next'] as String?,
+        previous: meta?['previous'] as String?,
+      ),
+    );
+  });
+
+  /// #51 POST /delivery/admin/partners/{id}/verify/ `{ is_verified }` → the updated row.
+  /// The server writes an audit row; unverifying a rider on a delivery is a 409.
+  Future<DeliveryPartnerAdminModel> setVerified(
+    String partnerId,
+    bool isVerified,
+  ) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.verifyPartner(partnerId),
+      data: {'is_verified': isVerified},
+    );
+    return DeliveryPartnerAdminModel.fromJson(
+      res.data!['data'] as Map<String, dynamic>,
+    );
+  });
 }

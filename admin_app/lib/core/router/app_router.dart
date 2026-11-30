@@ -40,8 +40,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         return isAuthRoute ? null : RoutePaths.login;
       }
 
-      // Authenticated — the role check already happened inside login(), so
-      // by the time we reach AuthStatus.authenticated the user is an admin.
+      // Authenticated means admin: login refuses other roles on the server (#4 role: admin)
+      // and the Splash's /auth/me/ check logs out any non-admin stored session.
       if (currentPath == RoutePaths.splash || isAuthRoute) {
         return RoutePaths.dashboard;
       }

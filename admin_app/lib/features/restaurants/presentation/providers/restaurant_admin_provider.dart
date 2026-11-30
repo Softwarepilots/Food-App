@@ -2,13 +2,14 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
-import '../../../../core/providers/core_providers.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../data/datasources/restaurant_admin_remote_datasource.dart';
 import '../../data/models/restaurant_admin_model.dart';
 
-final restaurantAdminRemoteDataSourceProvider = Provider<RestaurantAdminRemoteDataSource>((ref) {
-  return RestaurantAdminRemoteDataSource(ref.watch(dioProvider));
-});
+final restaurantAdminRemoteDataSourceProvider =
+    Provider<RestaurantAdminRemoteDataSource>((ref) {
+      return RestaurantAdminRemoteDataSource(ref.watch(dioProvider));
+    });
 
 /// `null` means "All" — no `approval_status` filter is sent to the API.
 enum RestaurantApprovalFilter { all, pending, approved, rejected }
@@ -93,17 +94,24 @@ class RestaurantAdminListNotifier extends Notifier<RestaurantAdminListState> {
           .getRestaurants(approvalStatus: state.filter.apiValue);
       state = state.copyWith(restaurants: result.items, isLoading: false);
     } catch (e) {
-      state = state.copyWith(isLoading: false, failure: Failure.fromException(e));
+      state = state.copyWith(
+        isLoading: false,
+        failure: Failure.fromException(e),
+      );
     }
   }
 
   Future<void> approve(String restaurantId) async {
-    final updated = await ref.read(restaurantAdminRemoteDataSourceProvider).approve(restaurantId);
+    final updated = await ref
+        .read(restaurantAdminRemoteDataSourceProvider)
+        .approve(restaurantId);
     _replace(updated);
   }
 
   Future<void> reject(String restaurantId, String reason) async {
-    final updated = await ref.read(restaurantAdminRemoteDataSourceProvider).reject(restaurantId, reason);
+    final updated = await ref
+        .read(restaurantAdminRemoteDataSourceProvider)
+        .reject(restaurantId, reason);
     _replace(updated);
   }
 
@@ -112,15 +120,23 @@ class RestaurantAdminListNotifier extends Notifier<RestaurantAdminListState> {
     // approved restaurant while viewing "Pending"), drop it from the list
     // instead of leaving a stale row; otherwise swap it in place.
     final filterValue = state.filter.apiValue;
-    final stillMatches = filterValue == null || updated.approvalStatus == filterValue;
+    final stillMatches =
+        filterValue == null || updated.approvalStatus == filterValue;
     state = state.copyWith(
       restaurants: stillMatches
-          ? [for (final r in state.restaurants) if (r.id == updated.id) updated else r]
-          : [for (final r in state.restaurants) if (r.id != updated.id) r],
+          ? [
+              for (final r in state.restaurants)
+                if (r.id == updated.id) updated else r,
+            ]
+          : [
+              for (final r in state.restaurants)
+                if (r.id != updated.id) r,
+            ],
     );
   }
 }
 
-final restaurantAdminListProvider = NotifierProvider<RestaurantAdminListNotifier, RestaurantAdminListState>(
-  RestaurantAdminListNotifier.new,
-);
+final restaurantAdminListProvider =
+    NotifierProvider<RestaurantAdminListNotifier, RestaurantAdminListState>(
+      RestaurantAdminListNotifier.new,
+    );

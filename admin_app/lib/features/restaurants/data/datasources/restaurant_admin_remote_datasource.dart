@@ -1,40 +1,61 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/restaurant_admin_model.dart';
 
 class RestaurantAdminRemoteDataSource {
-  final Dio _dio;
-
   RestaurantAdminRemoteDataSource(this._dio);
 
-  Future<PaginatedResult<RestaurantAdminModel>> getRestaurants({String? approvalStatus}) async {
-    try {
-      final response = await _dio.get(ApiConstants.adminRestaurants, queryParameters: {
-        'approval_status': ?approvalStatus,
+  final Dio _dio;
+
+  /// #45 GET /restaurants/admin/all/ `?approval_status` → first page, newest first.
+  Future<PaginatedResult<RestaurantAdminModel>> getRestaurants({
+    String? approvalStatus,
+  }) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.adminRestaurants,
+      queryParameters: {'approval_status': ?approvalStatus},
+    );
+    final body = res.data!;
+    final items = (body['data'] as List<dynamic>)
+        .map(
+          (json) => RestaurantAdminModel.fromJson(json as Map<String, dynamic>),
+        )
+        .toList();
+    final meta = body['meta'] as Map<String, dynamic>?;
+    return PaginatedResult(
+      items: items,
+      meta: ApiMeta(
+        count: meta?['count'] as int? ?? items.length,
+        next: meta?['next'] as String?,
+        previous: meta?['previous'] as String?,
+      ),
+    );
+  });
+
+  /// #46 POST /restaurants/{id}/approve/ → the row, now `approved`. The server writes an
+  /// `admin_audit_logs` row in the same transaction; a restaurant that isn't pending gives 409.
+  Future<RestaurantAdminModel> approve(String restaurantId) =>
+      apiCall(() async {
+        final res = await _dio.post<Map<String, dynamic>>(
+          ApiEndpoints.approveRestaurant(restaurantId),
+        );
+        return RestaurantAdminModel.fromJson(
+          res.data!['data'] as Map<String, dynamic>,
+        );
       });
-      return PaginatedResult.fromJson(response.data as Map<String, dynamic>, (json) => RestaurantAdminModel.fromJson(json));
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
 
-  Future<RestaurantAdminModel> approve(String restaurantId) async {
-    try {
-      final response = await _dio.post(ApiConstants.approveRestaurant(restaurantId));
-      return RestaurantAdminModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
-
-  Future<RestaurantAdminModel> reject(String restaurantId, String reason) async {
-    try {
-      final response = await _dio.post(ApiConstants.rejectRestaurant(restaurantId), data: {'reason': reason});
-      return RestaurantAdminModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #47 POST /restaurants/{id}/reject/ `{ reason }` → the row, now `rejected`. Audited like #46.
+  Future<RestaurantAdminModel> reject(String restaurantId, String reason) =>
+      apiCall(() async {
+        final res = await _dio.post<Map<String, dynamic>>(
+          ApiEndpoints.rejectRestaurant(restaurantId),
+          data: {'reason': reason.trim()},
+        );
+        return RestaurantAdminModel.fromJson(
+          res.data!['data'] as Map<String, dynamic>,
+        );
+      });
 }

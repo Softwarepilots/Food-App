@@ -1,0 +1,9 @@
+import '../../../../core/mock/mock_db.dart';
+import '../models/dashboard_stats_model.dart';
+
+class DashboardRemoteDataSource {
+  Future<DashboardStatsModel> getStats() async {
+    await simulateLatency();
+    return DashboardStatsModel.fromJson(MockDb.dashboardStats());
+  }
+}

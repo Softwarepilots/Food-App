@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/providers/core_providers.dart';
+import '../../../../core/network/dio_client.dart';
+
 import '../../data/datasources/dashboard_remote_datasource.dart';
 import '../../data/models/dashboard_stats_model.dart';
 
@@ -15,7 +16,8 @@ class DashboardStatsNotifier extends AsyncNotifier<DashboardStatsModel> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncValue.loading();
+    // N9: keep the old figures on screen while refreshing instead of blanking the page.
+    state = const AsyncLoading<DashboardStatsModel>().copyWithPrevious(state);
     state = await AsyncValue.guard(() => ref.read(dashboardRemoteDataSourceProvider).getStats());
   }
 }

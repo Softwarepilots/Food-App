@@ -1,0 +1,45 @@
+import 'package:flutter/foundation.dart';
+
+/// Every backend path in one place. Paths match docs/api-db/README.md section 2 exactly
+/// (trailing slash included); the /api/v1 prefix lives in [baseUrl].
+class ApiEndpoints {
+  ApiEndpoints._();
+
+  /// Override per build: flutter run --dart-define=API_URL=https://api.garuda.in/api/v1.
+  /// Defaults: web -> localhost, Android emulator -> 10.0.2.2 (the host machine).
+  static const String _fromEnv = String.fromEnvironment('API_URL');
+  static String get baseUrl {
+    if (_fromEnv.isNotEmpty) return _fromEnv;
+    return kIsWeb
+        ? 'http://localhost:8000/api/v1'
+        : 'http://10.0.2.2:8000/api/v1';
+  }
+
+  // Auth (#4, #5, #6, #7). Admins are never self-registered, so there is no register path.
+  static const String login = '/auth/login/';
+  static const String tokenRefresh = '/auth/token/refresh/';
+  static const String logout = '/auth/logout/';
+  static const String me = '/auth/me/';
+
+  // Admin users (#48, #49)
+  static const String adminUsers = '/auth/admin/users/';
+  static String adminUserStatus(String id) => '/auth/admin/users/$id/status/';
+
+  // Restaurant approvals (#45-#47)
+  static const String adminRestaurants = '/restaurants/admin/all/';
+  static String approveRestaurant(String id) => '/restaurants/$id/approve/';
+  static String rejectRestaurant(String id) => '/restaurants/$id/reject/';
+
+  // Riders (#50, #51)
+  static const String adminPartners = '/delivery/admin/partners/';
+  static String verifyPartner(String riderId) =>
+      '/delivery/admin/partners/$riderId/verify/';
+
+  // Dashboard (#44) and all orders (#52)
+  static const String dashboardStats = '/dashboard/stats/';
+  static const String adminOrders = '/orders/admin/all/';
+
+  /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
+  /// not an expired session, so the interceptor must not try to refresh.
+  static const Set<String> public = {login, tokenRefresh};
+}

@@ -1,0 +1,27 @@
+import '../../../../core/mock/mock_db.dart';
+import '../../../../core/network/api_response.dart';
+import '../models/restaurant_admin_model.dart';
+
+class RestaurantAdminRemoteDataSource {
+  Future<PaginatedResult<RestaurantAdminModel>> getRestaurants({String? approvalStatus}) async {
+    await simulateLatency();
+    return PaginatedResult.single(
+      MockDb.restaurants
+          .where((r) => approvalStatus == null || r['approval_status'] == approvalStatus)
+          .map(RestaurantAdminModel.fromJson)
+          .toList(),
+    );
+  }
+
+  Future<RestaurantAdminModel> approve(String restaurantId) => _setApproval(restaurantId, 'approved', '');
+
+  Future<RestaurantAdminModel> reject(String restaurantId, String reason) => _setApproval(restaurantId, 'rejected', reason);
+
+  Future<RestaurantAdminModel> _setApproval(String restaurantId, String status, String reason) async {
+    await simulateLatency();
+    final json = MockDb.restaurants.firstWhere((r) => r['id'] == restaurantId)
+      ..['approval_status'] = status
+      ..['rejection_reason'] = reason;
+    return RestaurantAdminModel.fromJson(json);
+  }
+}
