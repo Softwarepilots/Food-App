@@ -15,5 +15,10 @@ abstract class AuthRepository {
 
   Future<UserModel> getCurrentUser();
 
-  Future<UserModel> updateProfile({required String fullName, required String phoneNumber});
+  /// [otp] is needed only when [phoneNumber] changes: the code #1 sent to the new number.
+  Future<UserModel> updateProfile({
+    required String fullName,
+    required String phoneNumber,
+    String? otp,
+  });
 }

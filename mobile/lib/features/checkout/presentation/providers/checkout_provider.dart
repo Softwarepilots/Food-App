@@ -1,10 +1,12 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../cart/data/models/cart_item_model.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
 import '../../../orders/data/models/order_model.dart';
+import '../../../orders/presentation/providers/order_list_provider.dart';
 import '../../../orders/presentation/providers/order_repository_provider.dart';
 
 enum PaymentMethod { cashOnDelivery, online }
@@ -52,6 +54,10 @@ class CheckoutState extends Equatable {
 }
 
 class CheckoutNotifier extends Notifier<CheckoutState> {
+  /// One key per order attempt. Kept after a failure, so a retry after a timeout returns
+  /// the order the server may already have placed instead of a duplicate (#24).
+  String? _idempotencyKey;
+
   @override
   CheckoutState build() => const CheckoutState();
 
@@ -80,6 +86,7 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
   Future<OrderModel> placeOrder({required String addressId}) async {
     final cart = ref.read(cartProvider);
     state = state.copyWith(isPlacingOrder: true, clearFailure: true);
+    final key = _idempotencyKey ??= const Uuid().v4();
     try {
       final order = await ref.read(orderRepositoryProvider).createOrder(
             restaurantId: cart.restaurantId!,
@@ -87,8 +94,11 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
             items: _itemsPayload(cart.items),
             paymentMethod: state.paymentMethod.apiValue,
             notes: state.notes,
+            idempotencyKey: key,
           );
+      _idempotencyKey = null;
       ref.read(cartProvider.notifier).clear();
+      ref.invalidate(orderListProvider); // the new order shows on My Orders straight away (N24)
       state = state.copyWith(isPlacingOrder: false, placedOrder: order);
       return order;
     } catch (e) {

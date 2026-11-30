@@ -6,6 +6,7 @@ import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../widgets/phone_otp_dialog.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
@@ -39,18 +40,36 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSaving = true);
     try {
-      await ref.read(authProvider.notifier).updateProfile(
-            fullName: _fullNameController.text.trim(),
-            phoneNumber: _phoneController.text.trim(),
-          );
+      final auth = ref.read(authProvider.notifier);
+      final phoneNumber = _phoneController.text.trim();
+      String? otp;
+      // A new number is the new login, so prove it first: #1 sends a code to it (N14).
+      if (phoneNumber != ref.read(authProvider).user?.phoneNumber) {
+        await auth.requestOtp(phoneNumber);
+        if (!mounted) return;
+        otp = await showDialog<String>(
+          context: context,
+          builder: (_) => PhoneOtpDialog(phoneNumber: phoneNumber),
+        );
+        if (otp == null) return; // cancelled: nothing saved
+      }
+      await auth.updateProfile(
+        fullName: _fullNameController.text.trim(),
+        phoneNumber: phoneNumber,
+        otp: otp,
+      );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile updated')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Profile updated')));
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (!mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failure.message)));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -70,7 +89,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               AppTextField(
                 controller: _fullNameController,
                 label: 'Full name',
-                validator: (value) => Validators.required(value, fieldName: 'Full name'),
+                validator: (value) =>
+                    Validators.required(value, fieldName: 'Full name'),
               ),
               const SizedBox(height: 16),
               AppTextField(
@@ -80,7 +100,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 validator: Validators.phone,
               ),
               const SizedBox(height: 32),
-              AppButton(label: 'Save changes', isLoading: _isSaving, onPressed: _save),
+              AppButton(
+                label: 'Save changes',
+                isLoading: _isSaving,
+                onPressed: _save,
+              ),
             ],
           ),
         ),

@@ -1,0 +1,51 @@
+import 'package:flutter/foundation.dart';
+
+/// Every backend path in one place. Paths match docs/api-db/README.md section 2 exactly
+/// (trailing slash included); the /api/v1 prefix lives in [baseUrl].
+class ApiEndpoints {
+  ApiEndpoints._();
+
+  /// Override per build: flutter run --dart-define=API_URL=https://api.garuda.in/api/v1.
+  /// Defaults: web -> localhost, Android emulator -> 10.0.2.2 (the host machine).
+  static const String _fromEnv = String.fromEnvironment('API_URL');
+  static String get baseUrl {
+    if (_fromEnv.isNotEmpty) return _fromEnv;
+    return kIsWeb
+        ? 'http://localhost:8000/api/v1'
+        : 'http://10.0.2.2:8000/api/v1';
+  }
+
+  // Auth (#1, #2, #5-#8). Customers sign in with phone + OTP only.
+  static const String otpRequest = '/auth/otp/request/';
+  static const String otpVerify = '/auth/otp/verify/';
+  static const String tokenRefresh = '/auth/token/refresh/';
+  static const String logout = '/auth/logout/';
+  static const String me = '/auth/me/';
+
+  // Addresses (#9-#12)
+  static const String addresses = '/auth/addresses/';
+  static String address(String id) => '/auth/addresses/$id/';
+
+  // Restaurants, customer side (#13, #14, #17, #18)
+  static const String restaurants = '/restaurants/';
+  static const String restaurantCategories = '/restaurants/categories/';
+  static const String favorites = '/restaurants/favorites/';
+  static String favorite(String restaurantId) =>
+      '/restaurants/$restaurantId/favorite/';
+  static String restaurant(String id) => '/restaurants/$id/';
+
+  // Menu, customer side (#19, #20)
+  static String foodReviews(String foodId) => '/menu/foods/$foodId/reviews/';
+  static String restaurantMenu(String restaurantId) =>
+      '/menu/restaurants/$restaurantId/menu/';
+
+  // Orders, customer side (#24-#28)
+  static const String orders = '/orders/';
+  static String order(String id) => '/orders/$id/';
+  static String cancelOrder(String id) => '/orders/$id/cancel/';
+  static String orderReview(String id) => '/orders/$id/review/';
+
+  /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
+  /// not an expired session, so the interceptor must not try to refresh.
+  static const Set<String> public = {otpRequest, otpVerify, tokenRefresh};
+}

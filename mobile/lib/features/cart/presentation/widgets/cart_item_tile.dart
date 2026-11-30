@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/formatters.dart';
@@ -69,7 +70,10 @@ class CartItemTile extends StatelessWidget {
                     Text('${item.quantity}', style: AppTextStyles.bodyMedium),
                     IconButton(
                       icon: const Icon(Icons.add, size: 18, color: AppColors.primary),
-                      onPressed: () => onQuantityChanged(item.quantity + 1),
+                      // N17: same cap as Food Details and the server (1-20 per line).
+                      onPressed: item.quantity < AppConstants.maxItemQuantity
+                          ? () => onQuantityChanged(item.quantity + 1)
+                          : null,
                     ),
                   ],
                 ),

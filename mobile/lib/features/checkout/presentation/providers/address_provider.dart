@@ -2,13 +2,15 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
-import '../../../../core/providers/core_providers.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../data/datasources/address_remote_datasource.dart';
 import '../../data/models/address_model.dart';
 import '../../data/repositories/address_repository_impl.dart';
 import '../../domain/repositories/address_repository.dart';
 
-final addressRemoteDataSourceProvider = Provider<AddressRemoteDataSource>((ref) {
+final addressRemoteDataSourceProvider = Provider<AddressRemoteDataSource>((
+  ref,
+) {
   return AddressRemoteDataSource(ref.watch(dioProvider));
 });
 
@@ -71,10 +73,15 @@ class AddressListNotifier extends Notifier<AddressListState> {
   Future<void> loadAddresses() async {
     state = state.copyWith(isLoading: true, clearFailure: true);
     try {
-      final addresses = await ref.read(addressRepositoryProvider).getAddresses();
+      final addresses = await ref
+          .read(addressRepositoryProvider)
+          .getAddresses();
       state = state.copyWith(addresses: addresses, isLoading: false);
     } catch (e) {
-      state = state.copyWith(isLoading: false, failure: Failure.fromException(e));
+      state = state.copyWith(
+        isLoading: false,
+        failure: Failure.fromException(e),
+      );
     }
   }
 
@@ -83,14 +90,21 @@ class AddressListNotifier extends Notifier<AddressListState> {
   }
 
   Future<AddressModel> createAddress(AddressModel address) async {
-    final created = await ref.read(addressRepositoryProvider).createAddress(address);
-    state = state.copyWith(addresses: [...state.addresses, created], selectedAddressId: created.id);
+    final created = await ref
+        .read(addressRepositoryProvider)
+        .createAddress(address);
+    state = state.copyWith(
+      addresses: [...state.addresses, created],
+      selectedAddressId: created.id,
+    );
     return created;
   }
 
   Future<void> deleteAddress(String id) async {
     await ref.read(addressRepositoryProvider).deleteAddress(id);
-    state = state.copyWith(addresses: state.addresses.where((a) => a.id != id).toList());
+    state = state.copyWith(
+      addresses: state.addresses.where((a) => a.id != id).toList(),
+    );
   }
 
   Future<void> setDefault(String id) async {
@@ -98,21 +112,27 @@ class AddressListNotifier extends Notifier<AddressListState> {
     state = state.copyWith(
       addresses: [
         for (final a in state.addresses)
-          if (a.id == updated.id) updated else AddressModel(
-            id: a.id,
-            label: a.label,
-            addressLine1: a.addressLine1,
-            addressLine2: a.addressLine2,
-            city: a.city,
-            state: a.state,
-            pincode: a.pincode,
-            latitude: a.latitude,
-            longitude: a.longitude,
-            isDefault: false,
-          ),
+          if (a.id == updated.id)
+            updated
+          else
+            AddressModel(
+              id: a.id,
+              label: a.label,
+              addressLine1: a.addressLine1,
+              addressLine2: a.addressLine2,
+              city: a.city,
+              state: a.state,
+              pincode: a.pincode,
+              latitude: a.latitude,
+              longitude: a.longitude,
+              isDefault: false,
+            ),
       ],
     );
   }
 }
 
-final addressListProvider = NotifierProvider<AddressListNotifier, AddressListState>(AddressListNotifier.new);
+final addressListProvider =
+    NotifierProvider<AddressListNotifier, AddressListState>(
+      AddressListNotifier.new,
+    );

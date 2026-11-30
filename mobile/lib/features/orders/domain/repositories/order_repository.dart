@@ -8,6 +8,7 @@ abstract class OrderRepository {
     required List<Map<String, dynamic>> items,
     required String paymentMethod,
     String? notes,
+    String? idempotencyKey,
   });
 
   Future<PaginatedResult<OrderModel>> getOrders({int page = 1});

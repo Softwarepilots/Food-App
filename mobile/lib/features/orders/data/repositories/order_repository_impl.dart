@@ -15,6 +15,7 @@ class OrderRepositoryImpl implements OrderRepository {
     required List<Map<String, dynamic>> items,
     required String paymentMethod,
     String? notes,
+    String? idempotencyKey,
   }) {
     return _remoteDataSource.createOrder(
       restaurantId: restaurantId,
@@ -22,6 +23,7 @@ class OrderRepositoryImpl implements OrderRepository {
       items: items,
       paymentMethod: paymentMethod,
       notes: notes,
+      idempotencyKey: idempotencyKey,
     );
   }
 

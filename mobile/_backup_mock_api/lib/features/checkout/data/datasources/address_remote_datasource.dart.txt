@@ -1,0 +1,43 @@
+import '../../../../core/mock/mock_db.dart';
+import '../models/address_model.dart';
+
+class AddressRemoteDataSource {
+  Future<List<AddressModel>> getAddresses() async {
+    await simulateLatency();
+    return MockDb.addresses.map(AddressModel.fromJson).toList();
+  }
+
+  Future<AddressModel> createAddress(AddressModel address) async {
+    await simulateLatency();
+    final json = {
+      ...address.toJson(),
+      'id': newMockId('addr'),
+      'is_default': MockDb.addresses.isEmpty,
+    };
+    MockDb.addresses.add(json);
+    return AddressModel.fromJson(json);
+  }
+
+  Future<AddressModel> updateAddress(String id, AddressModel address) async {
+    await simulateLatency();
+    final json = _find(id)..addAll(address.toJson());
+    return AddressModel.fromJson(json);
+  }
+
+  Future<void> deleteAddress(String id) async {
+    await simulateLatency();
+    final wasDefault = _find(id)['is_default'] == true;
+    MockDb.addresses.removeWhere((a) => a['id'] == id);
+    if (wasDefault && MockDb.addresses.isNotEmpty) MockDb.addresses.first['is_default'] = true;
+  }
+
+  Future<AddressModel> setDefault(String id) async {
+    await simulateLatency();
+    for (final a in MockDb.addresses) {
+      a['is_default'] = a['id'] == id;
+    }
+    return AddressModel.fromJson(_find(id));
+  }
+
+  Map<String, dynamic> _find(String id) => MockDb.addresses.firstWhere((a) => a['id'] == id);
+}

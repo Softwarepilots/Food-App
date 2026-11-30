@@ -50,22 +50,46 @@ class OrderListState extends Equatable {
 
 class OrderListNotifier extends Notifier<OrderListState> {
   Timer? _pollTimer;
+  bool _disposed = false;
 
   @override
   OrderListState build() {
-    ref.onDispose(() => _pollTimer?.cancel());
+    ref.onDispose(() {
+      _disposed = true;
+      _pollTimer?.cancel();
+    });
     Future.microtask(loadFirstPage);
     return const OrderListState();
   }
 
   Future<void> loadFirstPage() async {
+    _pollTimer?.cancel();
     state = state.copyWith(isLoading: true, clearFailure: true);
     try {
       final result = await ref.read(orderRepositoryProvider).getOrders(page: 1);
       state = state.copyWith(orders: result.items, isLoading: false, page: 1, hasMore: result.meta.hasMore);
-      _scheduleNextPoll();
     } catch (e) {
       state = state.copyWith(isLoading: false, failure: Failure.fromException(e));
+    } finally {
+      _scheduleNextPoll(); // even after a failure, so the list recovers by itself (N23)
+    }
+  }
+
+  /// One poll tick: page 1 again, laid over what is already loaded, so pages the user
+  /// scrolled to stay put. A failed poll is silent (the list keeps its data) and the
+  /// next tick is still scheduled (N23).
+  Future<void> _poll() async {
+    try {
+      final result = await ref.read(orderRepositoryProvider).getOrders(page: 1);
+      final fresh = {for (final o in result.items) o.id};
+      state = state.copyWith(
+        orders: [...result.items, ...state.orders.where((o) => !fresh.contains(o.id))],
+        clearFailure: true,
+      );
+    } catch (_) {
+      // Silent on purpose: the next tick retries.
+    } finally {
+      _scheduleNextPoll();
     }
   }
 
@@ -76,7 +100,8 @@ class OrderListNotifier extends Notifier<OrderListState> {
   /// new order arriving after the list was last fetched empty/all-settled.
   void _scheduleNextPoll() {
     _pollTimer?.cancel();
-    _pollTimer = Timer(AppConstants.orderPollInterval, loadFirstPage);
+    if (_disposed) return;
+    _pollTimer = Timer(AppConstants.orderPollInterval, _poll);
   }
 
   Future<void> loadNextPage() async {
@@ -86,7 +111,8 @@ class OrderListNotifier extends Notifier<OrderListState> {
       final nextPage = state.page + 1;
       final result = await ref.read(orderRepositoryProvider).getOrders(page: nextPage);
       state = state.copyWith(
-        orders: [...state.orders, ...result.items],
+        // A new order shifts every page by one, so skip ids already on screen.
+        orders: [...state.orders, ...result.items.where((o) => !state.orders.any((s) => s.id == o.id))],
         isLoadingMore: false,
         page: nextPage,
         hasMore: result.meta.hasMore,

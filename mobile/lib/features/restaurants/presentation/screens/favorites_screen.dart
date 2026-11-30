@@ -44,8 +44,15 @@ class FavoritesScreen extends ConsumerWidget {
                   restaurant: restaurant,
                   onTap: () => context.push('/restaurants/${restaurant.id}'),
                   onFavoriteToggle: () async {
-                    await ref.read(restaurantRepositoryProvider).setFavorite(restaurant.id, false);
-                    ref.invalidate(favoritesProvider);
+                    // #18. C17 row 18: a failure used to throw unhandled; now the card stays and says why.
+                    try {
+                      await ref.read(restaurantRepositoryProvider).setFavorite(restaurant.id, false);
+                      ref.invalidate(favoritesProvider);
+                    } catch (e) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(Failure.fromException(e).message)));
+                    }
                   },
                 );
               },

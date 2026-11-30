@@ -1,0 +1,116 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:foodapp_customer/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:foodapp_customer/features/checkout/data/datasources/address_remote_datasource.dart';
+import 'package:foodapp_customer/features/checkout/data/models/address_model.dart';
+import 'package:foodapp_customer/features/menu/data/datasources/menu_remote_datasource.dart';
+import 'package:foodapp_customer/features/orders/data/datasources/order_remote_datasource.dart';
+import 'package:foodapp_customer/features/orders/data/models/order_model.dart';
+import 'package:foodapp_customer/features/restaurants/data/datasources/restaurant_remote_datasource.dart';
+
+/// Exercises every mock datasource call so seed data that no longer parses
+/// through the models' `fromJson` fails here instead of on a screen.
+void main() {
+  test('restaurants, menus and reviews parse and filter', () async {
+    final restaurants = RestaurantRemoteDataSource();
+    final all = (await restaurants.getRestaurants()).items;
+    expect(all, hasLength(6));
+    expect(
+      (await restaurants.getRestaurants(category: 'pizza')).items.single.name,
+      'Pizza Piazza',
+    );
+    expect(
+      (await restaurants.getRestaurants(onlyOpen: true)).items,
+      hasLength(5),
+    );
+    expect(
+      (await restaurants.getRestaurants(
+        vegFilter: 'non_veg',
+      )).items.map((r) => r.name),
+      isNot(contains('Dosa Corner')),
+    );
+    expect(
+      (await restaurants.getRestaurants(search: 'dosa')).items.single.id,
+      'rest-dosa-corner',
+    );
+    expect(await restaurants.getCategories(), isNotEmpty);
+
+    final menu = MenuRemoteDataSource();
+    for (final r in all) {
+      await restaurants.getRestaurantDetail(r.id);
+      await restaurants.getRestaurantRatings(r.id);
+      final m = await menu.getRestaurantMenu(r.id);
+      expect(m.isEmpty, isFalse);
+      await menu.getFoodReviews(m.categories.first.foods.first.id);
+    }
+    await menu.submitFoodReview(
+      foodId: 'food-dc-masala-dosa',
+      rating: 5,
+      comment: 'Great',
+    );
+    expect(
+      (await menu.getFoodReviews('food-dc-masala-dosa')).first.comment,
+      'Great',
+    );
+
+    await restaurants.setFavorite('rest-dragon-wok', true);
+    expect(
+      (await restaurants.getFavorites()).items.map((r) => r.id),
+      contains('rest-dragon-wok'),
+    );
+  });
+
+  test('auth, addresses and order lifecycle', () async {
+    final auth = AuthRemoteDataSource(
+      Dio(),
+    ); // only logout/updateProfile are still mock
+    await auth.updateProfile(fullName: 'Priya S', phoneNumber: '+919876543210');
+
+    final addresses = AddressRemoteDataSource();
+    final created = await addresses.createAddress(
+      const AddressModel(
+        id: '',
+        label: 'other',
+        addressLine1: '1 Test St',
+        city: 'Chennai',
+        state: 'Tamil Nadu',
+        pincode: '600001',
+        latitude: 13,
+        longitude: 80,
+        isDefault: false,
+      ),
+    );
+    await addresses.setDefault(created.id);
+    expect(
+      (await addresses.getAddresses()).where((a) => a.isDefault).single.id,
+      created.id,
+    );
+    await addresses.deleteAddress(created.id);
+    expect(
+      (await addresses.getAddresses()).where((a) => a.isDefault),
+      hasLength(1),
+    );
+
+    final orders = OrderRemoteDataSource();
+    final order = await orders.createOrder(
+      restaurantId: 'rest-spice-garden',
+      addressId: 'addr-home',
+      items: [
+        {
+          'food_id': 'food-sg-chicken-biryani',
+          'variant_id': 'var-sg-cb-full',
+          'addon_quantities': {'add-sg-raita': 1},
+          'quantity': 2,
+        },
+      ],
+      paymentMethod: 'cod',
+    );
+    expect(order.items.single.lineTotal, (460 + 30) * 2);
+    expect((await orders.getOrders()).items.first.id, order.id);
+    expect((await orders.cancelOrder(order.id)).status, OrderStatus.cancelled);
+    expect(
+      (await orders.getOrderDetail('order-1042')).deliveryPartnerName,
+      'Karthik Raja',
+    );
+  });
+}

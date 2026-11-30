@@ -11,16 +11,28 @@ class AuthRepositoryImpl implements AuthRepository {
   AuthRepositoryImpl({
     required AuthRemoteDataSource remoteDataSource,
     required SecureStorageService storageService,
-  })  : _remoteDataSource = remoteDataSource,
-        _storageService = storageService;
+  }) : _remoteDataSource = remoteDataSource,
+       _storageService = storageService;
 
   @override
-  Future<bool> requestOtp(String phoneNumber) => _remoteDataSource.requestOtp(phoneNumber);
+  Future<bool> requestOtp(String phoneNumber) =>
+      _remoteDataSource.requestOtp(phoneNumber);
 
   @override
-  Future<AuthResultModel> verifyOtp({required String phoneNumber, required String otp, String? fullName}) async {
-    final result = await _remoteDataSource.verifyOtp(phoneNumber: phoneNumber, otp: otp, fullName: fullName);
-    await _storageService.saveTokens(accessToken: result.accessToken, refreshToken: result.refreshToken);
+  Future<AuthResultModel> verifyOtp({
+    required String phoneNumber,
+    required String otp,
+    String? fullName,
+  }) async {
+    final result = await _remoteDataSource.verifyOtp(
+      phoneNumber: phoneNumber,
+      otp: otp,
+      fullName: fullName,
+    );
+    await _storageService.saveTokens(
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+    );
     return result;
   }
 
@@ -40,7 +52,15 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<UserModel> getCurrentUser() => _remoteDataSource.getCurrentUser();
 
   @override
-  Future<UserModel> updateProfile({required String fullName, required String phoneNumber}) {
-    return _remoteDataSource.updateProfile(fullName: fullName, phoneNumber: phoneNumber);
+  Future<UserModel> updateProfile({
+    required String fullName,
+    required String phoneNumber,
+    String? otp,
+  }) {
+    return _remoteDataSource.updateProfile(
+      fullName: fullName,
+      phoneNumber: phoneNumber,
+      otp: otp,
+    );
   }
 }

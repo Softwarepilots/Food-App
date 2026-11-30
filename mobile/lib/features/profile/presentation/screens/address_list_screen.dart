@@ -12,6 +12,17 @@ import '../../../checkout/presentation/widgets/address_tile.dart';
 class AddressListScreen extends ConsumerWidget {
   const AddressListScreen({super.key});
 
+  /// #11. N13: a failed call (offline, address already deleted) used to be swallowed silently.
+  Future<void> _setDefault(BuildContext context, WidgetRef ref, String id) async {
+    try {
+      await ref.read(addressListProvider.notifier).setDefault(id);
+    } catch (e) {
+      if (!context.mounted) return;
+      final failure = Failure.fromException(e);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+    }
+  }
+
   Future<void> _delete(BuildContext context, WidgetRef ref, String id) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -84,7 +95,7 @@ class AddressListScreen extends ConsumerWidget {
           return AddressTile(
             address: address,
             isSelected: address.isDefault,
-            onTap: () => ref.read(addressListProvider.notifier).setDefault(address.id),
+            onTap: () => _setDefault(context, ref, address.id),
             onDelete: () => _delete(context, ref, address.id),
           );
         },
