@@ -1,0 +1,233 @@
+from uuid import UUID
+
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.restaurants.models import Restaurant
+
+
+async def by_owner(db: AsyncSession, owner_id: UUID) -> Restaurant | None:
+    # owner_id is UNIQUE: 0 or 1 rows.
+    return await db.scalar(select(Restaurant).where(Restaurant.owner_id == owner_id))
+
+
+async def is_open_now(db: AsyncSession, restaurant_id: UUID) -> bool:
+    """The DB function checks approval, is_active, is_accepting_orders and today's business hours (IST)."""
+    return bool(
+        await db.scalar(
+            text("SELECT restaurant_is_open_now(r) FROM restaurants r WHERE r.id = :id"),
+            {"id": restaurant_id},
+        )
+    )
+
+
+async def by_id(db: AsyncSession, restaurant_id: UUID) -> Restaurant | None:
+    """Fetch a restaurant by its PK. Used by any endpoint that takes {id} in the path."""
+    return await db.scalar(select(Restaurant).where(Restaurant.id == restaurant_id))
+
+
+async def set_accepting_orders(db: AsyncSession, restaurant: Restaurant, value: bool) -> None:
+    """Flip is_accepting_orders. The DB CHECK enforces approved + active precondition."""
+    restaurant.is_accepting_orders = value
+
+
+async def today_stats(db: AsyncSession, restaurant_id: UUID) -> dict | None:
+    """One row of the restaurant_today_stats view (orders joined for today, IST)."""
+    row = await db.execute(
+        text("SELECT * FROM restaurant_today_stats WHERE restaurant_id = :id"), {"id": restaurant_id}
+    )
+    m = row.mappings().first()
+    return dict(m) if m else None
+
+
+async def business_hours(db: AsyncSession, restaurant_id: UUID) -> list[dict]:
+    rows = await db.execute(
+        text(
+            "SELECT day_of_week, opening_time, closing_time, is_closed FROM business_hours"
+            " WHERE restaurant_id = :id ORDER BY day_of_week"
+        ),
+        {"id": restaurant_id},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def upsert_business_hours(db: AsyncSession, restaurant_id: UUID, entries: list[dict]) -> None:
+    """Inserts days not stored yet and updates the rest (PK is restaurant_id + day_of_week)."""
+    await db.execute(
+        text(
+            "INSERT INTO business_hours (restaurant_id, day_of_week, opening_time, closing_time, is_closed)"
+            " VALUES (:restaurant_id, :day_of_week, :opening_time, :closing_time, :is_closed)"
+            " ON CONFLICT (restaurant_id, day_of_week) DO UPDATE SET"
+            " opening_time = EXCLUDED.opening_time, closing_time = EXCLUDED.closing_time,"
+            " is_closed = EXCLUDED.is_closed"
+        ),
+        [{"restaurant_id": restaurant_id, **e} for e in entries],
+    )
+
+
+async def for_review(db: AsyncSession, restaurant_id: UUID) -> Restaurant | None:
+    """Locks the row, so two admins deciding at once can't both pass the pending check."""
+    return await db.scalar(select(Restaurant).where(Restaurant.id == restaurant_id).with_for_update())
+
+
+async def admin_page(
+    db: AsyncSession, approval_status: str | None, offset: int, limit: int
+) -> tuple[list[Restaurant], int]:
+    """#45: newest first, optionally one approval status (restaurants_approval_idx)."""
+    q = select(Restaurant)
+    if approval_status:
+        q = q.where(Restaurant.approval_status == approval_status)
+    total = await db.scalar(select(func.count()).select_from(q.subquery()))
+    rows = await db.scalars(q.order_by(Restaurant.created_at.desc()).offset(offset).limit(limit))
+    return list(rows), total or 0
+
+
+# ---------- customer browse (C5) ----------
+# Which dish types make a restaurant count as "veg" or "non-veg" for the Home toggle.
+_VEG_TYPES = {"veg": ["veg", "vegan"], "non_veg": ["non_veg", "egg"]}
+# Great-circle distance in km (haversine) from :lat/:lng; NULL when the restaurant has no location.
+_DISTANCE_SQL = (
+    "round((6371 * 2 * asin(sqrt("
+    "power(sin(radians(r.latitude::float8 - :lat) / 2), 2)"
+    " + cos(radians(:lat)) * cos(radians(r.latitude::float8))"
+    " * power(sin(radians(r.longitude::float8 - :lng) / 2), 2))))::numeric, 2)"
+)
+
+
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+async def browse(
+    db: AsyncSession,
+    customer_id: UUID,
+    *,
+    search: str | None = None,
+    category: str | None = None,
+    cuisine: str | None = None,
+    city: str | None = None,
+    only_open: bool = False,
+    veg: str | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    restaurant_id: UUID | None = None,
+    favorites_only: bool = False,
+    offset: int = 0,
+    limit: int = 1,
+) -> tuple[list[dict], int]:
+    """#13 (and #15 with `restaurant_id`): approved, active restaurants with is_open_now,
+    is_favorite and distance_km, best rated first."""
+    where = ["r.approval_status = 'approved'", "r.is_active"]
+    params: dict = {"me": customer_id, "offset": offset, "limit": limit}
+    order_by = "r.average_rating DESC, r.total_reviews DESC, r.name"
+    if favorites_only:
+        # #16: the caller's saved restaurants, most recently saved first.
+        where.append("EXISTS (SELECT 1 FROM favorites fo WHERE fo.user_id = :me AND fo.restaurant_id = r.id)")
+        order_by = (
+            "(SELECT fo.created_at FROM favorites fo WHERE fo.user_id = :me AND fo.restaurant_id = r.id) DESC"
+        )
+    if restaurant_id is not None:
+        where.append("r.id = :rid")
+        params["rid"] = restaurant_id
+    if search:
+        where.append(
+            "(r.name ILIKE :q ESCAPE '\\'"
+            " OR EXISTS (SELECT 1 FROM unnest(r.cuisine_tags) t WHERE t ILIKE :q ESCAPE '\\'))"
+        )
+        params["q"] = f"%{_escape_like(search)}%"
+    if category:
+        where.append(
+            "EXISTS (SELECT 1 FROM restaurant_category_links l JOIN restaurant_categories c"
+            " ON c.id = l.category_id WHERE l.restaurant_id = r.id AND c.slug = :category)"
+        )
+        params["category"] = category
+    if cuisine:
+        where.append("EXISTS (SELECT 1 FROM unnest(r.cuisine_tags) t WHERE lower(t) = lower(:cuisine))")
+        params["cuisine"] = cuisine
+    if city:
+        where.append("lower(r.city) = lower(:city)")
+        params["city"] = city
+    if only_open:
+        where.append("restaurant_is_open_now(r)")
+    if veg:
+        where.append(
+            "EXISTS (SELECT 1 FROM foods f"
+            " WHERE f.restaurant_id = r.id AND f.food_type::text = ANY(:food_types))"
+        )
+        params["food_types"] = _VEG_TYPES[veg]
+    distance = "NULL::numeric"
+    if lat is not None and lng is not None:
+        distance = _DISTANCE_SQL
+        params |= {"lat": lat, "lng": lng}
+
+    # Safe to interpolate: `where` holds only the fixed fragments above; every user value is bound.
+    cond = " AND ".join(where)
+    total = await db.scalar(text(f"SELECT count(*) FROM restaurants r WHERE {cond}"), params)  # noqa: S608
+    rows = await db.execute(
+        text(
+            "SELECT r.id, r.name, r.cover_image_url, r.cuisine_tags, r.address_line, r.city,"  # noqa: S608
+            " r.avg_prep_time_minutes, r.average_rating, r.total_reviews,"
+            " restaurant_is_open_now(r) AS is_open_now,"
+            " EXISTS (SELECT 1 FROM favorites fv WHERE fv.user_id = :me AND fv.restaurant_id = r.id)"
+            f" AS is_favorite, {distance} AS distance_km"
+            f" FROM restaurants r WHERE {cond}"
+            f" ORDER BY {order_by}"
+            " OFFSET :offset LIMIT :limit"
+        ),
+        params,
+    )
+    return [dict(m) for m in rows.mappings()], total or 0
+
+
+async def categories_for(db: AsyncSession, restaurant_ids: list[UUID]) -> list[dict]:
+    rows = await db.execute(
+        text(
+            "SELECT l.restaurant_id, c.id, c.slug, c.name, c.icon_url FROM restaurant_category_links l"
+            " JOIN restaurant_categories c ON c.id = l.category_id"
+            " WHERE l.restaurant_id = ANY(:ids) ORDER BY c.sort_order, c.name"
+        ),
+        {"ids": restaurant_ids},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def images_for(db: AsyncSession, restaurant_ids: list[UUID]) -> list[dict]:
+    rows = await db.execute(
+        text(
+            "SELECT restaurant_id, id, image_url FROM restaurant_images"
+            " WHERE restaurant_id = ANY(:ids) ORDER BY sort_order, id"
+        ),
+        {"ids": restaurant_ids},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def all_categories(db: AsyncSession) -> list[dict]:
+    rows = await db.execute(
+        text("SELECT id, slug, name, icon_url FROM restaurant_categories ORDER BY sort_order, name")
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def is_listed(db: AsyncSession, restaurant_id: UUID) -> bool:
+    """A customer may only see (and favourite) approved, active restaurants."""
+    return bool(
+        await db.scalar(
+            text("SELECT 1 FROM restaurants WHERE id = :id AND approval_status = 'approved' AND is_active"),
+            {"id": restaurant_id},
+        )
+    )
+
+
+async def add_favorite(db: AsyncSession, user_id: UUID, restaurant_id: UUID) -> None:
+    await db.execute(
+        text("INSERT INTO favorites (user_id, restaurant_id) VALUES (:u, :r) ON CONFLICT DO NOTHING"),
+        {"u": user_id, "r": restaurant_id},
+    )
+
+
+async def remove_favorite(db: AsyncSession, user_id: UUID, restaurant_id: UUID) -> None:
+    await db.execute(
+        text("DELETE FROM favorites WHERE user_id = :u AND restaurant_id = :r"),
+        {"u": user_id, "r": restaurant_id},
+    )

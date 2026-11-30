@@ -1,0 +1,288 @@
+import logging
+from collections import defaultdict
+from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.database import set_actor
+from app.core.exceptions import Conflict, NotFound, ValidationFailed
+from app.core.responses import Page
+from app.modules.auth.models import User
+from app.modules.menu import repository as menu_repo
+from app.modules.orders import repository as repo
+from app.modules.orders.schemas import (
+    AdminOrderOut,
+    OrderCancelIn,
+    OrderCreateIn,
+    OrderItemOut,
+    OrderOut,
+    OrderReviewIn,
+    OrderStatusPatch,
+    StatusStepOut,
+)
+from app.modules.restaurants import repository as restaurants_repo
+from app.realtime.ws import publish_order_event
+
+log = logging.getLogger(__name__)
+_PAISA = Decimal("0.01")
+
+
+def _items_error(message: str) -> ValidationFailed:
+    return ValidationFailed(message, {"items": [message]})
+
+
+async def with_items(db: AsyncSession, rows: list[dict]) -> list[OrderOut]:
+    items: dict[UUID, list[OrderItemOut]] = defaultdict(list)
+    if rows:
+        for i in await repo.items_of(db, [r["id"] for r in rows]):
+            items[i.pop("order_id")].append(OrderItemOut(**i))
+    return [OrderOut(**r, items=items[r["id"]]) for r in rows]
+
+
+async def order_out(db: AsyncSession, order_id: UUID) -> OrderOut:
+    row = await repo.order_row(db, order_id)
+    if row is None:
+        raise NotFound("Order not found.")
+    return (await with_items(db, [row]))[0]
+
+
+async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> tuple[OrderOut, bool]:
+    """#24 in one transaction. Every amount is computed here from DB rows; the app sends only ids
+    and quantities. Returns (order, created): created is False when an idempotent retry matched."""
+    if body.idempotency_key:
+        existing = await repo.id_by_idempotency_key(db, customer.id, body.idempotency_key)
+        if existing:
+            return await order_out(db, existing), False
+
+    if body.payment_method == "online":
+        # ponytail: no gateway yet (N8/P6). Refuse rather than create orders nobody can pay.
+        msg = "Online payment isn't available yet. Please choose Cash on Delivery."
+        raise ValidationFailed(msg, {"payment_method": [msg]})
+
+    rid = body.restaurant_id
+    if not await restaurants_repo.is_listed(db, rid):
+        raise NotFound("Restaurant not found.")
+    # Approved + active + accepting orders + inside today's hours (IST), all in the DB function.
+    if not await restaurants_repo.is_open_now(db, rid):
+        raise Conflict("This restaurant isn't taking orders right now.")
+
+    address = await repo.address_of(db, customer.id, body.address_id)
+    if address is None:
+        raise NotFound("Address not found.")
+    line2 = f", {address.address_line2}" if address.address_line2 else ""
+    address_text = f"{address.address_line1}{line2}, {address.city}, {address.state} {address.pincode}"
+
+    food_ids = list({i.food_id for i in body.items})
+    foods = {f["id"]: f for f in await repo.foods_for_order(db, rid, food_ids)}
+    if len(foods) != len(food_ids):
+        raise _items_error("A dish in your cart is no longer on this menu.")
+    variants: dict[UUID, dict] = {}
+    has_variants: set[UUID] = set()
+    for v in await menu_repo.variants_of(db, food_ids):
+        variants[v["id"]] = v
+        has_variants.add(v["food_id"])
+    addons = {a["id"]: a for a in await menu_repo.addons_of(db, food_ids)}
+
+    lines: list[dict] = []
+    subtotal = tax = Decimal("0")
+    for item in body.items:
+        food = foods[item.food_id]
+        if not (food["is_available"] and food["is_in_stock"]):
+            raise _items_error(f"{food['name']} isn't available right now.")
+
+        variant = None
+        if item.variant_id is not None:
+            variant = variants.get(item.variant_id)
+            if variant is None or variant["food_id"] != food["id"]:
+                raise _items_error(f"That size of {food['name']} no longer exists.")
+            if not (variant["is_available"] and variant["is_in_stock"]):
+                raise _items_error(f"{food['name']} ({variant['name']}) isn't available right now.")
+        elif food["id"] in has_variants:
+            # Otherwise a dish with sizes could be ordered at its (possibly lower) base price.
+            raise _items_error(f"Choose a size for {food['name']}.")
+
+        chosen = []
+        for addon_id, qty in item.addon_quantities.items():
+            if qty == 0:
+                continue
+            addon = addons.get(addon_id)
+            if addon is None or addon["food_id"] != food["id"] or not addon["is_available"]:
+                raise _items_error(f"An extra for {food['name']} isn't available right now.")
+            if qty > addon["max_quantity"]:
+                raise _items_error(f"{addon['name']}: at most {addon['max_quantity']} per {food['name']}.")
+            chosen.append((addon, qty))
+
+        # unit = (variant price or food_pricing.price_after_discount) + add-ons, per unit.
+        base = variant["price"] if variant else food["price_after_discount"]
+        unit = base + sum((a["price"] * q for a, q in chosen), Decimal("0"))
+        line_total = unit * item.quantity
+        subtotal += line_total
+        # GST at the dish's rate on the whole line (add-ons included), rounded per line.
+        tax += (line_total * food["gst_rate"] / 100).quantize(_PAISA, ROUND_HALF_UP)
+        lines.append(
+            {
+                "food_id": food["id"],
+                "variant_id": variant["id"] if variant else None,
+                "food_name": food["name"],
+                "variant_name": variant["name"] if variant else None,
+                "quantity": item.quantity,
+                "unit_price": unit,
+                "line_total": line_total,
+                "notes": item.notes or None,
+                "addons": chosen,
+            }
+        )
+
+    fee = settings.delivery_fee
+    await set_actor(db, customer.id)  # the status trigger records who placed it
+    order_id = await repo.insert_order(
+        db,
+        {
+            "customer_id": customer.id,
+            "restaurant_id": rid,
+            "delivery_address_id": address.id,
+            "delivery_address_text": address_text,
+            "delivery_latitude": address.latitude,
+            "delivery_longitude": address.longitude,
+            "payment_method": body.payment_method,
+            "subtotal": subtotal,
+            "delivery_fee": fee,
+            "tax_amount": tax,
+            "total_amount": subtotal + fee + tax,  # = orders_total_matches (discount 0, no coupons yet)
+            "notes": body.notes or None,
+            # ponytail: two concurrent retries with one key -> the loser hits the unique index (400).
+            "idempotency_key": body.idempotency_key,
+        },
+    )
+    for line in lines:
+        chosen = line.pop("addons")
+        item_id = await repo.insert_item(db, {**line, "order_id": order_id})
+        for addon, qty in chosen:
+            await repo.insert_item_addon(
+                db,
+                {
+                    "order_item_id": item_id,
+                    "addon_id": addon["id"],
+                    "addon_name": addon["name"],
+                    "unit_price": addon["price"],
+                    "quantity": qty,
+                },
+            )
+    await db.commit()
+    # No publish_order_event here: nobody can be subscribed to an order that didn't exist.
+    # The restaurant app finds new orders through #29.
+    return await order_out(db, order_id), True
+
+
+async def publish_status(order_id: UUID, status: str) -> None:
+    # Call after commit, never before: watchers must not see an uncommitted status.
+    try:
+        await publish_order_event(order_id, {"type": "status", "status": status})
+    except Exception:  # Redis down: the change is saved; apps still see it on their next poll.
+        log.warning("order event publish failed", exc_info=True)
+
+
+async def customer_order(db: AsyncSession, customer: User, order_id: UUID) -> OrderOut:
+    """#26: one of the caller's orders plus its status timeline. Anyone else's id gives 404."""
+    if not await repo.owns(db, customer.id, order_id):
+        raise NotFound("Order not found.")
+    order = await order_out(db, order_id)
+    order.status_history = [StatusStepOut(**h) for h in await repo.status_history(db, order_id)]
+    return order
+
+
+async def cancel_by_customer(
+    db: AsyncSession, customer: User, order_id: UUID, body: OrderCancelIn
+) -> OrderOut:
+    """#27: only while placed or accepted (customer rule; later stages are admin-only)."""
+    current = await repo.customer_status_for_update(db, customer.id, order_id)
+    if current is None:
+        raise NotFound("Order not found.")
+    if current not in ("placed", "accepted"):
+        raise Conflict(f"This order is already {current.replace('_', ' ')} and can't be cancelled.")
+    await set_actor(db, customer.id)  # the trigger stamps cancelled_by/cancelled_at and logs history
+    await repo.set_status(db, order_id, "cancelled", None, body.reason or None)
+    # ponytail: no payment_refunds row: #24 refuses online payment, so every order is COD today.
+    await db.commit()
+    await publish_status(order_id, "cancelled")
+    return await customer_order(db, customer, order_id)
+
+
+async def review(db: AsyncSession, customer: User, order_id: UUID, body: OrderReviewIn) -> None:
+    """#28: rate a delivered order; resubmitting updates the same review. The restaurant's and
+    the rider's averages are recomputed in the same transaction."""
+    if not await repo.owns(db, customer.id, order_id):
+        raise NotFound("Order not found.")
+    row = await repo.order_row(db, order_id)
+    if row["status"] != "delivered":
+        raise Conflict("You can rate an order once it's delivered.")
+    # No rider on the order -> there is no delivery to rate.
+    delivery_rating = body.delivery_rating if row["delivery_partner_name"] is not None else None
+    await repo.upsert_review(db, order_id, customer.id, body.rating, delivery_rating, body.comment or None)
+    await repo.refresh_ratings(db, order_id)
+    await db.commit()
+
+
+async def admin_orders(db: AsyncSession, status: str | None, page: Page) -> tuple[list[AdminOrderOut], int]:
+    """#52: read-only list for admins (A8)."""
+    rows, total = await repo.admin_orders(db, status, page.offset, page.page_size)
+    return [AdminOrderOut(**r) for r in rows], total
+
+
+async def customer_orders(db: AsyncSession, customer: User, page: Page) -> tuple[list[OrderOut], int]:
+    """#25: only the caller's own orders, with item lines and the rider's name and phone."""
+    rows, total = await repo.customer_orders(db, customer.id, page.offset, page.page_size)
+    return await with_items(db, rows), total
+
+
+# ---------- restaurant side (R7) ----------
+# Which status each restaurant move may start from. Cancelling after "preparing" is admin-only.
+_RESTAURANT_FROM = {
+    "accepted": {"placed"},
+    "preparing": {"accepted"},
+    "ready_for_pickup": {"preparing"},
+    "cancelled": {"placed", "accepted"},
+}
+
+
+async def _my_restaurant_id(db: AsyncSession, owner: User) -> UUID | None:
+    r = await restaurants_repo.by_owner(db, owner.id)
+    return r.id if r else None
+
+
+async def restaurant_orders(db: AsyncSession, owner: User, page: Page) -> tuple[list[OrderOut], int]:
+    """#29: the caller's restaurant only. No restaurant yet -> an empty list."""
+    rid = await _my_restaurant_id(db, owner)
+    if rid is None:
+        return [], 0
+    rows, total = await repo.restaurant_orders(db, rid, page.offset, page.page_size)
+    return await with_items(db, rows), total
+
+
+async def set_status(db: AsyncSession, owner: User, order_id: UUID, body: OrderStatusPatch) -> OrderOut:
+    """#30. The API decides WHO may make each step; the DB trigger enforces the order of steps."""
+    if body.status == "accepted" and body.prep_time_minutes is None:
+        # Mirrors orders_accepted_has_prep_time, as a field error instead of a DB 400.
+        msg = "Choose a preparation time to accept."
+        raise ValidationFailed(msg, {"prep_time_minutes": [msg]})
+    rid = await _my_restaurant_id(db, owner)
+    current = await repo.status_for_update(db, rid, order_id) if rid else None
+    if current is None:
+        raise NotFound("Order not found.")  # 404, never 403: another restaurant's order looks missing
+    if current not in _RESTAURANT_FROM[body.status]:
+        # e.g. the customer cancelled while the owner was choosing a prep time.
+        raise Conflict(f"This order is {current.replace('_', ' ')} and can't be moved to that step.")
+
+    await set_actor(db, owner.id)
+    await repo.set_status(
+        db,
+        order_id,
+        body.status,
+        body.prep_time_minutes if body.status == "accepted" else None,
+        body.reason if body.status == "cancelled" else None,
+    )
+    await db.commit()
+    await publish_status(order_id, body.status)
+    return await order_out(db, order_id)

@@ -1,0 +1,341 @@
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.users.models import Address
+
+
+async def id_by_idempotency_key(db: AsyncSession, customer_id: UUID, key: UUID) -> UUID | None:
+    return await db.scalar(
+        text("SELECT id FROM orders WHERE customer_id = :c AND idempotency_key = :k"),
+        {"c": customer_id, "k": key},
+    )
+
+
+async def address_of(db: AsyncSession, user_id: UUID, address_id: UUID) -> Address | None:
+    # Filtering on user_id is the ownership check.
+    return await db.scalar(select(Address).where(Address.id == address_id, Address.user_id == user_id))
+
+
+async def foods_for_order(db: AsyncSession, restaurant_id: UUID, food_ids: list[UUID]) -> list[dict]:
+    """Only this restaurant's dishes, with the food_pricing price. FOR SHARE: an owner can't
+    re-price or delete a dish half-way through this order's transaction."""
+    rows = await db.execute(
+        text(
+            "SELECT f.id, f.name, f.is_available, f.is_in_stock, f.gst_rate, p.price_after_discount"
+            " FROM foods f JOIN food_pricing p ON p.food_id = f.id"
+            " WHERE f.restaurant_id = :r AND f.id = ANY(:ids) FOR SHARE OF f"
+        ),
+        {"r": restaurant_id, "ids": food_ids},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def insert_order(db: AsyncSession, values: dict) -> UUID:
+    # order_number, status ('placed') and payment_status ('pending') use column defaults.
+    # The AFTER INSERT trigger writes the first order_status_history row.
+    return await db.scalar(
+        text(
+            "INSERT INTO orders (customer_id, restaurant_id, delivery_address_id, delivery_address_text,"
+            " delivery_latitude, delivery_longitude, payment_method, subtotal, delivery_fee, tax_amount,"
+            " discount_amount, total_amount, notes, accept_deadline, idempotency_key)"
+            " VALUES (:customer_id, :restaurant_id, :delivery_address_id, :delivery_address_text,"
+            " :delivery_latitude, :delivery_longitude, CAST(:payment_method AS payment_method), :subtotal,"
+            " :delivery_fee, :tax_amount, 0, :total_amount, :notes, now() + interval '5 minutes',"
+            " :idempotency_key)"
+            " RETURNING id"
+        ),
+        values,
+    )
+
+
+async def insert_item(db: AsyncSession, values: dict) -> UUID:
+    return await db.scalar(
+        text(
+            "INSERT INTO order_items (order_id, food_id, variant_id, food_name, variant_name, quantity,"
+            " unit_price, line_total, notes)"
+            " VALUES (:order_id, :food_id, :variant_id, :food_name, :variant_name, :quantity,"
+            " :unit_price, :line_total, :notes) RETURNING id"
+        ),
+        values,
+    )
+
+
+async def insert_item_addon(db: AsyncSession, values: dict) -> None:
+    await db.execute(
+        text(
+            "INSERT INTO order_item_addons (order_item_id, addon_id, addon_name, unit_price, quantity)"
+            " VALUES (:order_item_id, :addon_id, :addon_name, :unit_price, :quantity)"
+        ),
+        values,
+    )
+
+
+# Shared by #24, #29, #30 (and later #25/#26): an order plus the names the apps show.
+_ORDER_SELECT = (
+    "SELECT o.id, o.order_number, o.restaurant_id, r.name AS restaurant_name,"
+    " r.cover_image_url AS restaurant_image_url, o.delivery_address_text,"
+    " o.status::text AS status, o.payment_status::text AS payment_status,"
+    " o.payment_method::text AS payment_method, o.subtotal, o.delivery_fee, o.tax_amount,"
+    " o.discount_amount, o.total_amount, o.notes, o.created_at, o.accept_deadline,"
+    " o.estimated_prep_minutes, o.estimated_delivery_at,"
+    " dp.full_name AS delivery_partner_name, dp.phone_number AS delivery_partner_phone,"
+    " c.full_name AS customer_name, c.phone_number AS customer_phone"
+    " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
+    " JOIN users c ON c.id = o.customer_id"
+    " LEFT JOIN users dp ON dp.id = o.delivery_partner_id"
+)
+
+
+async def order_row(db: AsyncSession, order_id: UUID) -> dict | None:
+    m = (await db.execute(text(_ORDER_SELECT + " WHERE o.id = :o"), {"o": order_id})).mappings().first()
+    return dict(m) if m else None
+
+
+_Where = Literal[" WHERE o.restaurant_id = :r", " WHERE o.customer_id = :c"]
+
+
+async def _page(
+    db: AsyncSession, where: _Where, params: dict, offset: int, limit: int
+) -> tuple[list[dict], int]:
+    # `where` is one of two fixed strings (see _Where); values always go in as bound params.
+    total = await db.scalar(text("SELECT count(*) FROM orders o" + where), params)  # noqa: S608
+    rows = await db.execute(
+        text(_ORDER_SELECT + where + " ORDER BY o.created_at DESC OFFSET :off LIMIT :lim"),
+        {**params, "off": offset, "lim": limit},
+    )
+    return [dict(m) for m in rows.mappings()], total or 0
+
+
+async def job_board(db: AsyncSession, offset: int, limit: int) -> tuple[list[dict], int]:
+    """#40: ready and unclaimed, oldest first (orders_job_board_idx)."""
+    total = await db.scalar(
+        text("SELECT count(*) FROM orders WHERE status = 'ready_for_pickup' AND delivery_partner_id IS NULL")
+    )
+    rows = await db.execute(
+        text(
+            _ORDER_SELECT + " WHERE o.status = 'ready_for_pickup' AND o.delivery_partner_id IS NULL"
+            " ORDER BY o.created_at OFFSET :off LIMIT :lim"
+        ),
+        {"off": offset, "lim": limit},
+    )
+    return [dict(m) for m in rows.mappings()], total or 0
+
+
+async def claim_for_update(db: AsyncSession, order_id: UUID) -> dict | None:
+    """#41: locks the order so two riders can't both claim it."""
+    m = (
+        (
+            await db.execute(
+                text(
+                    "SELECT status::text AS status, delivery_partner_id FROM orders WHERE id = :o FOR UPDATE"
+                ),
+                {"o": order_id},
+            )
+        )
+        .mappings()
+        .first()
+    )
+    return dict(m) if m else None
+
+
+async def assign_rider(db: AsyncSession, order_id: UUID, rider_id: UUID) -> None:
+    # The status trigger checks ready_for_pickup -> out_for_delivery, stamps picked_up_at and
+    # logs history; orders_rider_locked stops a second rider overwriting the first.
+    await db.execute(
+        text("UPDATE orders SET delivery_partner_id = :r, status = 'out_for_delivery' WHERE id = :o"),
+        {"r": rider_id, "o": order_id},
+    )
+
+
+async def rider_orders(db: AsyncSession, rider_id: UUID, offset: int, limit: int) -> tuple[list[dict], int]:
+    """#42: the rider's own deliveries, newest first (orders_partner_idx)."""
+    total = await db.scalar(
+        text("SELECT count(*) FROM orders WHERE delivery_partner_id = :r"), {"r": rider_id}
+    )
+    rows = await db.execute(
+        text(
+            _ORDER_SELECT
+            + " WHERE o.delivery_partner_id = :r ORDER BY o.created_at DESC OFFSET :off LIMIT :lim"
+        ),
+        {"r": rider_id, "off": offset, "lim": limit},
+    )
+    return [dict(m) for m in rows.mappings()], total or 0
+
+
+async def rider_order_for_update(db: AsyncSession, rider_id: UUID, order_id: UUID) -> str | None:
+    """#43: lock + ownership in one (only the assigned rider). Returns the status."""
+    return await db.scalar(
+        text("SELECT status::text FROM orders WHERE id = :o AND delivery_partner_id = :r FOR UPDATE"),
+        {"o": order_id, "r": rider_id},
+    )
+
+
+async def mark_delivered(db: AsyncSession, order_id: UUID) -> None:
+    # The trigger checks out_for_delivery -> delivered, stamps delivered_at and logs history.
+    # Cash on delivery is collected at the door, so it counts as paid now.
+    await db.execute(
+        text(
+            "UPDATE orders SET status = 'delivered', payment_status = CASE WHEN payment_method = 'cod'"
+            " THEN 'paid'::payment_status ELSE payment_status END WHERE id = :o"
+        ),
+        {"o": order_id},
+    )
+
+
+async def admin_orders(
+    db: AsyncSession, status: str | None, offset: int, limit: int
+) -> tuple[list[dict], int]:
+    """#52: every order, newest first, optionally by status (orders_status_idx)."""
+    params = {"s": status, "off": offset, "lim": limit}
+    total = await db.scalar(
+        text(
+            "SELECT count(*) FROM orders"
+            " WHERE CAST(:s AS order_status) IS NULL OR status = CAST(:s AS order_status)"
+        ),
+        params,
+    )
+    rows = await db.execute(
+        text(
+            "SELECT o.id, o.order_number, r.name AS restaurant_name, c.full_name AS customer_name,"
+            " o.status::text AS status, o.total_amount, o.created_at"
+            " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id JOIN users c ON c.id = o.customer_id"
+            " WHERE CAST(:s AS order_status) IS NULL OR o.status = CAST(:s AS order_status)"
+            " ORDER BY o.created_at DESC OFFSET :off LIMIT :lim"
+        ),
+        params,
+    )
+    return [dict(m) for m in rows.mappings()], total or 0
+
+
+async def restaurant_orders(
+    db: AsyncSession, restaurant_id: UUID, offset: int, limit: int
+) -> tuple[list[dict], int]:
+    """#29: newest first (orders_restaurant_idx)."""
+    return await _page(db, " WHERE o.restaurant_id = :r", {"r": restaurant_id}, offset, limit)
+
+
+async def customer_orders(
+    db: AsyncSession, customer_id: UUID, offset: int, limit: int
+) -> tuple[list[dict], int]:
+    """#25: newest first (orders_customer_idx). Filtering on customer_id is the ownership check."""
+    return await _page(db, " WHERE o.customer_id = :c", {"c": customer_id}, offset, limit)
+
+
+async def items_of(db: AsyncSession, order_ids: list[UUID]) -> list[dict]:
+    """Item lines (with add-on names) for many orders in one query."""
+    rows = await db.execute(
+        text(
+            "SELECT oi.order_id, oi.id, oi.food_name, oi.variant_name, oi.quantity, oi.unit_price,"
+            " oi.line_total, oi.notes, coalesce(array_agg(a.addon_name ORDER BY a.addon_name)"
+            " FILTER (WHERE a.addon_name IS NOT NULL), '{}') AS addon_names"
+            " FROM order_items oi LEFT JOIN order_item_addons a ON a.order_item_id = oi.id"
+            " WHERE oi.order_id = ANY(:ids) GROUP BY oi.id ORDER BY oi.food_name, oi.id"
+        ),
+        {"ids": order_ids},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def status_for_update(db: AsyncSession, restaurant_id: UUID, order_id: UUID) -> str | None:
+    """Locks the row so two taps (or owner + customer cancel) can't race. Filtering on
+    restaurant_id is the ownership check."""
+    return await db.scalar(
+        text("SELECT status::text FROM orders WHERE id = :o AND restaurant_id = :r FOR UPDATE"),
+        {"o": order_id, "r": restaurant_id},
+    )
+
+
+async def set_status(
+    db: AsyncSession, order_id: UUID, status: str, prep_minutes: int | None, reason: str | None
+) -> None:
+    # The BEFORE UPDATE trigger re-checks the step, stamps accepted_at/ready_at/cancelled_*,
+    # and writes order_status_history.
+    await db.execute(
+        text(
+            "UPDATE orders SET status = CAST(:s AS order_status),"
+            " estimated_prep_minutes = coalesce(:p, estimated_prep_minutes),"
+            " cancellation_reason = coalesce(:reason, cancellation_reason)"
+            " WHERE id = :o"
+        ),
+        {"s": status, "p": prep_minutes, "reason": reason, "o": order_id},
+    )
+
+
+# ---------- customer side (C14) ----------
+async def customer_status_for_update(db: AsyncSession, customer_id: UUID, order_id: UUID) -> str | None:
+    """Row lock + ownership in one: another customer's order looks missing (404)."""
+    return await db.scalar(
+        text("SELECT status::text FROM orders WHERE id = :o AND customer_id = :c FOR UPDATE"),
+        {"o": order_id, "c": customer_id},
+    )
+
+
+async def owns(db: AsyncSession, customer_id: UUID, order_id: UUID) -> bool:
+    return bool(
+        await db.scalar(
+            text("SELECT 1 FROM orders WHERE id = :o AND customer_id = :c"), {"o": order_id, "c": customer_id}
+        )
+    )
+
+
+async def status_history(db: AsyncSession, order_id: UUID) -> list[dict]:
+    rows = await db.execute(
+        text(
+            "SELECT to_status::text AS to_status, changed_at FROM order_status_history"
+            " WHERE order_id = :o ORDER BY changed_at, id"
+        ),
+        {"o": order_id},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def upsert_review(
+    db: AsyncSession,
+    order_id: UUID,
+    customer_id: UUID,
+    rating: int,
+    delivery_rating: int | None,
+    comment: str | None,
+) -> None:
+    # One review per order; resubmitting updates it. The order_reviews_allowed trigger re-checks
+    # "delivered and yours" on both paths.
+    await db.execute(
+        text(
+            "INSERT INTO order_reviews (order_id, customer_id, rating, delivery_rating, comment)"
+            " VALUES (:o, :c, :r, :d, :m)"
+            " ON CONFLICT (order_id) DO UPDATE SET rating = EXCLUDED.rating,"
+            " delivery_rating = EXCLUDED.delivery_rating, comment = EXCLUDED.comment"
+        ),
+        {"o": order_id, "c": customer_id, "r": rating, "d": delivery_rating, "m": comment},
+    )
+
+
+async def refresh_ratings(db: AsyncSession, order_id: UUID) -> None:
+    """Recompute the restaurant's and the rider's averages from all their reviews.
+    ponytail: two reviews committing at the same instant can each miss the other's row;
+    the next review corrects it. Add a nightly recompute if that ever matters."""
+    await db.execute(
+        text(
+            "UPDATE restaurants r SET average_rating = s.avg, total_reviews = s.n"
+            " FROM (SELECT o.restaurant_id, round(avg(v.rating), 2) AS avg, count(*) AS n"
+            "       FROM order_reviews v JOIN orders o ON o.id = v.order_id"
+            "       WHERE o.restaurant_id = (SELECT restaurant_id FROM orders WHERE id = :o)"
+            "       GROUP BY o.restaurant_id) s"
+            " WHERE r.id = s.restaurant_id"
+        ),
+        {"o": order_id},
+    )
+    await db.execute(
+        text(
+            "UPDATE delivery_partners p SET rating_avg = coalesce(s.avg, 0)"
+            " FROM (SELECT o.delivery_partner_id, round(avg(v.delivery_rating), 2) AS avg"
+            "       FROM order_reviews v JOIN orders o ON o.id = v.order_id"
+            "       WHERE o.delivery_partner_id = (SELECT delivery_partner_id FROM orders WHERE id = :o)"
+            "       GROUP BY o.delivery_partner_id) s"
+            " WHERE p.user_id = s.delivery_partner_id"
+        ),
+        {"o": order_id},
+    )

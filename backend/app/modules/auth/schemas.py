@@ -1,0 +1,78 @@
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, StringConstraints
+
+# Same rule as the users.phone_number CHECK, so the app gets a field error, not a DB error.
+Phone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[1-9][0-9]{7,14}$")]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
+
+
+class OtpRequestIn(BaseModel):
+    phone_number: Phone
+
+
+class OtpRequestOut(BaseModel):
+    is_new_user: bool
+
+
+Otp = Annotated[str, StringConstraints(pattern=r"^[0-9]{6}$")]
+
+
+class OtpVerifyIn(BaseModel):
+    phone_number: Phone
+    otp: Otp
+    full_name: Name | None = None
+
+
+class RegisterIn(BaseModel):
+    email: EmailStr
+    phone_number: Phone
+    full_name: Name
+    password: Password
+    role: Literal["restaurant_owner", "delivery_partner"]  # admins are never self-registered
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    # The app signing in says which role it serves; another role gets 403 and no tokens.
+    # Optional so existing callers keep working. Customers use OTP, never this endpoint.
+    role: Literal["restaurant_owner", "delivery_partner", "admin"] | None = None
+
+
+class RefreshIn(BaseModel):
+    refresh: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+class MeUpdateIn(BaseModel):
+    full_name: Name | None = None
+    phone_number: Phone | None = None
+    # Required only when phone_number differs: the code #1 sent to the NEW number.
+    otp: Otp | None = None
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str | None
+    phone_number: str
+    full_name: str
+    role: str
+    profile_image_url: str | None
+    is_phone_verified: bool
+    is_email_verified: bool
+    is_active: bool
+    created_at: datetime
+
+
+class TokensOut(BaseModel):
+    access: str
+    refresh: str
+
+
+class AuthOut(TokensOut):
+    user: UserOut

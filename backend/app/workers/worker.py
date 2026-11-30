@@ -1,0 +1,26 @@
+"""Background worker. Run:  arq app.workers.worker.WorkerSettings
+
+Enqueue from the API:
+    from arq import create_pool
+    pool = await create_pool(WorkerSettings.redis_settings)
+    await pool.enqueue_job("send_push", user_id, title, body)
+"""
+
+from arq import cron
+from arq.connections import RedisSettings
+
+from app.core.config import settings
+from app.core.logging import setup_logging
+from app.workers.tasks import purge_expired_auth_rows, send_push
+
+
+async def startup(ctx: dict) -> None:
+    setup_logging(json_logs=settings.is_production)
+
+
+class WorkerSettings:
+    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    functions = [send_push]
+    cron_jobs = [cron(purge_expired_auth_rows, minute=5)]  # hourly at :05
+    on_startup = startup
+    max_tries = 3

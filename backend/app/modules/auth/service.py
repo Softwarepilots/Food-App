@@ -1,0 +1,214 @@
+from datetime import UTC, datetime, timedelta
+
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.exceptions import NotAuthenticated, PermissionDenied, ValidationFailed
+from app.core.rate_limit import hit
+from app.core.security import (
+    create_access_token,
+    generate_otp,
+    hash_otp,
+    hash_password,
+    hash_refresh_token,
+    new_refresh_token,
+    otp_matches,
+    verify_password,
+)
+from app.modules.auth import repository as repo
+from app.modules.auth.models import OtpRequest, RefreshToken, User
+from app.modules.auth.schemas import (
+    AuthOut,
+    LoginIn,
+    MeUpdateIn,
+    OtpVerifyIn,
+    RegisterIn,
+    TokensOut,
+    UserOut,
+)
+from app.modules.notifications.sms import send_otp_sms
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def _issue_tokens(db: AsyncSession, user: User) -> TokensOut:
+    raw, token_hash = new_refresh_token()
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=_now() + timedelta(days=settings.refresh_token_days),
+        )
+    )
+    return TokensOut(access=create_access_token(user.id, user.role), refresh=raw)
+
+
+async def _auth_response(db: AsyncSession, user: User) -> AuthOut:
+    tokens = await _issue_tokens(db, user)
+    await db.commit()
+    await db.refresh(user)
+    return AuthOut(user=UserOut.model_validate(user), **tokens.model_dump())
+
+
+# ---------- customer: phone + OTP ----------
+async def request_otp(db: AsyncSession, redis: Redis, phone: str) -> bool:
+    # Each SMS costs money: refuse (fail closed) if Redis is down.
+    await hit(redis, f"otp:phone:{phone}", 3, 600, fail_open=False)
+
+    user = await repo.user_by_phone(db, phone)
+    if user is not None and user.role != "customer":
+        raise ValidationFailed(
+            "This number belongs to a partner account. Log in with email.",
+            {"phone_number": ["Registered to a partner account."]},
+        )
+
+    code = generate_otp()
+    db.add(
+        OtpRequest(
+            phone_number=phone,
+            code_hash=hash_otp(phone, code),
+            expires_at=_now() + timedelta(minutes=settings.otp_ttl_minutes),
+        )
+    )
+    await db.commit()
+    await send_otp_sms(phone, code)
+    return user is None
+
+
+async def _consume_otp(db: AsyncSession, redis: Redis, phone: str, code: str) -> None:
+    """Checks `code` against the newest live OTP for `phone` and marks it used (not committed).
+    Shared by login (#2) and phone change (#8), so both get the same attempt limits."""
+    await hit(redis, f"otp-verify:phone:{phone}", 10, 600, fail_open=False)
+
+    otp = await repo.latest_live_otp(db, phone, _now())
+    if otp is None:
+        raise ValidationFailed(
+            "OTP expired. Please request a new one.", {"otp": ["Expired or not requested."]}
+        )
+    if otp.attempts >= settings.otp_max_attempts:
+        raise ValidationFailed(
+            "Too many wrong attempts. Please request a new OTP.", {"otp": ["Too many attempts."]}
+        )
+    if not otp_matches(phone, code, otp.code_hash):
+        otp.attempts += 1
+        await db.commit()
+        raise ValidationFailed("Invalid OTP.", {"otp": ["Invalid OTP."]})
+
+    otp.consumed_at = _now()
+
+
+async def verify_otp(db: AsyncSession, redis: Redis, body: OtpVerifyIn) -> AuthOut:
+    phone = body.phone_number
+    await _consume_otp(db, redis, phone, body.otp)
+    user = await repo.user_by_phone(db, phone)
+    if user is None:
+        user = User(role="customer", phone_number=phone, full_name=body.full_name or "")
+        db.add(user)
+        await db.flush()
+    elif user.role != "customer":
+        raise PermissionDenied("This number belongs to a partner account.")
+    elif not user.is_active:
+        raise PermissionDenied("This account has been deactivated.")
+
+    user.is_phone_verified = True
+    user.last_login_at = _now()
+    return await _auth_response(db, user)
+
+
+# ---------- partners / admin: email + password ----------
+async def register(db: AsyncSession, body: RegisterIn) -> AuthOut:
+    errors: dict[str, list[str]] = {}
+    if await repo.user_by_email(db, body.email):
+        errors["email"] = ["Already in use."]
+    if await repo.user_by_phone(db, body.phone_number):
+        errors["phone_number"] = ["Already in use."]
+    if errors:
+        raise ValidationFailed("Email or phone number already in use.", errors)
+
+    user = User(
+        role=body.role,
+        email=body.email,
+        phone_number=body.phone_number,
+        full_name=body.full_name,
+        password_hash=hash_password(body.password),
+        last_login_at=_now(),
+    )
+    db.add(user)
+    await db.flush()  # a concurrent duplicate fails here -> IntegrityError -> 400 validation_error
+    return await _auth_response(db, user)
+
+
+async def login(db: AsyncSession, redis: Redis, body: LoginIn) -> AuthOut:
+    await hit(redis, f"login:email:{body.email.lower()}", 5, 900)
+
+    user = await repo.user_by_email(db, body.email)
+    # Same message and same timing whether the email exists or not.
+    password_ok = verify_password(body.password, user.password_hash if user else None)
+    if user is None or not password_ok:
+        raise NotAuthenticated("Invalid email or password.")
+    if not user.is_active:
+        raise PermissionDenied("This account has been deactivated.")
+    # Checked only after the password, so a wrong password still gets the same 401 and
+    # this reveals nothing to someone who doesn't already hold the credentials.
+    if body.role is not None and user.role != body.role:
+        raise PermissionDenied("This account does not have access to this app.")
+
+    user.last_login_at = _now()
+    return await _auth_response(db, user)
+
+
+# ---------- tokens ----------
+async def refresh(db: AsyncSession, raw: str) -> TokensOut:
+    row = await repo.refresh_token_by_hash(db, hash_refresh_token(raw))
+    if row is None:
+        raise NotAuthenticated("Invalid refresh token.")
+    now = _now()
+    if row.revoked_at is not None:
+        # A rotated-out token came back: it was stolen or replayed. Kill every session for the user.
+        await repo.revoke_all_refresh_tokens(db, row.user_id, now)
+        await db.commit()
+        raise NotAuthenticated("Session expired. Please log in again.")
+    if row.expires_at <= now:
+        raise NotAuthenticated("Session expired. Please log in again.")
+
+    user = await db.get(User, row.user_id)
+    if user is None or not user.is_active:
+        raise NotAuthenticated("Session expired. Please log in again.")
+
+    row.revoked_at = now  # rotation: each refresh token works exactly once
+    tokens = await _issue_tokens(db, user)
+    await db.commit()
+    return tokens
+
+
+async def logout(db: AsyncSession, user: User, raw: str) -> None:
+    row = await repo.refresh_token_by_hash(db, hash_refresh_token(raw))
+    if row is not None and row.user_id == user.id and row.revoked_at is None:
+        row.revoked_at = _now()
+        await db.commit()
+
+
+async def update_me(db: AsyncSession, redis: Redis, user: User, body: MeUpdateIn) -> User:
+    new_phone = body.phone_number
+    if new_phone is not None and new_phone != user.phone_number:
+        # The phone number is the customer's login: moving the account to another number
+        # needs proof the caller holds that number (the OTP #1 sent to it). N14.
+        if body.otp is None:
+            raise ValidationFailed(
+                "Enter the OTP sent to your new number.", {"otp": ["Required to change the phone number."]}
+            )
+        if await repo.user_by_phone(db, new_phone) is not None:
+            raise ValidationFailed(
+                "This phone number is already in use.", {"phone_number": ["Already in use."]}
+            )
+        await _consume_otp(db, redis, new_phone, body.otp)
+        user.phone_number = new_phone
+        user.is_phone_verified = True
+    if body.full_name is not None:
+        user.full_name = body.full_name
+    await db.commit()
+    await db.refresh(user)
+    return user
