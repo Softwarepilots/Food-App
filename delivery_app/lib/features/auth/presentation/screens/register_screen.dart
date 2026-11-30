@@ -56,6 +56,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       if (!mounted) return;
       final failure = Failure.fromException(e);
       setState(() => _fieldErrors = failure.fieldErrors);
+      // Re-run the validators so the server's field errors (e.g. "email already registered")
+      // show under their fields, not only in the SnackBar.
+      _formKey.currentState!.validate();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -83,7 +86,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 const SizedBox(height: 28),
                 TextFormField(
                   controller: _fullNameController,
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Full name is required' : null,
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Full name is required' : _serverError('full_name'),
                   decoration: const InputDecoration(labelText: 'Your full name', prefixIcon: Icon(Icons.person_outline, size: 20)),
                 ),
                 const SizedBox(height: 16),
@@ -104,7 +107,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 TextFormField(
                   controller: _passwordController,
                   obscureText: true,
-                  validator: (v) => (v == null || v.length < 8) ? 'Password must be at least 8 characters' : null,
+                  validator: (v) => (v == null || v.length < 8) ? 'Password must be at least 8 characters' : _serverError('password'),
                   onFieldSubmitted: (_) => _submit(),
                   decoration: const InputDecoration(labelText: 'Password', prefixIcon: Icon(Icons.lock_outline, size: 20)),
                 ),

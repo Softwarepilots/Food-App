@@ -1,0 +1,39 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:garuda_delivery/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:garuda_delivery/features/gigs/data/datasources/shift_remote_datasource.dart';
+import 'package:garuda_delivery/features/orders/data/datasources/delivery_order_remote_datasource.dart';
+import 'package:garuda_delivery/features/orders/data/models/order_model.dart';
+import 'package:garuda_delivery/features/profile/data/datasources/partner_remote_datasource.dart';
+
+/// Exercises every mock datasource call so seed data that no longer parses
+/// through the models' `fromJson` fails here instead of on a screen.
+void main() {
+  test('rider flows parse and mutate', () async {
+    expect((await AuthRemoteDataSource().login(email: 'a@b.c', password: 'x')).user.isDeliveryPartner, isTrue);
+
+    final partner = PartnerRemoteDataSource();
+    expect((await partner.getProfile())!.isVerified, isTrue);
+    expect((await partner.updateStatus('offline')).isOnline, isFalse);
+
+    final shifts = ShiftRemoteDataSource();
+    final upcoming = (await shifts.getUpcomingShifts()).items;
+    expect(upcoming, isNotEmpty);
+    final open = upcoming.firstWhere((s) => !s.isFull && !s.isBookedByMe);
+    expect((await shifts.bookShift(open.id)).isBookedByMe, isTrue);
+    expect((await shifts.getMyShifts()).items.map((s) => s.id), contains(open.id));
+    expect((await shifts.cancelShift(open.id)).bookedCount, open.bookedCount);
+
+    final orders = DeliveryOrderRemoteDataSource();
+    final available = (await orders.getAvailableOrders()).items;
+    expect(available, hasLength(2));
+    expect((await orders.acceptOrder(available.first.id)).status, OrderStatus.outForDelivery);
+    expect((await orders.markDelivered(available.first.id)).status, OrderStatus.delivered);
+    expect((await orders.getMyDeliveries()).items.map((o) => o.id), contains(available.first.id));
+    expect((await orders.getAvailableOrders()).items, hasLength(1));
+
+    await AuthRemoteDataSource().register(email: 'n@b.c', phoneNumber: '+91999', fullName: 'New Rider', password: 'x');
+    expect(await partner.getProfile(), isNull);
+    final created = await partner.createProfile(vehicleType: 'scooter', vehicleNumber: 'TN 01', licenseNumber: 'L1');
+    expect(created.fullName, 'New Rider');
+  });
+}

@@ -120,14 +120,15 @@ class _ProfileBody extends ConsumerWidget {
                     Text('Go online', style: AppTextStyles.titleMedium),
                     const SizedBox(height: 2),
                     Text(
-                      profile.isOnline ? 'You are visible for new deliveries' : 'You are offline',
+                      _statusHint(profile),
                       style: AppTextStyles.bodySmall,
                     ),
                   ],
                 ),
                 Switch(
-                  value: profile.isOnline,
-                  onChanged: isTogglingStatus ? null : onToggleStatus,
+                  value: profile.isOnline || profile.status == PartnerStatus.onDelivery,
+                  // N4: unverified riders can't go online; N12: not while on a delivery.
+                  onChanged: isTogglingStatus || !_canToggle(profile) ? null : onToggleStatus,
                 ),
               ],
             ),
@@ -155,6 +156,16 @@ class _ProfileBody extends ConsumerWidget {
       ),
     );
   }
+}
+
+bool _canToggle(PartnerProfileModel p) =>
+    p.status != PartnerStatus.onDelivery && (p.isVerified || p.isOnline);
+
+String _statusHint(PartnerProfileModel p) {
+  if (p.status == PartnerStatus.onDelivery) return 'On a delivery: finish it to go offline';
+  if (p.isOnline) return 'You are visible for new deliveries';
+  if (!p.isVerified) return 'You can go online once an admin verifies you';
+  return 'You are offline';
 }
 
 class _VerificationBadge extends StatelessWidget {

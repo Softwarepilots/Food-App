@@ -1,50 +1,63 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
-import '../../../../core/network/api_response.dart';
+import '../../../../core/error/app_exception.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../models/partner_profile_model.dart';
 
 class PartnerRemoteDataSource {
-  final Dio _dio;
-
   PartnerRemoteDataSource(this._dio);
 
-  /// Returns `null` (rather than throwing) when the partner hasn't created
-  /// their profile yet — the backend responds 404 for that case since this
-  /// is a single-object "me" endpoint, not a list.
+  final Dio _dio;
+
+  /// #37 GET /delivery/partners/me/. Returns `null` when the rider hasn't created a
+  /// profile yet (the server's 404), so the router can send them to Setup. Any other
+  /// failure is thrown, so it isn't mistaken for "no profile" (N3).
   Future<PartnerProfileModel?> getProfile() async {
     try {
-      final response = await _dio.get(ApiConstants.partnerProfile);
-      return PartnerProfileModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 404) return null;
-      throw mapDioExceptionToAppException(e);
+      return await apiCall(() async {
+        final res = await _dio.get<Map<String, dynamic>>(
+          ApiEndpoints.myPartner,
+        );
+        return PartnerProfileModel.fromJson(
+          res.data!['data'] as Map<String, dynamic>,
+        );
+      });
+    } on ServerException catch (e) {
+      if (e.code == 'not_found') return null;
+      rethrow;
     }
   }
 
+  /// #38 POST /delivery/partners/me/ → the new profile (offline, unverified; HTTP 201).
+  /// The server upper-cases both numbers. A second submit is a 409.
   Future<PartnerProfileModel> createProfile({
     required String vehicleType,
     required String vehicleNumber,
     required String licenseNumber,
-  }) async {
-    try {
-      final response = await _dio.post(ApiConstants.partnerProfile, data: {
+  }) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.myPartner,
+      data: {
         'vehicle_type': vehicleType,
-        'vehicle_number': vehicleNumber,
-        'license_number': licenseNumber,
-      });
-      return PartnerProfileModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+        'vehicle_number': vehicleNumber.trim(),
+        'license_number': licenseNumber.trim(),
+      },
+    );
+    return PartnerProfileModel.fromJson(
+      res.data!['data'] as Map<String, dynamic>,
+    );
+  });
 
-  Future<PartnerProfileModel> updateStatus(String status) async {
-    try {
-      final response = await _dio.patch(ApiConstants.partnerStatus, data: {'status': status});
-      return PartnerProfileModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #39 PATCH /delivery/partners/me/status/ `{ status: online|offline }` → the profile.
+  /// Going online unverified is a 403; changing status during a delivery is a 409.
+  Future<PartnerProfileModel> updateStatus(String status) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.myPartnerStatus,
+      data: {'status': status},
+    );
+    return PartnerProfileModel.fromJson(
+      res.data!['data'] as Map<String, dynamic>,
+    );
+  });
 }

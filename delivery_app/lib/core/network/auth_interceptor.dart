@@ -1,97 +1,90 @@
-import 'dart:async';
-
 import 'package:dio/dio.dart';
 
-import '../constants/api_constants.dart';
 import '../storage/secure_storage_service.dart';
+import 'api_endpoints.dart';
 
-/// Attaches the bearer access token to every outgoing request and, on a 401,
-/// transparently refreshes the token and retries the original request once.
-/// Concurrent 401s share a single in-flight refresh call rather than each
-/// firing their own.
-class AuthInterceptor extends Interceptor {
-  final SecureStorageService _storageService;
+/// Adds `Authorization: Bearer <access>` and silently renews an expired access token.
+///
+/// On a 401 it calls `POST /auth/token/refresh/` once, saves BOTH new tokens (refresh tokens
+/// rotate: each works exactly once on the server) and retries the request once. If the
+/// refresh fails, storage is cleared and [onSessionExpired] logs the user out.
+///
+/// [QueuedInterceptor] handles errors one at a time, so when several requests fail with 401
+/// together, only the first refreshes; the rest see the new token and just retry. Refreshing
+/// twice with the same token would look like token theft to the server and revoke the session.
+class AuthInterceptor extends QueuedInterceptor {
+  AuthInterceptor({required Dio dio, required SecureStorageService storage, required void Function() onSessionExpired})
+    : _dio = dio,
+      _storage = storage,
+      _onSessionExpired = onSessionExpired,
+      // A bare client (no interceptors) for the refresh call, so it can't loop back here.
+      _refreshDio = Dio(dio.options);
+
+  final Dio _dio;
   final Dio _refreshDio;
-  final Future<void> Function() onSessionExpired;
+  final SecureStorageService _storage;
+  final void Function() _onSessionExpired;
 
-  bool _isRefreshing = false;
-  Completer<void>? _refreshCompleter;
-
-  AuthInterceptor({
-    required SecureStorageService storageService,
-    required Dio refreshDio,
-    required this.onSessionExpired,
-  })  : _storageService = storageService,
-        _refreshDio = refreshDio;
+  static const _retriedKey = 'auth_retried';
 
   @override
   Future<void> onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
-    final token = await _storageService.accessToken;
-    if (token != null) {
-      options.headers['Authorization'] = 'Bearer $token';
+    if (!ApiEndpoints.public.contains(options.path)) {
+      final token = await _storage.accessToken;
+      if (token != null) options.headers['Authorization'] = 'Bearer $token';
     }
     handler.next(options);
   }
 
   @override
   Future<void> onError(DioException err, ErrorInterceptorHandler handler) async {
-    final isUnauthorized = err.response?.statusCode == 401;
-    final alreadyRetried = err.requestOptions.extra['retried'] == true;
-    final isRefreshCall = err.requestOptions.path.contains(ApiConstants.tokenRefresh);
+    final request = err.requestOptions;
+    final shouldRefresh =
+        err.response?.statusCode == 401 &&
+        !ApiEndpoints.public.contains(request.path) &&
+        request.extra[_retriedKey] != true;
+    if (!shouldRefresh) return handler.next(err);
 
-    if (!isUnauthorized || alreadyRetried || isRefreshCall) {
-      handler.next(err);
-      return;
-    }
+    final sentToken = (request.headers['Authorization'] as String?)?.replaceFirst('Bearer ', '');
+    final currentToken = await _storage.accessToken;
 
-    final newAccessToken = await _refreshTokenSharing();
-    if (newAccessToken == null) {
-      await _storageService.clear();
-      await onSessionExpired();
-      handler.next(err);
-      return;
+    // Another queued request already refreshed: retry with the new token, don't refresh again.
+    final newToken = (currentToken != null && currentToken != sentToken) ? currentToken : await _refresh();
+    if (newToken == null) {
+      await _storage.clear();
+      _onSessionExpired();
+      return handler.next(err);
     }
 
     try {
-      final retryOptions = err.requestOptions;
-      retryOptions.headers['Authorization'] = 'Bearer $newAccessToken';
-      retryOptions.extra['retried'] = true;
-      final response = await _refreshDio.fetch(retryOptions);
-      handler.resolve(response);
-    } on DioException catch (retryError) {
-      handler.next(retryError);
+      request.headers['Authorization'] = 'Bearer $newToken';
+      request.extra[_retriedKey] = true;
+      // Logout's body names the refresh token to revoke, and the refresh above just rotated
+      // it. Retrying with the old one would revoke nothing and leave the new token live.
+      if (request.path == ApiEndpoints.logout) {
+        request.data = {'refresh': await _storage.refreshToken};
+      }
+      handler.resolve(await _dio.fetch<dynamic>(request));
+    } on DioException catch (e) {
+      handler.next(e);
     }
   }
 
-  /// Ensures only one refresh network call happens even if several requests
-  /// 401 at the same moment — the rest await the same in-flight refresh.
-  Future<String?> _refreshTokenSharing() async {
-    if (_isRefreshing) {
-      await _refreshCompleter?.future;
-      return _storageService.accessToken;
-    }
-
-    _isRefreshing = true;
-    _refreshCompleter = Completer<void>();
+  /// Returns the new access token, or null if the session can't be renewed.
+  Future<String?> _refresh() async {
+    final refreshToken = await _storage.refreshToken;
+    if (refreshToken == null) return null;
     try {
-      final refreshToken = await _storageService.refreshToken;
-      if (refreshToken == null) return null;
-
-      final response = await _refreshDio.post(
-        ApiConstants.tokenRefresh,
+      final res = await _refreshDio.post<Map<String, dynamic>>(
+        ApiEndpoints.tokenRefresh,
         data: {'refresh': refreshToken},
       );
-      final data = response.data as Map<String, dynamic>;
-      final newAccess = data['access'] as String;
-      final newRefresh = data['refresh'] as String? ?? refreshToken;
-      await _storageService.saveTokens(accessToken: newAccess, refreshToken: newRefresh);
-      return newAccess;
-    } catch (_) {
+      final data = res.data!['data'] as Map<String, dynamic>;
+      final access = data['access'] as String;
+      await _storage.saveTokens(accessToken: access, refreshToken: data['refresh'] as String);
+      return access;
+    } on DioException {
       return null;
-    } finally {
-      _isRefreshing = false;
-      _refreshCompleter?.complete();
-      _refreshCompleter = null;
     }
   }
 }

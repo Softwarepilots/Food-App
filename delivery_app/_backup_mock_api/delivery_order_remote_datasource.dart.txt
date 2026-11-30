@@ -1,0 +1,47 @@
+import '../../../../core/mock/mock_db.dart';
+import '../../../../core/network/api_response.dart';
+import '../models/order_model.dart';
+
+class DeliveryOrderRemoteDataSource {
+  /// `ready_for_pickup` orders not yet claimed by any delivery partner.
+  Future<PaginatedResult<OrderModel>> getAvailableOrders() async {
+    await simulateLatency();
+    return PaginatedResult.single(
+      MockDb.orders
+          .where((o) => o['status'] == 'ready_for_pickup' && o['delivery_partner_name'] == null)
+          .map(OrderModel.fromJson)
+          .toList(),
+    );
+  }
+
+  /// The current partner's own assigned orders, optionally filtered by status.
+  Future<PaginatedResult<OrderModel>> getMyDeliveries({String? status}) async {
+    await simulateLatency();
+    return PaginatedResult.single(
+      MockDb.orders
+          .where((o) => o['delivery_partner_name'] == MockDb.user['full_name'] && (status == null || o['status'] == status))
+          .map(OrderModel.fromJson)
+          .toList(),
+    );
+  }
+
+  Future<OrderModel> acceptOrder(String orderId) async {
+    await simulateLatency();
+    final json = MockDb.orderById(orderId)
+      ..['status'] = 'out_for_delivery'
+      ..['delivery_partner_name'] = MockDb.user['full_name']
+      ..['delivery_partner_phone'] = MockDb.user['phone_number'];
+    return OrderModel.fromJson(json);
+  }
+
+  Future<OrderModel> markDelivered(String orderId) async {
+    await simulateLatency();
+    final json = MockDb.orderById(orderId)
+      ..['status'] = 'delivered'
+      ..['payment_status'] = 'paid'
+      ..['estimated_delivery_at'] = null;
+    final profile = MockDb.profile;
+    if (profile != null) profile['total_deliveries'] = (profile['total_deliveries'] as int) + 1;
+    return OrderModel.fromJson(json);
+  }
+}

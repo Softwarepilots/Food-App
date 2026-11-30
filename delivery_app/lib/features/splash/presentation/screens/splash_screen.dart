@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_text_styles.dart';
+import '../../../profile/presentation/providers/partner_provider.dart';
 
-class SplashScreen extends StatefulWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  State<SplashScreen> createState() => _SplashScreenState();
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1100),
@@ -38,6 +42,11 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
+    // #37 failed on the first load (offline, server error): say so and offer Retry,
+    // rather than sending the rider to Setup as if they had no profile (N3).
+    final profileAsync = ref.watch(myPartnerProfileProvider);
+    final loadError = profileAsync.hasError && !profileAsync.hasValue ? profileAsync.error : null;
+
     return Scaffold(
       body: DecoratedBox(
         decoration: const BoxDecoration(
@@ -70,14 +79,29 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                 ),
               ),
               const SizedBox(height: 40),
-              FadeTransition(
-                opacity: _spinnerOpacity,
-                child: const SizedBox(
-                  width: 26,
-                  height: 26,
-                  child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.secondary),
+              if (loadError != null) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: Text(
+                    Failure.fromException(loadError).message,
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.bodyMedium.copyWith(color: AppColors.surface),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () => ref.read(myPartnerProfileProvider.notifier).refresh(),
+                  child: Text('Retry', style: AppTextStyles.labelLarge.copyWith(color: AppColors.secondary)),
+                ),
+              ] else
+                FadeTransition(
+                  opacity: _spinnerOpacity,
+                  child: const SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.secondary),
+                  ),
+                ),
             ],
           ),
         ),

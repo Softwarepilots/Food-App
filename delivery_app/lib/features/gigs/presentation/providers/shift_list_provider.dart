@@ -2,7 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
-import '../../../../core/providers/core_providers.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../data/datasources/shift_remote_datasource.dart';
 import '../../data/models/shift_model.dart';
 
@@ -74,10 +74,14 @@ class ShiftListNotifier extends Notifier<ShiftListState> {
   /// rolling back, and the error surfaces so the caller can tell the rider
   /// which one didn't go through.
   Future<void> bookMultiple(Iterable<String> shiftIds) async {
-    for (final id in shiftIds) {
-      await ref.read(shiftRemoteDataSourceProvider).bookShift(id);
+    try {
+      for (final id in shiftIds) {
+        await ref.read(shiftRemoteDataSourceProvider).bookShift(id);
+      }
+    } finally {
+      // Even after a failure: the slots booked before it are real and must show up.
+      await refresh();
     }
-    await refresh();
   }
 
   Future<void> cancel(String shiftId) async {

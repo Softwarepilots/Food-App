@@ -121,7 +121,8 @@ class PartnerProfileModel extends Equatable {
   });
 
   factory PartnerProfileModel.fromJson(Map<String, dynamic> json) => PartnerProfileModel(
-        id: json['id'] as String,
+        // #37 sends `user_id` (the rider's user id is the profile's key).
+        id: (json['id'] ?? json['user_id']) as String,
         fullName: json['full_name'] as String? ?? '',
         phoneNumber: json['phone_number'] as String? ?? '',
         vehicleType: _parseVehicleType(json['vehicle_type'] as String?),
@@ -135,6 +136,22 @@ class PartnerProfileModel extends Equatable {
       );
 
   bool get isOnline => status == PartnerStatus.online;
+
+  /// #37 doesn't repeat the rider's name and phone; they come from the signed-in user (#7).
+  PartnerProfileModel withContact({required String fullName, required String phoneNumber}) =>
+      PartnerProfileModel(
+        id: id,
+        fullName: fullName,
+        phoneNumber: phoneNumber,
+        vehicleType: vehicleType,
+        vehicleNumber: vehicleNumber,
+        licenseNumber: licenseNumber,
+        status: status,
+        isVerified: isVerified,
+        ratingAvg: ratingAvg,
+        totalDeliveries: totalDeliveries,
+        createdAt: createdAt,
+      );
 
   @override
   List<Object?> get props => [

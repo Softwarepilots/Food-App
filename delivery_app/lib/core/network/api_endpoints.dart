@@ -1,0 +1,46 @@
+import 'package:flutter/foundation.dart';
+
+/// Every backend path in one place. Paths match docs/api-db/README.md section 2 exactly
+/// (trailing slash included); the /api/v1 prefix lives in [baseUrl].
+class ApiEndpoints {
+  ApiEndpoints._();
+
+  /// Override per build: flutter run --dart-define=API_URL=https://api.garuda.in/api/v1.
+  /// Defaults: web -> localhost, Android emulator -> 10.0.2.2 (the host machine).
+  static const String _fromEnv = String.fromEnvironment('API_URL');
+  static String get baseUrl {
+    if (_fromEnv.isNotEmpty) return _fromEnv;
+    return kIsWeb
+        ? 'http://localhost:8000/api/v1'
+        : 'http://10.0.2.2:8000/api/v1';
+  }
+
+  // Auth (#3-#7)
+  static const String login = '/auth/login/';
+  static const String register = '/auth/register/';
+  static const String tokenRefresh = '/auth/token/refresh/';
+  static const String logout = '/auth/logout/';
+  static const String me = '/auth/me/';
+
+  // Rider profile (#37 GET, #38 POST)
+  static const String myPartner = '/delivery/partners/me/';
+  static const String myPartnerStatus = '/delivery/partners/me/status/'; // #39
+
+  // Rider orders (#40-#43)
+  static const String myDeliveries = '/delivery/orders/mine/';
+  static String deliverOrder(String orderId) =>
+      '/delivery/orders/$orderId/deliver/';
+  static const String availableOrders = '/delivery/orders/available/';
+  static String acceptOrder(String orderId) =>
+      '/delivery/orders/$orderId/accept/';
+
+  // Gigs (P1-P4)
+  static const String shifts = '/delivery/shifts/';
+  static const String myShifts = '/delivery/shifts/mine/';
+  static String bookShift(String id) => '/delivery/shifts/$id/book/';
+  static String cancelShift(String id) => '/delivery/shifts/$id/cancel/';
+
+  /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
+  /// not an expired session, so the interceptor must not try to refresh.
+  static const Set<String> public = {login, register, tokenRefresh};
+}

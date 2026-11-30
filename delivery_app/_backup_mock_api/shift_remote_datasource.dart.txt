@@ -1,0 +1,32 @@
+import '../../../../core/mock/mock_db.dart';
+import '../../../../core/network/api_response.dart';
+import '../models/shift_model.dart';
+
+class ShiftRemoteDataSource {
+  Future<PaginatedResult<ShiftModel>> getUpcomingShifts() async {
+    await simulateLatency();
+    return PaginatedResult.single(MockDb.shifts.map(ShiftModel.fromJson).toList());
+  }
+
+  Future<PaginatedResult<ShiftModel>> getMyShifts() async {
+    await simulateLatency();
+    return PaginatedResult.single(
+      MockDb.shifts.where((s) => s['is_booked_by_me'] == true).map(ShiftModel.fromJson).toList(),
+    );
+  }
+
+  Future<ShiftModel> bookShift(String shiftId) => _setBooked(shiftId, true);
+
+  Future<ShiftModel> cancelShift(String shiftId) => _setBooked(shiftId, false);
+
+  Future<ShiftModel> _setBooked(String shiftId, bool booked) async {
+    await simulateLatency();
+    final json = MockDb.shifts.firstWhere((s) => s['id'] == shiftId);
+    if (json['is_booked_by_me'] != booked) {
+      json['is_booked_by_me'] = booked;
+      json['booked_count'] = (json['booked_count'] as int) + (booked ? 1 : -1);
+      json['is_full'] = (json['booked_count'] as int) >= (json['capacity'] as int);
+    }
+    return ShiftModel.fromJson(json);
+  }
+}

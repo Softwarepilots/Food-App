@@ -50,7 +50,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       // the error when the provider is in an AsyncError state, which would
       // otherwise crash routing on any transient fetch failure.
       final profileAsync = ref.read(myPartnerProfileProvider);
-      if (profileAsync.isLoading) {
+      // Splash only for the first load (a reload keeps the old profile: N2), and when the
+      // first load failed: Splash shows Retry instead of mistaking an error for "no profile" (N3).
+      if (!profileAsync.hasValue && (profileAsync.isLoading || profileAsync.hasError)) {
         return currentPath == RoutePaths.splash ? null : RoutePaths.splash;
       }
       final hasProfile = profileAsync.valueOrNull != null;

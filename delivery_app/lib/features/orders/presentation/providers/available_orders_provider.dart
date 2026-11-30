@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
-import '../../../../core/providers/core_providers.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../profile/presentation/providers/partner_provider.dart';
 import '../../data/datasources/delivery_order_remote_datasource.dart';
 import '../../data/models/order_model.dart';
@@ -70,7 +70,16 @@ class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
   }
 
   Future<void> accept(String orderId) async {
-    await ref.read(deliveryOrderRemoteDataSourceProvider).acceptOrder(orderId);
+    try {
+      await ref.read(deliveryOrderRemoteDataSourceProvider).acceptOrder(orderId);
+    } catch (_) {
+      // e.g. 409: another rider was faster. Reload so the card disappears.
+      unawaited(refresh());
+      rethrow;
+    }
+    // The server set this rider on_delivery: reload the profile so the board stops
+    // polling and the Profile switch locks (N12).
+    unawaited(ref.read(myPartnerProfileProvider.notifier).refresh());
     // Claimed orders drop off the job board immediately rather than waiting
     // for the next poll tick.
     state = state.copyWith(orders: [for (final order in state.orders) if (order.id != orderId) order]);

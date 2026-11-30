@@ -5,6 +5,7 @@ import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/models/partner_profile_model.dart';
 import '../providers/partner_provider.dart';
 
@@ -59,7 +60,17 @@ class _PartnerSetupScreenState extends ConsumerState<PartnerSetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Set up your rider profile')),
+      appBar: AppBar(
+        title: const Text('Set up your rider profile'),
+        automaticallyImplyLeading: false,
+        actions: [
+          // N1: otherwise a rider on the wrong account is stuck here. The router sends them to Login.
+          TextButton(
+            onPressed: _isSubmitting ? null : () => ref.read(authProvider.notifier).logout(),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
