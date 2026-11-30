@@ -1,0 +1,67 @@
+import '../../../../core/mock/mock_db.dart';
+import '../models/business_hours_model.dart';
+import '../models/restaurant_model.dart';
+
+class RestaurantRemoteDataSource {
+  Future<List<RestaurantModel>> getMyRestaurants() async {
+    await simulateLatency();
+    return MockDb.restaurants.map(RestaurantModel.fromJson).toList();
+  }
+
+  /// New restaurants start pending admin approval, as they would in production.
+  Future<RestaurantModel> createRestaurant({
+    required String name,
+    required String description,
+    required String addressLine,
+    required String city,
+    required double latitude,
+    required double longitude,
+    required String panNumber,
+    required String fssaiNumber,
+    required String shopLicenseNumber,
+    String? gstNumber,
+  }) async {
+    await simulateLatency();
+    final json = {
+      'id': newMockId('rest'),
+      'name': name,
+      'cover_image_url': '',
+      'address_line': addressLine,
+      'city': city,
+      'average_rating': 0,
+      'total_reviews': 0,
+      'is_active': true,
+      'is_accepting_orders': true,
+      'approval_status': 'pending',
+      'display_status': 'pending',
+    };
+    MockDb.restaurants.add(json);
+    return RestaurantModel.fromJson(json);
+  }
+
+  Future<RestaurantModel> updateStatus({
+    required String restaurantId,
+    bool? isActive,
+    bool? isAcceptingOrders,
+  }) async {
+    await simulateLatency();
+    final json = MockDb.restaurantById(restaurantId);
+    if (isActive != null) json['is_active'] = isActive;
+    if (isAcceptingOrders != null) json['is_accepting_orders'] = isAcceptingOrders;
+    if (json['approval_status'] == 'approved') {
+      json['display_status'] = json['is_active'] == true && json['is_accepting_orders'] == true ? 'open' : 'closed';
+    }
+    return RestaurantModel.fromJson(json);
+  }
+
+  Future<List<BusinessHoursEntry>> getBusinessHours(String restaurantId) async {
+    await simulateLatency();
+    return MockDb.hoursFor(restaurantId).map(BusinessHoursEntry.fromJson).toList();
+  }
+
+  Future<List<BusinessHoursEntry>> updateBusinessHours(String restaurantId, List<BusinessHoursEntry> entries) async {
+    await simulateLatency();
+    MockDb.businessHours[restaurantId] = entries.map((e) => e.toJson()).toList();
+    return getBusinessHours(restaurantId);
+  }
+}

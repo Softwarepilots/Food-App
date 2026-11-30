@@ -125,6 +125,17 @@ class _StatusCard extends ConsumerWidget {
 
   const _StatusCard({required this.dashboard, required this.restaurant});
 
+  /// #34. The switch keeps its old position on failure, so the SnackBar is the only signal.
+  /// On success myRestaurantProvider changes, which makes dashboardProvider refetch #33.
+  Future<void> _setAcceptingOrders(BuildContext context, WidgetRef ref, bool value) async {
+    try {
+      await ref.read(myRestaurantProvider.notifier).setAcceptingOrders(value);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Failure.fromException(e).message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accepting = restaurant.isAcceptingOrders;
@@ -154,7 +165,11 @@ class _StatusCard extends ConsumerWidget {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      accepting ? 'Accepting Orders' : 'Restaurant is currently offline',
+                      !restaurant.isApproved
+                          ? 'Pending admin approval'
+                          : accepting
+                          ? 'Accepting Orders'
+                          : 'Restaurant is currently offline',
                       style: AppTextStyles.bodySmall.copyWith(color: Colors.white70),
                     ),
                   ],
@@ -165,7 +180,8 @@ class _StatusCard extends ConsumerWidget {
           Switch(
             value: accepting,
             activeTrackColor: AppColors.success,
-            onChanged: (value) => ref.read(myRestaurantProvider.notifier).setAcceptingOrders(value),
+            // Disabled before approval (the server refuses it with 409 anyway).
+            onChanged: restaurant.isApproved ? (value) => _setAcceptingOrders(context, ref, value) : null,
           ),
         ],
       ),

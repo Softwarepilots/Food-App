@@ -1,53 +1,59 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
-import '../../../../core/network/api_response.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../models/food_model.dart';
 
 class MenuRemoteDataSource {
-  final Dio _dio;
-
   MenuRemoteDataSource(this._dio);
 
-  Future<List<FoodModel>> getFoods(String restaurantId) async {
-    try {
-      final response = await _dio.get(ApiConstants.foods(restaurantId), queryParameters: {'page_size': 100});
-      final result = PaginatedResult.fromJson(response.data as Map<String, dynamic>, (json) => FoodModel.fromJson(json));
-      return result.items;
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  final Dio _dio;
 
+  /// #21 GET /menu/restaurants/{id}/foods/ → every dish of the owner's restaurant,
+  /// switched-off ones included, in menu order. Another owner's id gives 404.
+  Future<List<FoodModel>> getFoods(String restaurantId) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.ownerFoods(restaurantId),
+    );
+    return (res.data!['data'] as List<dynamic>)
+        .map((json) => FoodModel.fromJson(json as Map<String, dynamic>))
+        .toList();
+  });
+
+  /// #22 POST /menu/restaurants/{id}/foods/ `{ name, base_price, food_type, description? }`
+  /// → the new dish (inserted into `foods`, available straight away). Price ≤ 0 gives a
+  /// [ValidationException] with `base_price` field errors; another owner's id gives 404.
   Future<FoodModel> createFood({
     required String restaurantId,
     required String name,
     required double basePrice,
     required String foodType,
     String description = '',
-  }) async {
-    try {
-      final response = await _dio.post(ApiConstants.foods(restaurantId), data: {
-        'name': name,
+  }) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.ownerFoods(restaurantId),
+      data: {
+        'name': name.trim(),
         'base_price': basePrice,
         'food_type': foodType,
-        'description': description,
-      });
-      return FoodModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+        // Optional: sent as null, not "".
+        'description': description.trim().isEmpty ? null : description.trim(),
+      },
+    );
+    return FoodModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
 
-  Future<FoodModel> setAvailability({required String restaurantId, required String foodId, required bool isAvailable}) async {
-    try {
-      final response = await _dio.patch(
-        ApiConstants.foodAvailability(restaurantId, foodId),
-        data: {'is_available': isAvailable},
-      );
-      return FoodModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #23 PATCH /menu/restaurants/{id}/foods/{foodId}/availability/ `{ is_available }` → the dish.
+  /// Updates `foods.is_available`; a dish not in this restaurant gives 404.
+  Future<FoodModel> setAvailability({
+    required String restaurantId,
+    required String foodId,
+    required bool isAvailable,
+  }) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.foodAvailability(restaurantId, foodId),
+      data: {'is_available': isAvailable},
+    );
+    return FoodModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
 }

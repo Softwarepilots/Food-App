@@ -20,7 +20,9 @@ class MenuListScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final restaurant = ref.watch(myRestaurantProvider).value;
     if (restaurant == null) {
-      return const Scaffold(body: Center(child: Text('Set up your restaurant first.')));
+      return const Scaffold(
+        body: Center(child: Text('Set up your restaurant first.')),
+      );
     }
 
     final menuAsync = ref.watch(menuProvider(restaurant.id));
@@ -30,7 +32,9 @@ class MenuListScreen extends ConsumerWidget {
       floatingActionButton: FloatingActionButton(
         backgroundColor: AppColors.primary,
         onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => AddFoodScreen(restaurantId: restaurant.id)),
+          MaterialPageRoute(
+            builder: (_) => AddFoodScreen(restaurantId: restaurant.id),
+          ),
         ),
         child: const Icon(Icons.add, color: Colors.white),
       ),
@@ -38,7 +42,8 @@ class MenuListScreen extends ConsumerWidget {
         loading: () => const LoadingIndicator(),
         error: (error, _) => ErrorView(
           failure: Failure.fromException(error),
-          onRetry: () => ref.read(menuProvider(restaurant.id).notifier).refresh(),
+          onRetry: () =>
+              ref.read(menuProvider(restaurant.id).notifier).refresh(),
         ),
         data: (foods) {
           if (foods.isEmpty) {
@@ -49,26 +54,41 @@ class MenuListScreen extends ConsumerWidget {
             );
           }
           return RefreshIndicator(
-            onRefresh: () => ref.read(menuProvider(restaurant.id).notifier).refresh(),
+            onRefresh: () =>
+                ref.read(menuProvider(restaurant.id).notifier).refresh(),
             child: ListView.separated(
               padding: const EdgeInsets.all(16),
               itemCount: foods.length,
-              separatorBuilder: (_, _) => const Divider(color: AppColors.divider, height: 1),
+              separatorBuilder: (_, _) =>
+                  const Divider(color: AppColors.divider, height: 1),
               itemBuilder: (context, index) {
                 final food = foods[index];
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(
                     children: [
-                      AppNetworkImage(url: food.imageUrl, width: 56, height: 56, borderRadius: BorderRadius.circular(10)),
+                      AppNetworkImage(
+                        url: food.imageUrl,
+                        width: 56,
+                        height: 56,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(food.name, style: AppTextStyles.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            Text(
+                              food.name,
+                              style: AppTextStyles.titleMedium,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                             const SizedBox(height: 2),
-                            Text(Formatters.currency(food.basePrice), style: AppTextStyles.bodySmall),
+                            Text(
+                              Formatters.currency(food.basePrice),
+                              style: AppTextStyles.bodySmall,
+                            ),
                           ],
                         ),
                       ),
@@ -77,11 +97,15 @@ class MenuListScreen extends ConsumerWidget {
                         value: food.isAvailable,
                         onChanged: (value) async {
                           try {
-                            await ref.read(menuProvider(restaurant.id).notifier).toggleAvailability(food.id, value);
+                            await ref
+                                .read(menuProvider(restaurant.id).notifier)
+                                .toggleAvailability(food.id, value);
                           } catch (e) {
                             if (!context.mounted) return;
                             final failure = Failure.fromException(e);
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(failure.message)),
+                            );
                           }
                         },
                       ),

@@ -7,18 +7,29 @@ class AuthRepositoryImpl implements AuthRepository {
   final AuthRemoteDataSource _remoteDataSource;
   final SecureStorageService _storageService;
 
-  AuthRepositoryImpl({required AuthRemoteDataSource remoteDataSource, required SecureStorageService storageService})
-      : _remoteDataSource = remoteDataSource,
-        _storageService = storageService;
+  AuthRepositoryImpl({
+    required AuthRemoteDataSource remoteDataSource,
+    required SecureStorageService storageService,
+  }) : _remoteDataSource = remoteDataSource,
+       _storageService = storageService;
 
   Future<AuthResultModel> _persistAndReturn(AuthResultModel result) async {
-    await _storageService.saveTokens(accessToken: result.accessToken, refreshToken: result.refreshToken);
+    await _storageService.saveTokens(
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+    );
     return result;
   }
 
   @override
-  Future<AuthResultModel> login({required String email, required String password}) async {
-    final result = await _remoteDataSource.login(email: email, password: password);
+  Future<AuthResultModel> login({
+    required String email,
+    required String password,
+  }) async {
+    final result = await _remoteDataSource.login(
+      email: email,
+      password: password,
+    );
     return _persistAndReturn(result);
   }
 

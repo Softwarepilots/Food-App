@@ -1,0 +1,255 @@
+/// In-memory stand-in for the backend. Every datasource reads and writes the
+/// JSON-shaped records below and parses them through the existing models'
+/// `fromJson`, so swapping in a real API later only touches the datasources.
+///
+/// State lives for the lifetime of the app process — a restart reseeds it.
+library;
+
+/// Short artificial latency so loading states still render briefly.
+const Duration mockLatency = Duration(milliseconds: 250);
+
+Future<void> simulateLatency() => Future<void>.delayed(mockLatency);
+
+String newMockId(String prefix) => '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+
+String _img(String photoId) => 'https://images.unsplash.com/$photoId?w=800&q=80';
+
+String _ago({int days = 0, int hours = 0, int minutes = 0}) =>
+    DateTime.now().subtract(Duration(days: days, hours: hours, minutes: minutes)).toIso8601String();
+
+class MockDb {
+  MockDb._();
+
+  // ---------------------------------------------------------------- user
+
+  static final Map<String, dynamic> user = {
+    'id': 'user-arjun',
+    'email': 'arjun@spicegarden.in',
+    'phone_number': '+919811122233',
+    'full_name': 'Arjun Mehta',
+    'role': 'restaurant_owner',
+  };
+
+  // --------------------------------------------------------- restaurants
+
+  static final List<Map<String, dynamic>> restaurants = [
+    {
+      'id': 'rest-spice-garden',
+      'name': 'Spice Garden',
+      'cover_image_url': _img('photo-1563379091339-03b21ab4a4f8'),
+      'address_line': '12 Khader Nawaz Khan Rd, Nungambakkam',
+      'city': 'Chennai',
+      'average_rating': 4.5,
+      'total_reviews': 1284,
+      'is_active': true,
+      'is_accepting_orders': true,
+      'approval_status': 'approved',
+      'display_status': 'open',
+    },
+  ];
+
+  static Map<String, dynamic> restaurantById(String id) => restaurants.firstWhere((r) => r['id'] == id);
+
+  static final Map<String, List<Map<String, dynamic>>> businessHours = {};
+
+  static List<Map<String, dynamic>> hoursFor(String restaurantId) => businessHours.putIfAbsent(
+        restaurantId,
+        () => [
+          for (var day = 0; day < 7; day++)
+            {
+              'day_of_week': day,
+              'opening_time': '11:00:00',
+              'closing_time': day >= 4 ? '23:30:00' : '23:00:00',
+              'is_closed': false,
+            },
+        ],
+      );
+
+  // ---------------------------------------------------------------- menu
+
+  static Map<String, dynamic> _food(String id, String name, num price,
+          {String type = 'veg', String image = '', bool bestseller = false, num rating = 4.2, int reviews = 40, bool available = true}) =>
+      {
+        'id': id,
+        'name': name,
+        'image_url': image,
+        'base_price': price,
+        'food_type': type,
+        'is_available': available,
+        'is_bestseller': bestseller,
+        'average_rating': rating,
+        'total_reviews': reviews,
+      };
+
+  static final Map<String, List<Map<String, dynamic>>> foods = {
+    'rest-spice-garden': [
+      _food('food-sg-chicken-biryani', 'Chicken Dum Biryani', 280,
+          type: 'non_veg', image: _img('photo-1563379091339-03b21ab4a4f8'), bestseller: true, rating: 4.6, reviews: 812),
+      _food('food-sg-mutton-biryani', 'Mutton Biryani', 360,
+          type: 'non_veg', image: _img('photo-1589302168068-964664d93dc0'), rating: 4.5, reviews: 402),
+      _food('food-sg-veg-biryani', 'Veg Dum Biryani', 220,
+          image: _img('photo-1642821373181-696a54913e93'), rating: 4.1, reviews: 156),
+      _food('food-sg-butter-chicken', 'Butter Chicken', 320,
+          type: 'non_veg', image: _img('photo-1603894584373-5ac82b2ae398'), bestseller: true, rating: 4.7, reviews: 640),
+      _food('food-sg-paneer-tikka', 'Paneer Tikka Masala', 260,
+          image: _img('photo-1565557623262-b51c2513a641'), rating: 4.3, reviews: 298),
+      _food('food-sg-butter-naan', 'Butter Naan', 50, rating: 4.4, reviews: 520),
+      _food('food-sg-gulab-jamun', 'Gulab Jamun (2 pcs)', 80, rating: 4.2, reviews: 88, available: false),
+    ],
+  };
+
+  static List<Map<String, dynamic>> foodsFor(String restaurantId) => foods.putIfAbsent(restaurantId, () => []);
+
+  // -------------------------------------------------------------- orders
+
+  static Map<String, dynamic> _item(String food, int qty, num unit, {String? variant, List<String> addons = const [], String? notes}) =>
+      {'food_name': food, 'variant_name': variant, 'addon_names': addons, 'quantity': qty, 'line_total': unit * qty, 'notes': notes};
+
+  static Map<String, dynamic> _order({
+    required String number,
+    required String customer,
+    required String phone,
+    required String address,
+    required List<Map<String, dynamic>> items,
+    required String status,
+    required String createdAt,
+    String paymentMethod = 'online',
+    int? prepMinutes,
+    String? acceptDeadline,
+    String? notes,
+  }) {
+    final subtotal = items.fold<num>(0, (sum, i) => sum + (i['line_total'] as num));
+    return {
+      'id': 'order-${number.split('-').last}',
+      'order_number': number,
+      'restaurant_id': 'rest-spice-garden',
+      'items': items,
+      'customer_name': customer,
+      'customer_phone': phone,
+      'delivery_address_text': address,
+      'status': status,
+      'payment_status': status == 'cancelled' ? 'refunded' : (paymentMethod == 'cod' && status != 'delivered' ? 'pending' : 'paid'),
+      'payment_method': paymentMethod,
+      'total_amount': subtotal + 30 + (subtotal * 0.05).roundToDouble(),
+      'notes': notes,
+      'created_at': createdAt,
+      'estimated_prep_minutes': prepMinutes,
+      'accept_deadline': acceptDeadline,
+    };
+  }
+
+  static final List<Map<String, dynamic>> orders = [
+    _order(
+      number: 'GRD-1045',
+      customer: 'Rahul Krishnan',
+      phone: '+919900011122',
+      address: '7 Poes Garden, Teynampet, Chennai 600086',
+      items: [
+        _item('Chicken Dum Biryani', 2, 280, variant: 'Half', addons: ['Boiled Egg']),
+        _item('Butter Chicken', 1, 320),
+      ],
+      status: 'placed',
+      createdAt: _ago(minutes: 1),
+      acceptDeadline: DateTime.now().add(const Duration(minutes: 4)).toIso8601String(),
+      notes: 'Less spicy please',
+    ),
+    _order(
+      number: 'GRD-1044',
+      customer: 'Meera Subramanian',
+      phone: '+919884455667',
+      address: '22 Luz Church Rd, Mylapore, Chennai 600004',
+      items: [_item('Paneer Tikka Masala', 1, 260), _item('Butter Naan', 3, 50)],
+      status: 'accepted',
+      createdAt: _ago(minutes: 6),
+      paymentMethod: 'cod',
+      prepMinutes: 20,
+    ),
+    _order(
+      number: 'GRD-1042',
+      customer: 'Priya Sharma',
+      phone: '+919876543210',
+      address: 'Flat 4B, Lotus Apartments, 18 Harrington Rd, Chetpet, Chennai, 600031',
+      items: [
+        _item('Chicken Dum Biryani', 1, 490, variant: 'Full', addons: ['Extra Raita']),
+        _item('Butter Naan', 2, 50),
+      ],
+      status: 'out_for_delivery',
+      createdAt: _ago(minutes: 28),
+      prepMinutes: 20,
+    ),
+    _order(
+      number: 'GRD-1041',
+      customer: 'Vikram Rao',
+      phone: '+919445566778',
+      address: '3 Boat Club Rd, R A Puram, Chennai 600028',
+      items: [_item('Mutton Biryani', 2, 360)],
+      status: 'preparing',
+      createdAt: _ago(minutes: 14),
+      prepMinutes: 25,
+    ),
+    _order(
+      number: 'GRD-1040',
+      customer: 'Ananya Pillai',
+      phone: '+919500123456',
+      address: '18 Kotturpuram Main Rd, Chennai 600085',
+      items: [_item('Veg Dum Biryani', 1, 200), _item('Butter Naan', 2, 50)],
+      status: 'ready_for_pickup',
+      createdAt: _ago(minutes: 32),
+      prepMinutes: 20,
+    ),
+    _order(
+      number: 'GRD-1036',
+      customer: 'Suresh Menon',
+      phone: '+919962233445',
+      address: '9 Greenways Rd, Chennai 600028',
+      items: [_item('Butter Chicken', 2, 320), _item('Butter Naan', 4, 50)],
+      status: 'delivered',
+      createdAt: _ago(hours: 3),
+    ),
+    _order(
+      number: 'GRD-1035',
+      customer: 'Divya Natarajan',
+      phone: '+919789900112',
+      address: '41 TTK Rd, Alwarpet, Chennai 600018',
+      items: [_item('Chicken Dum Biryani', 1, 280, variant: 'Half')],
+      status: 'delivered',
+      createdAt: _ago(hours: 5),
+      paymentMethod: 'cod',
+    ),
+    _order(
+      number: 'GRD-1033',
+      customer: 'Farhan Ali',
+      phone: '+919566778899',
+      address: '6 Royapettah High Rd, Chennai 600014',
+      items: [_item('Mutton Biryani', 1, 360)],
+      status: 'cancelled',
+      createdAt: _ago(hours: 7),
+    ),
+  ];
+
+  static Map<String, dynamic> dashboard(String restaurantId) {
+    final today = DateTime.now();
+    final todays = orders.where((o) {
+      final created = DateTime.parse(o['created_at'] as String);
+      return o['restaurant_id'] == restaurantId &&
+          created.year == today.year &&
+          created.month == today.month &&
+          created.day == today.day;
+    }).toList();
+    final delivered = todays.where((o) => o['status'] == 'delivered').toList();
+    final cancelled = todays.where((o) => o['status'] == 'cancelled').length;
+    final sales = delivered.fold<num>(0, (sum, o) => sum + (o['total_amount'] as num));
+    final restaurant = restaurantById(restaurantId);
+    return {
+      'restaurant_name': restaurant['name'],
+      'display_status': restaurant['display_status'],
+      'today_orders_count': todays.length,
+      'pending_orders_count': todays.where((o) => const ['placed', 'accepted', 'preparing'].contains(o['status'])).length,
+      'completed_orders_count': delivered.length,
+      'cancellation_rate_percent': todays.isEmpty ? 0 : cancelled * 100 / todays.length,
+      'rating': restaurant['average_rating'],
+      'today_sales': sales,
+      'average_order_value': delivered.isEmpty ? 0 : sales / delivered.length,
+    };
+  }
+}

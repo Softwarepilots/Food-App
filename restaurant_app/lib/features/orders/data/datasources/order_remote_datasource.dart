@@ -1,35 +1,52 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/order_model.dart';
 
 class OrderRemoteDataSource {
-  final Dio _dio;
-
   OrderRemoteDataSource(this._dio);
 
-  Future<PaginatedResult<OrderModel>> getRestaurantOrders({int page = 1, String? status}) async {
-    try {
-      final response = await _dio.get(ApiConstants.restaurantOrders, queryParameters: {
-        'page': page,
-        if (status != null) 'status': status,
-      });
-      return PaginatedResult.fromJson(response.data as Map<String, dynamic>, (json) => OrderModel.fromJson(json));
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  final Dio _dio;
 
-  Future<OrderModel> updateStatus(String orderId, OrderStatus status, {int? prepTimeMinutes}) async {
-    try {
-      final response = await _dio.patch(ApiConstants.orderStatus(orderId), data: {
-        'status': status.apiValue,
-        if (prepTimeMinutes != null) 'prep_time_minutes': prepTimeMinutes,
-      });
-      return OrderModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #29 GET /orders/restaurant-orders/ → the caller's restaurant's orders, newest first,
+  /// with customer name and phone. [status] is not a server filter: the Active/History
+  /// tabs split the list on the phone.
+  // ponytail: one page of 100 (the API max) per poll; page through if a day ever passes 100 orders.
+  Future<PaginatedResult<OrderModel>> getRestaurantOrders({
+    int page = 1,
+    String? status,
+  }) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.restaurantOrders,
+      queryParameters: {'page': page, 'page_size': 100},
+    );
+    final items = (res.data!['data'] as List<dynamic>)
+        .map((json) => OrderModel.fromJson(json as Map<String, dynamic>))
+        .toList();
+    final meta = res.data!['meta'] as Map<String, dynamic>? ?? const {};
+    return PaginatedResult(
+      items: items,
+      meta: ApiMeta(
+        count: meta['count'] as int? ?? items.length,
+        next: meta['next'] as String?,
+        previous: meta['previous'] as String?,
+      ),
+    );
+  });
+
+  /// #30 PATCH /orders/{id}/status/ → the updated order. Accepting needs [prepTimeMinutes]
+  /// (1-180). A step that no longer fits (e.g. the customer cancelled first) is a 409.
+  Future<OrderModel> updateStatus(
+    String orderId,
+    OrderStatus status, {
+    int? prepTimeMinutes,
+  }) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.orderStatus(orderId),
+      data: {'status': status.apiValue, 'prep_time_minutes': ?prepTimeMinutes},
+    );
+    return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
 }

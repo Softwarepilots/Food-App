@@ -32,7 +32,9 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSubmitting = true);
     try {
-      await ref.read(menuProvider(widget.restaurantId).notifier).addFood(
+      await ref
+          .read(menuProvider(widget.restaurantId).notifier)
+          .addFood(
             name: _nameController.text.trim(),
             basePrice: double.parse(_priceController.text.trim()),
             foodType: _foodType,
@@ -41,7 +43,9 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
     } catch (e) {
       if (!mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failure.message)));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -61,16 +65,22 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
               children: [
                 TextFormField(
                   controller: _nameController,
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty) ? 'Required' : null,
                   decoration: const InputDecoration(labelText: 'Dish name'),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _priceController,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   validator: (v) {
                     if (v == null || v.trim().isEmpty) return 'Required';
-                    return double.tryParse(v.trim()) == null ? 'Enter a valid price' : null;
+                    final price = double.tryParse(v.trim());
+                    if (price == null) return 'Enter a valid price';
+                    // Same rule as the foods CHECK (base_price > 0); saves a round trip.
+                    return price <= 0 ? 'Price must be more than 0' : null;
                   },
                   decoration: const InputDecoration(labelText: 'Price (₹)'),
                 ),
@@ -80,14 +90,22 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                   decoration: const InputDecoration(labelText: 'Type'),
                   items: const [
                     DropdownMenuItem(value: 'veg', child: Text('Vegetarian')),
-                    DropdownMenuItem(value: 'non_veg', child: Text('Non-Vegetarian')),
+                    DropdownMenuItem(
+                      value: 'non_veg',
+                      child: Text('Non-Vegetarian'),
+                    ),
                     DropdownMenuItem(value: 'egg', child: Text('Contains Egg')),
                     DropdownMenuItem(value: 'vegan', child: Text('Vegan')),
                   ],
-                  onChanged: (value) => setState(() => _foodType = value ?? 'veg'),
+                  onChanged: (value) =>
+                      setState(() => _foodType = value ?? 'veg'),
                 ),
                 const SizedBox(height: 28),
-                AppButton(label: 'Add dish', onPressed: _submit, isLoading: _isSubmitting),
+                AppButton(
+                  label: 'Add dish',
+                  onPressed: _submit,
+                  isLoading: _isSubmitting,
+                ),
               ],
             ),
           ),

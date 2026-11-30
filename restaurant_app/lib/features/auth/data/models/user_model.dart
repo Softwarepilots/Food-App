@@ -16,12 +16,12 @@ class UserModel extends Equatable {
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) => UserModel(
-        id: json['id'] as String,
-        email: json['email'] as String?,
-        phoneNumber: json['phone_number'] as String? ?? '',
-        fullName: json['full_name'] as String? ?? '',
-        role: json['role'] as String? ?? 'restaurant_owner',
-      );
+    id: json['id'] as String,
+    email: json['email'] as String?,
+    phoneNumber: json['phone_number'] as String? ?? '',
+    fullName: json['full_name'] as String? ?? '',
+    role: json['role'] as String? ?? 'restaurant_owner',
+  );
 
   bool get isRestaurantOwner => role == 'restaurant_owner';
 
@@ -34,9 +34,14 @@ class AuthResultModel {
   final String accessToken;
   final String refreshToken;
 
-  const AuthResultModel({required this.user, required this.accessToken, required this.refreshToken});
+  const AuthResultModel({
+    required this.user,
+    required this.accessToken,
+    required this.refreshToken,
+  });
 
-  factory AuthResultModel.fromJson(Map<String, dynamic> json) => AuthResultModel(
+  factory AuthResultModel.fromJson(Map<String, dynamic> json) =>
+      AuthResultModel(
         user: UserModel.fromJson(json['user'] as Map<String, dynamic>),
         accessToken: json['access'] as String,
         refreshToken: json['refresh'] as String,
