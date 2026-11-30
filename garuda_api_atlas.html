@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Garuda API Atlas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: file map up top, then a three-column linked explorer (Screens → Endpoints → Tables) where selecting anything lights up everything it connects to. */
+:root{
+  --bg:#f4f5f8; --paper:#ffffff; --ink:#1a2033; --muted:#5f6880; --line:#dde1ea;
+  --accent:#c77d10; --accent-soft:#fbf0dc; --link:#2c4fa3; --link-soft:#e6ecfa;
+  --get:#1d7a55; --post:#2c4fa3; --put:#8b3fa6; --patch:#b2600b; --del:#b23a3a;
+  --c:#2a7f9e; --r:#c77d10; --d:#5b8a2e; --a:#7a4fb0;
+  --f-display:"Schibsted Grotesk","Segoe UI",system-ui,sans-serif;
+  --f-body:"Inter","Segoe UI",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#10131c; --paper:#181c28; --ink:#e6e9f2; --muted:#9aa3ba; --line:#2a3043;
+  --accent:#f0aa45; --accent-soft:#3a2c14; --link:#8eaaf2; --link-soft:#1f2a47;
+  --get:#62d29f; --post:#8eaaf2; --put:#d49ae9; --patch:#f0aa45; --del:#f08a8a;
+  --c:#6cc3e2; --r:#f0aa45; --d:#a3d36e; --a:#c3a0f0; color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--f-body);padding:0 16px 64px}
+h1,h2,h3{font-family:var(--f-display);line-height:1.15;margin:0;text-wrap:balance}
+code,.mono{font-family:var(--f-mono);font-size:.85em}
+button{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto}
+.eyebrow{font:600 11px/1 var(--f-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+header.top{padding-block:44px 8px;display:grid;gap:12px;max-width:780px}
+header.top h1{font-size:clamp(2rem,5vw,3rem);font-weight:800}
+header.top p{margin:0;color:var(--muted);font-size:1.05rem}
+.path{font-family:var(--f-mono);font-size:.85rem;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:4px 10px;justify-self:start;word-break:break-all}
+
+section.block{margin-top:44px;display:grid;gap:16px}
+section.block>h2{font-size:1.55rem}
+.lead{margin:0;color:var(--muted);max-width:70ch}
+
+/* file map */
+.files{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.file{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:8px;align-content:start;min-width:0}
+.file.hub{grid-column:1/-1;border-color:var(--accent)}
+.file .fname{font:600 .9rem/1.3 var(--f-mono);word-break:break-all}
+.file .tag{font:600 10px/1 var(--f-mono);letter-spacing:.08em;text-transform:uppercase;padding:4px 7px;border-radius:4px;justify-self:start;color:var(--paper)}
+.file p{margin:0;font-size:.92rem}
+.file .stats{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.82rem;color:var(--muted)}
+.file .stats b{color:var(--ink);font-variant-numeric:tabular-nums}
+.hub-parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.hub-parts div{border-left:2px solid var(--accent);padding:2px 0 2px 10px;font-size:.88rem}
+.hub-parts b{display:block;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:5px;padding:2px 7px;font-size:.78rem;cursor:pointer}
+.chip:hover{border-color:var(--link)}
+.diagram{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto}
+.diagram pre.mermaid{margin:0;display:flex;justify-content:center}
+
+/* template */
+.tpl{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px;counter-reset:t}
+.tpl span{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:.86rem;display:flex;gap:8px}
+.tpl span::before{counter-increment:t;content:counter(t);font:600 .8rem/1.6 var(--f-mono);color:var(--accent);min-width:18px}
+
+/* explorer */
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
+.seg button{border:0;background:none;padding:7px 12px;cursor:pointer;font-size:.88rem}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.toolbar .hint{color:var(--muted);font-size:.86rem}
+.detail{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px 18px;display:grid;gap:6px;min-height:92px}
+.detail h3{font-size:1.2rem;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.detail p{margin:0;font-size:.93rem}
+.detail .where{font-size:.84rem;color:var(--muted)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);gap:14px;align-items:start}
+.col{background:var(--paper);border:1px solid var(--line);border-radius:10px;min-width:0;display:flex;flex-direction:column;max-height:680px}
+.col h3{font-size:.95rem;padding:12px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:8px}
+.col h3 small{font:400 .8rem var(--f-mono);color:var(--muted)}
+.list{overflow:auto;padding:6px;display:grid;gap:2px;align-content:start}
+.item{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:baseline;text-align:left;border:1px solid transparent;background:none;border-radius:7px;padding:7px 9px;cursor:pointer;width:100%;transition:opacity .15s}
+.item:hover{background:var(--bg)}
+.item .k{font:600 .78rem/1.5 var(--f-mono);color:var(--muted);min-width:30px}
+.item .n{font-size:.9rem;min-width:0;word-break:break-word}
+.item .s{grid-column:2;font-size:.76rem;color:var(--muted)}
+.item .ops{grid-column:2;font:600 .7rem var(--f-mono);color:var(--link)}
+.cols.has-sel .item{opacity:.32}
+.cols.has-sel .item.linked{opacity:1;background:var(--link-soft)}
+.cols.has-sel .item.sel{opacity:1;background:var(--accent-soft);border-color:var(--accent)}
+.group-h{font:600 10px/1 var(--f-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:10px 9px 4px}
+.pill{display:inline-block;font:600 10px/1 var(--f-mono);padding:4px 6px;border-radius:4px;color:var(--paper);min-width:44px;text-align:center}
+.GET{background:var(--get)} .POST{background:var(--post)} .PUT{background:var(--put)} .PATCH{background:var(--patch)} .DELETE{background:var(--del)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.app-C{background:var(--c)} .app-R{background:var(--r)} .app-D{background:var(--d)} .app-A{background:var(--a)}
+
+/* counts */
+.counts{display:flex;flex-wrap:wrap;gap:10px}
+.count{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px 16px;display:grid;gap:4px;min-width:120px}
+.count b{font:800 1.6rem/1 var(--f-display);font-variant-numeric:tabular-nums}
+.count span{font-size:.82rem;color:var(--muted)}
+.scroll{overflow-x:auto;background:var(--paper);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font:600 10px/1.3 var(--f-mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);background:var(--bg)}
+tr:last-child td{border-bottom:0}
+pre.env{margin:0;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto;font:400 .82rem/1.55 var(--f-mono)}
+
+@media (max-width:980px){.files{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}.col{max-height:420px}}
+@media (max-width:520px){.files{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.item{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div class="eyebrow">Garuda food delivery · docs/api-db</div>
+  <h1>Five files, one connected map</h1>
+  <p>How the API and database reference fits together: one shared file and four app files, linked through numbered endpoints and database tables. Pick any screen, endpoint or table below to see everything it connects to.</p>
+  <span class="path">E:\food-app\Food-App\docs\api-db\</span>
+</header>
+
+<section class="block" id="files">
+  <h2>What each file holds</h2>
+  <p class="lead">README.md is the hub. The four app files never repeat the endpoint list; they point to it by number (#1 to #52, P1 to P4). Every endpoint then points to the tables it reads or writes.</p>
+  <div class="files" id="fileCards"></div>
+  <div class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph Apps["App files: one section per screen"]
+    C["01_CUSTOMER_APP.md<br/>C1 to C17"]
+    R["02_RESTAURANT_APP.md<br/>R1 to R11"]
+    D["03_RIDER_APP.md<br/>D1 to D9"]
+    A["04_ADMIN_APP.md<br/>A1 to A8"]
+  end
+  subgraph Hub["README.md"]
+    CONV["1 · Conventions<br/>envelope, errors, transaction"]
+    API["2 · API documentation<br/>#1 to #52, P1 to P4"]
+    MAP["3 to 5 · Mappings<br/>screen→API, API→table"]
+    ERD["6 · Table diagram"]
+    E2E["7 · End-to-end flows"]
+  end
+  DB[("DATABASE_SCHEMA_UPDATED.sql<br/>tables, triggers, views")]
+  SF["Four *_SCREEN_FLOW.md<br/>screens and buttons"]
+  SF -->|"screens come from"| Apps
+  C &amp; R &amp; D &amp; A -->|"cite endpoint #"| API
+  C &amp; R &amp; D &amp; A -->|"follow rules in"| CONV
+  API -->|"each endpoint touches"| MAP
+  MAP -->|"tables defined in"| DB
+  ERD --> DB
+  </pre></div>
+</section>
+
+<section class="block" id="template">
+  <h2>The 22 points every screen section answers</h2>
+  <p class="lead">Each app file uses this same order for every screen, so a screen in one app can be read side by side with a screen in another.</p>
+  <div class="tpl">
+    <span>Screen name</span><span>Purpose</span><span>UI/UX layout</span><span>User actions</span><span>API called</span><span>Endpoint</span><span>Request body</span><span>Response JSON</span><span>Backend process</span><span>Database tables</span><span>Columns read</span><span>Columns inserted</span><span>Columns updated</span><span>Foreign keys</span><span>Validation rules</span><span>Business rules</span><span>Data flow</span><span>Error handling</span><span>Loading states</span><span>Success flow</span><span>Sequence (text)</span><span>Recommendations</span>
+  </div>
+</section>
+
+<section class="block" id="explorer">
+  <h2>Connection explorer</h2>
+  <p class="lead">Select a screen to see which endpoints it calls and which tables those touch. Select an endpoint to see every screen that uses it. Select a table to see every endpoint and screen that reaches it.</p>
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="Filter by app" id="appFilter">
+      <button type="button" data-app="all" aria-pressed="true">All apps</button>
+      <button type="button" data-app="C" aria-pressed="false"><span class="dot app-C"></span>Customer</button>
+      <button type="button" data-app="R" aria-pressed="false"><span class="dot app-R"></span>Restaurant</button>
+      <button type="button" data-app="D" aria-pressed="false"><span class="dot app-D"></span>Rider</button>
+      <button type="button" data-app="A" aria-pressed="false"><span class="dot app-A"></span>Admin</button>
+    </div>
+    <span class="hint" id="clearHint"></span>
+  </div>
+  <div class="detail" id="detail" aria-live="polite"></div>
+  <div class="cols" id="cols">
+    <div class="col"><h3>Screens <small id="nS"></small></h3><div class="list" id="listS"></div></div>
+    <div class="col"><h3>Endpoints <small id="nE"></small></h3><div class="list" id="listE"></div></div>
+    <div class="col"><h3>Tables <small id="nT"></small></h3><div class="list" id="listT"></div></div>
+  </div>
+</section>
+
+<section class="block" id="methods">
+  <h2>Request types across the platform</h2>
+  <p class="lead">Counted from the endpoint list. PUT appears once: saving business hours, where the whole week is replaced together.</p>
+  <div class="counts" id="counts"></div>
+</section>
+
+<section class="block" id="conventions">
+  <h2>Shared rules from README section 1</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Rule</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td>Base URL</td><td><code>{host}/api/v1</code></td></tr>
+      <tr><td>Sign-in proof</td><td><code>Authorization: Bearer &lt;access&gt;</code>; on a 401 the app calls <code>POST /auth/token/refresh/</code> once and retries</td></tr>
+      <tr><td>Timeouts</td><td>Connect 15 s, send 20 s, receive 20 s</td></tr>
+      <tr><td>"Today"</td><td>Asia/Kolkata. Money in INR with two decimals.</td></tr>
+      <tr><td>Who made a change</td><td>The server runs <code>SET LOCAL app.user_id</code> in the same transaction, so the order history records the actor</td></tr>
+    </tbody>
+  </table></div>
+  <pre class="env">// success                       // list                                         // error
+{ "success": true,                { "success": true, "data": [ … ],               { "success": false,
+  "data": { … } }                   "meta": { "count": 42, "next": "?page=2",       "error": { "code": "validation_error",
+                                              "previous": null } }                     "message": "Phone number already in use.",
+                                                                                       "details": { "phone_number": ["Already in use."] } } }</pre>
+</section>
+
+<section class="block" id="flow">
+  <h2>One order through all four apps</h2>
+  <p class="lead">The same order row is created by the customer app, moved along by the restaurant and rider apps, and read by the admin app. Database triggers check every step and log it.</p>
+  <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+    actor Cu as Customer
+    actor Re as Restaurant
+    actor Ri as Rider
+    actor Ad as Admin
+    participant API
+    participant DB as Database
+    Cu->>API: #24 POST /orders/
+    API->>DB: INSERT orders (placed), order_items, order_item_addons
+    DB-->>DB: trigger logs placed in order_status_history
+    Re->>API: #29 GET /orders/restaurant-orders/ (every 20 s)
+    Re->>API: #30 PATCH status accepted, preparing, ready_for_pickup
+    DB-->>DB: trigger checks each step, stamps the time
+    Ri->>API: #40 GET available jobs, #41 POST accept
+    DB-->>DB: rider locked to the order, picked_up_at
+    Ri->>API: #43 POST deliver
+    DB-->>DB: delivered_at, COD marked paid, deliveries +1
+    Cu->>API: #26 GET order (every 15 s), #28 POST review
+    Ad->>API: #52 GET /orders/admin/all/
+  </pre></div>
+</section>
+</div>
+
+<script>
+const APPS = {C:"Customer",R:"Restaurant",D:"Rider",A:"Admin"};
+const FILES = [
+  {app:"C", file:"01_CUSTOMER_APP.md", title:"Customer Mobile App", text:"Phone and OTP sign-in, browsing, cart, checkout, live order tracking, reviews, addresses and favourites."},
+  {app:"R", file:"02_RESTAURANT_APP.md", title:"Restaurant Partner App", text:"Owner sign-up, restaurant registration, today's numbers, accepting orders, menu and business hours."},
+  {app:"D", file:"03_RIDER_APP.md", title:"Delivery Rider App", text:"Rider sign-up and vehicle details, going online, claiming and delivering orders, booking gig slots."},
+  {app:"A", file:"04_ADMIN_APP.md", title:"Admin Panel", text:"Platform figures, approving restaurants, enabling or disabling accounts, verifying riders, viewing orders."}
+];
+const HUB_PARTS = [
+  ["1 · Conventions","Base URL, sign-in, response envelope, error codes, how every write runs"],
+  ["2 · API documentation","Every endpoint with its request body and response"],
+  ["3 · Database mapping","Each table, who writes it, who reads it, and the triggers"],
+  ["4 · Screen-to-API","Which endpoints each screen calls"],
+  ["5 · API-to-table","Which tables each endpoint reads, inserts, updates or deletes"],
+  ["6 · Table diagram","How all the tables connect"],
+  ["7 · End-to-end flows","One order across the apps, onboarding, sign-in"],
+  ["8 · Recommendations","Platform-wide fixes, highest priority first"]
+];
+
+const S = [
+ ["C1","C","Splash","Restores the saved session",["7"]],
+ ["C2","C","Phone Entry","Sends an OTP to the mobile number",["1"]],
+ ["C3","C","OTP Verify","Checks the code and creates a new account",["2","1"]],
+ ["C5","C","Home","Greeting, filters, categories, top restaurants",["13","14","17","18"]],
+ ["C6","C","My Orders","All the customer's orders, refreshed every 15 s",["25"]],
+ ["C7","C","Cart","Kept on the phone; no server call",[]],
+ ["C8","C","Profile","Account menu and log out",["6"]],
+ ["C9","C","Restaurant List","Search, filter and sort restaurants",["13","14","17","18"]],
+ ["C10","C","Restaurant Detail","Restaurant info and full menu",["15","19","17","18"]],
+ ["C11","C","Food Details","Choose size and extras, read dish reviews",["20"]],
+ ["C12","C","Checkout","Pick address and payment, place the order",["9","24"]],
+ ["C13","C","Add Address","Save a new delivery address",["10"]],
+ ["C14","C","Order Detail","Live tracking, cancel, rate the order",["26","27","28"]],
+ ["C15","C","Edit Profile","Change name and phone",["8"]],
+ ["C16","C","Address List","Set default or delete addresses",["9","11","12"]],
+ ["C17","C","Favorites","Saved restaurants",["16","18"]],
+ ["R1","R","Splash","Restores session and finds the owner's restaurant",["7","31"]],
+ ["R2","R","Login","Owner sign-in",["4"]],
+ ["R3","R","Register","Create an owner account",["3"]],
+ ["R4","R","Restaurant Setup","Register the restaurant for approval",["32"]],
+ ["R6","R","Dashboard","Today's numbers and the accepting-orders switch",["33","34"]],
+ ["R7","R","Orders","Accept, prepare, mark ready or reject",["29","30"]],
+ ["R8","R","Menu","Dish list with availability switches",["21","23"]],
+ ["R9","R","Add Dish","Create a dish",["22"]],
+ ["R10","R","Settings","Approval badge, switch, log out",["34","6"]],
+ ["R11","R","Business Hours","Weekly hours, saved all at once",["35","36"]],
+ ["D1","D","Splash","Restores session and loads the rider profile",["7","37"]],
+ ["D2","D","Login","Rider sign-in",["4"]],
+ ["D3","D","Register","Create a rider account",["3"]],
+ ["D4","D","Rider Setup","Vehicle and licence details for verification",["38"]],
+ ["D6","D","Available","Go online and claim ready orders",["39","40","41"]],
+ ["D7","D","Gigs","Book and cancel work slots",["P1","P2","P3","P4"]],
+ ["D8","D","Deliveries","Finish active deliveries, see history",["42","43"]],
+ ["D9","D","Profile","Verification badge, online switch, log out",["37","39","6"]],
+ ["A1","A","Splash","Checks the session is an admin",["7"]],
+ ["A2","A","Login","Admin sign-in; other roles are refused",["4"]],
+ ["A3","A","Navigation rail","Section links and log out",["6"]],
+ ["A4","A","Dashboard","16 platform figures",["44"]],
+ ["A5","A","Restaurants","Approve or reject new restaurants",["45","46","47"]],
+ ["A6","A","Users","Search and enable or disable accounts",["48","49"]],
+ ["A7","A","Delivery","Verify or unverify riders",["50","51"]],
+ ["A8","A","Orders","Read-only list of every order",["52"]]
+];
+
+// [id, method, path, what it does, {table: ops}]
+const E = [
+ ["1","POST","/auth/otp/request/","Send an OTP",{users:"R",otp_requests:"RI"}],
+ ["2","POST","/auth/otp/verify/","Check the OTP, sign in or sign up",{otp_requests:"RU",users:"RIU",refresh_tokens:"I"}],
+ ["3","POST","/auth/register/","Create an owner or rider account",{users:"I",refresh_tokens:"I"}],
+ ["4","POST","/auth/login/","Email and password sign-in",{users:"RU",refresh_tokens:"I"}],
+ ["5","POST","/auth/token/refresh/","Renew the sign-in automatically (every app)",{refresh_tokens:"RIU"}],
+ ["6","POST","/auth/logout/","End this device's session",{refresh_tokens:"U"}],
+ ["7","GET","/auth/me/","Who is signed in",{users:"R"}],
+ ["8","PATCH","/auth/me/","Change name or phone",{users:"U"}],
+ ["9","GET","/auth/addresses/","List saved addresses",{addresses:"R"}],
+ ["10","POST","/auth/addresses/","Save an address",{addresses:"IU"}],
+ ["11","PATCH","/auth/addresses/{id}/","Make an address the default",{addresses:"U"}],
+ ["12","DELETE","/auth/addresses/{id}/","Delete an address",{addresses:"D",orders:"U"}],
+ ["13","GET","/restaurants/","Restaurant list with filters",{restaurants:"R",restaurant_category_links:"R",restaurant_images:"R",business_hours:"R",favorites:"R",foods:"R"}],
+ ["14","GET","/restaurants/categories/","Category chips",{restaurant_categories:"R"}],
+ ["15","GET","/restaurants/{id}/","One restaurant",{restaurants:"R",restaurant_images:"R",business_hours:"R",favorites:"R"}],
+ ["16","GET","/restaurants/favorites/","Saved restaurants",{favorites:"R",restaurants:"R"}],
+ ["17","POST","/restaurants/{id}/favorite/","Save a restaurant",{favorites:"I"}],
+ ["18","DELETE","/restaurants/{id}/favorite/","Unsave a restaurant",{favorites:"D"}],
+ ["19","GET","/menu/restaurants/{id}/menu/","Full menu with prices",{menu_categories:"R",foods:"R",food_pricing:"R",food_variants:"R",food_addons:"R"}],
+ ["20","GET","/menu/foods/{id}/reviews/","Dish reviews",{food_reviews:"R",users:"R"}],
+ ["21","GET","/menu/restaurants/{id}/foods/","Owner's dish list",{foods:"R"}],
+ ["22","POST","/menu/restaurants/{id}/foods/","Add a dish",{foods:"I"}],
+ ["23","PATCH","/menu/restaurants/{id}/foods/{foodId}/availability/","Dish on or off",{foods:"U"}],
+ ["24","POST","/orders/","Place an order",{restaurants:"R",business_hours:"R",addresses:"R",foods:"R",food_pricing:"R",food_variants:"R",food_addons:"R",orders:"I",order_items:"I",order_item_addons:"I",order_status_history:"I"}],
+ ["25","GET","/orders/","Customer's orders",{orders:"R",order_items:"R",order_item_addons:"R",restaurants:"R",delivery_partners:"R",users:"R"}],
+ ["26","GET","/orders/{id}/","One order with its timeline",{orders:"R",order_items:"R",order_item_addons:"R",restaurants:"R",delivery_partners:"R",users:"R",order_status_history:"R"}],
+ ["27","POST","/orders/{id}/cancel/","Customer cancels",{orders:"U",order_status_history:"I"}],
+ ["28","POST","/orders/{id}/review/","Rate a delivered order",{order_reviews:"IU",restaurants:"U",delivery_partners:"U"}],
+ ["29","GET","/orders/restaurant-orders/","Restaurant's incoming orders",{orders:"R",order_items:"R",order_item_addons:"R",users:"R"}],
+ ["30","PATCH","/orders/{id}/status/","Restaurant moves an order on",{orders:"U",order_status_history:"I"}],
+ ["31","GET","/restaurants/mine/","Owner's restaurant",{restaurants:"R"}],
+ ["32","POST","/restaurants/","Register a restaurant",{restaurants:"I"}],
+ ["33","GET","/restaurants/{id}/dashboard/","Today's numbers",{restaurant_today_stats:"R"}],
+ ["34","PATCH","/restaurants/{id}/status/","Accepting-orders switch",{restaurants:"U"}],
+ ["35","GET","/restaurants/{id}/business-hours/","Weekly hours",{business_hours:"R"}],
+ ["36","PUT","/restaurants/{id}/business-hours/","Replace the whole week",{business_hours:"IU"}],
+ ["37","GET","/delivery/partners/me/","Rider profile",{delivery_partners:"R"}],
+ ["38","POST","/delivery/partners/me/","Create rider profile",{delivery_partners:"I"}],
+ ["39","PATCH","/delivery/partners/me/status/","Go online or offline",{delivery_partners:"U"}],
+ ["40","GET","/delivery/orders/available/","Job board",{orders:"R",order_items:"R",restaurants:"R"}],
+ ["41","POST","/delivery/orders/{id}/accept/","Claim an order",{orders:"U",order_status_history:"I",delivery_partners:"U"}],
+ ["42","GET","/delivery/orders/mine/","Rider's deliveries",{orders:"R",order_items:"R",restaurants:"R",users:"R"}],
+ ["43","POST","/delivery/orders/{id}/deliver/","Mark delivered",{orders:"U",order_status_history:"I",delivery_partners:"U"}],
+ ["P1","GET","/delivery/shifts/","Gig slots (proposed)",{shifts:"R",shift_bookings:"R"}],
+ ["P2","GET","/delivery/shifts/mine/","My gigs (proposed)",{shifts:"R",shift_bookings:"R"}],
+ ["P3","POST","/delivery/shifts/{id}/book/","Book a slot (proposed)",{shift_bookings:"I",shifts:"U"}],
+ ["P4","POST","/delivery/shifts/{id}/cancel/","Cancel a slot (proposed)",{shift_bookings:"U",shifts:"U"}],
+ ["44","GET","/dashboard/stats/","16 platform figures",{admin_dashboard_stats:"R"}],
+ ["45","GET","/restaurants/admin/all/","All restaurants",{restaurants:"R"}],
+ ["46","POST","/restaurants/{id}/approve/","Approve a restaurant",{restaurants:"U",admin_audit_logs:"I"}],
+ ["47","POST","/restaurants/{id}/reject/","Reject with a reason",{restaurants:"U",admin_audit_logs:"I"}],
+ ["48","GET","/auth/admin/users/","All accounts, searchable",{users:"R"}],
+ ["49","PATCH","/auth/admin/users/{id}/status/","Enable or disable an account",{users:"U",refresh_tokens:"U",admin_audit_logs:"I"}],
+ ["50","GET","/delivery/admin/partners/","All riders",{delivery_partners:"R",users:"R"}],
+ ["51","POST","/delivery/admin/partners/{id}/verify/","Verify or unverify a rider",{delivery_partners:"U",admin_audit_logs:"I"}],
+ ["52","GET","/orders/admin/all/","All orders",{orders:"R",restaurants:"R",users:"R"}]
+];
+
+// [table, group, what it holds]
+const T = [
+ ["users","Accounts","Every account, one role each"],
+ ["otp_requests","Accounts","Hashed OTP codes and attempt counts"],
+ ["refresh_tokens","Accounts","Stay-signed-in passes that can be revoked"],
+ ["addresses","Accounts","Customer delivery addresses, one default"],
+ ["restaurants","Restaurants","Profile, licences, approval, switches"],
+ ["restaurant_categories","Restaurants","Category chips"],
+ ["restaurant_category_links","Restaurants","Which restaurant is in which category"],
+ ["restaurant_images","Restaurants","Picture gallery"],
+ ["business_hours","Restaurants","One row per weekday"],
+ ["favorites","Restaurants","Customer saved restaurants"],
+ ["menu_categories","Menu","Menu tabs"],
+ ["foods","Menu","Dishes"],
+ ["food_variants","Menu","Sizes, one default per dish"],
+ ["food_addons","Menu","Extras with a maximum quantity"],
+ ["food_pricing","Menu","View: price after discount and GST"],
+ ["food_reviews","Menu","Per-dish reviews from delivered orders"],
+ ["orders","Orders","One row per order, with copied address"],
+ ["order_items","Orders","Order lines with copied names and prices"],
+ ["order_item_addons","Orders","Extras on each line"],
+ ["order_status_history","Orders","Every status change and who made it"],
+ ["order_reviews","Orders","One rating per delivered order"],
+ ["delivery_partners","Riders","Rider profile, verification, status"],
+ ["shifts","Riders","Gig slots; booked count kept by trigger"],
+ ["shift_bookings","Riders","A rider's booking of a slot"],
+ ["restaurant_today_stats","Reports","View: partner dashboard figures"],
+ ["admin_dashboard_stats","Reports","View: the 16 admin figures"],
+ ["admin_audit_logs","Reports","Record of admin actions"]
+];
+const OPS = {R:"read",I:"insert",U:"update",D:"delete"};
+
+// indexes
+const eById = Object.fromEntries(E.map(e => [e[0], e]));
+const screensOfE = {}; S.forEach(s => s[4].forEach(id => (screensOfE[id] ??= []).push(s[0])));
+const esOfT = {}; E.forEach(e => Object.keys(e[4]).forEach(t => (esOfT[t] ??= []).push(e[0])));
+const appsOfE = id => [...new Set((screensOfE[id] || []).map(sid => sid[0]))];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+let app = "all", sel = null;
+try { const a = localStorage.getItem("atlas-app"); if (a && (a === "all" || APPS[a])) app = a; } catch (e) {}
+
+// file cards
+const usedBy = a => new Set(S.filter(s => s[1] === a).flatMap(s => s[4]));
+document.getElementById("fileCards").innerHTML =
+  `<div class="file hub"><span class="tag" style="background:var(--accent)">Hub</span><div class="fname">README.md</div><p>The shared reference. Everything the app files cite lives here.</p><div class="hub-parts">${HUB_PARTS.map(([b, t]) => `<div><b>${b}</b>${t}</div>`).join("")}</div><div class="stats"><span><b>${E.length - 4}</b> endpoints</span><span><b>4</b> proposed</span><span><b>${T.length}</b> tables and views shown here</span></div></div>` +
+  FILES.map(f => {
+    const sc = S.filter(s => s[1] === f.app);
+    const eps = usedBy(f.app);
+    const tbls = new Set([...eps].flatMap(id => Object.keys(eById[id][4])));
+    return `<div class="file"><span class="tag app-${f.app}">${APPS[f.app]}</span><div class="fname">${f.file}</div><p><b>${f.title}.</b> ${f.text}</p><div class="stats"><span><b>${sc.length}</b> screens</span><span><b>${eps.size}</b> endpoints</span><span><b>${tbls.size}</b> tables</span></div><div class="chips">${sc.map(s => `<button type="button" class="chip" data-pick="S:${s[0]}">${s[0]} ${esc(s[2])}</button>`).join("")}</div></div>`;
+  }).join("");
+
+// method counts
+const mc = {}; E.forEach(e => { const k = e[1]; mc[k] = (mc[k] || 0) + 1; });
+document.getElementById("counts").innerHTML = ["GET","POST","PATCH","PUT","DELETE"].map(m =>
+  `<div class="count"><span><span class="pill ${m}">${m}</span></span><b>${mc[m] || 0}</b><span>${m === "PUT" ? "business hours only" : m === "GET" ? "read, never change" : m === "POST" ? "create or act" : m === "PATCH" ? "change a field or two" : "remove"}</span></div>`).join("") +
+  `<div class="count"><span>Includes</span><b>4</b><span>proposed gig endpoints</span></div>`;
+
+// render lists
+function renderLists() {
+  const inApp = s => app === "all" || s[1] === app;
+  const screens = S.filter(inApp);
+  const eIds = app === "all" ? E.map(e => e[0]) : [...new Set(screens.flatMap(s => s[4]))];
+  const eps = E.filter(e => eIds.includes(e[0]));
+  const tNames = new Set(eps.flatMap(e => Object.keys(e[4])));
+  const tables = T.filter(t => app === "all" || tNames.has(t[0]));
+
+  let html = "", last = "";
+  screens.forEach(s => {
+    if (app === "all" && s[1] !== last) { html += `<div class="group-h">${APPS[s[1]]}</div>`; last = s[1]; }
+    html += `<button type="button" class="item" data-k="S:${s[0]}"><span class="k"><span class="dot app-${s[1]}"></span>${s[0]}</span><span class="n">${esc(s[2])}</span><span class="s">${esc(s[3])}</span></button>`;
+  });
+  document.getElementById("listS").innerHTML = html;
+  document.getElementById("listE").innerHTML = eps.map(e =>
+    `<button type="button" class="item" data-k="E:${e[0]}"><span class="k">#${e[0]}</span><span class="n"><span class="pill ${e[1]}">${e[1]}</span> <code>${esc(e[2])}</code></span><span class="s">${esc(e[3])}</span></button>`).join("");
+  html = ""; last = "";
+  tables.forEach(t => {
+    if (t[1] !== last) { html += `<div class="group-h">${t[1]}</div>`; last = t[1]; }
+    html += `<button type="button" class="item" data-k="T:${t[0]}"><span class="k mono">◇</span><span class="n"><code>${esc(t[0])}</code></span><span class="s">${esc(t[2])}</span><span class="ops"></span></button>`;
+  });
+  document.getElementById("listT").innerHTML = html;
+  document.getElementById("nS").textContent = screens.length;
+  document.getElementById("nE").textContent = eps.length;
+  document.getElementById("nT").textContent = tables.length;
+  applySel();
+}
+
+function linkedOf(key) {
+  const [kind, id] = key.split(":");
+  const L = {S:new Set(), E:new Set(), T:new Set()}, ops = {};
+  const addE = eid => { L.E.add(eid); Object.entries(eById[eid][4]).forEach(([t, o]) => { L.T.add(t); ops[t] = [...new Set((ops[t] || "") + o)].join(""); }); };
+  if (kind === "S") { S.find(s => s[0] === id)[4].forEach(addE); }
+  if (kind === "E") { addE(id); (screensOfE[id] || []).forEach(s => L.S.add(s)); }
+  if (kind === "T") { L.T.add(id); (esOfT[id] || []).forEach(eid => { L.E.add(eid); ops[id] = [...new Set((ops[id] || "") + eById[eid][4][id])].join(""); (screensOfE[eid] || []).forEach(s => L.S.add(s)); }); }
+  return {L, ops};
+}
+
+function applySel() {
+  const cols = document.getElementById("cols");
+  cols.classList.toggle("has-sel", !!sel);
+  document.querySelectorAll(".item").forEach(b => { b.classList.remove("linked", "sel"); const o = b.querySelector(".ops"); if (o) o.textContent = ""; });
+  const det = document.getElementById("detail");
+  document.getElementById("clearHint").innerHTML = sel ? `<button type="button" class="chip" id="clearBtn">Clear selection</button>` : "Nothing selected";
+  const cb = document.getElementById("clearBtn"); if (cb) cb.onclick = () => { sel = null; applySel(); };
+  if (!sel) { det.innerHTML = `<h3>Pick anything below</h3><p>The three columns are linked. Selecting one item highlights everything connected to it and shows which file explains it.</p>`; return; }
+  const {L, ops} = linkedOf(sel);
+  document.querySelectorAll(".item").forEach(b => {
+    const k = b.dataset.k, [kind, id] = k.split(":");
+    if (k === sel) b.classList.add("sel");
+    else if (L[kind].has(id)) b.classList.add("linked");
+    if (kind === "T" && ops[id]) b.querySelector(".ops").textContent = [...ops[id]].map(c => OPS[c]).join(" · ");
+  });
+  const [kind, id] = sel.split(":");
+  if (kind === "S") {
+    const s = S.find(x => x[0] === id), f = FILES.find(x => x.app === s[1]);
+    det.innerHTML = `<h3><span class="dot app-${s[1]}"></span>${s[0]} · ${esc(s[2])}</h3><p>${esc(s[3])}. Calls ${s[4].length ? s[4].map(e => "#" + e).join(", ") : "no endpoint"} and reaches ${L.T.size} table${L.T.size === 1 ? "" : "s"}.</p><p class="where">Explained in <code>${f.file}</code> under ${s[0]}, with all 22 points. Endpoint details are in <code>README.md</code> section 2.</p>`;
+  } else if (kind === "E") {
+    const e = eById[id], apps = appsOfE(id);
+    det.innerHTML = `<h3><span class="pill ${e[1]}">${e[1]}</span><code>${esc(e[2])}</code></h3><p>#${e[0]} · ${esc(e[3])}. Used by ${(screensOfE[id] || []).length ? screensOfE[id].join(", ") : "no screen directly (runs automatically on an expired sign-in)"}.</p><p class="where">Request and response in <code>README.md</code> section 2. Tables in section 5.${apps.length ? " Screen-level steps in " + apps.map(a => "<code>" + FILES.find(f => f.app === a).file + "</code>").join(", ") + "." : ""}</p>`;
+  } else {
+    const t = T.find(x => x[0] === id);
+    det.innerHTML = `<h3><code>${esc(t[0])}</code></h3><p>${esc(t[2])}. Reached by ${L.E.size} endpoint${L.E.size === 1 ? "" : "s"} from ${L.S.size} screen${L.S.size === 1 ? "" : "s"}.</p><p class="where">Defined in <code>DATABASE_SCHEMA_UPDATED.sql</code>. Who writes and reads it: <code>README.md</code> section 3.</p>`;
+  }
+}
+
+document.getElementById("cols").addEventListener("click", ev => {
+  const b = ev.target.closest(".item"); if (!b) return;
+  sel = sel === b.dataset.k ? null : b.dataset.k; applySel();
+});
+document.getElementById("fileCards").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-pick]"); if (!b) return;
+  setApp("all"); sel = b.dataset.pick; applySel();
+  document.getElementById("explorer").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+});
+function setApp(a) {
+  app = a;
+  document.querySelectorAll("#appFilter button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.app === a)));
+  try { localStorage.setItem("atlas-app", a); } catch (e) {}
+  renderLists();
+}
+document.getElementById("appFilter").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b) setApp(b.dataset.app); });
+
+sel = "S:C12";
+setApp(app);
+</script>
+
+<!-- Diagrams: Mermaid from a CDN (needs internet). Everything else works offline. -->
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: dark ? "dark" : "neutral" });
+  await mermaid.run({ querySelector: "pre.mermaid" });
+</script>
+</body>
+</html>
