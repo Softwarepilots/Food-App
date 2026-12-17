@@ -45,6 +45,10 @@ class ApiEndpoints {
   static String cancelOrder(String id) => '/orders/$id/cancel/';
   static String orderReview(String id) => '/orders/$id/review/';
 
+  // Payments, online orders (#53, #54)
+  static String paymentCreate(String orderId) => '/payments/$orderId/create/';
+  static String paymentConfirm(String orderId) => '/payments/$orderId/confirm/';
+
   /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
   /// not an expired session, so the interceptor must not try to refresh.
   static const Set<String> public = {otpRequest, otpVerify, tokenRefresh};
