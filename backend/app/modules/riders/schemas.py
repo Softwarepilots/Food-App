@@ -1,8 +1,14 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, BeforeValidator, StringConstraints
+
+
+def _compact(v: object) -> object:
+    return "".join(v.split()) if isinstance(v, str) else v
+
 
 VehicleType = Literal["bicycle", "motorcycle", "scooter", "car"]
 PartnerStatus = Literal["offline", "online", "on_delivery"]
@@ -12,6 +18,39 @@ PartnerStatus = Literal["offline", "online", "on_delivery"]
 DocNumber = Annotated[
     str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=30)
 ]
+
+
+# The files and bank account riders give on Setup (migration 0004).
+RiderDocumentType = Literal["aadhaar", "voter_id", "pan_card", "driving_licence", "selfie"]
+
+
+class RiderDocumentOut(BaseModel):
+    """`RiderDocument` in docs/api-db/README.md section 2.7. No link: the rider only needs to see
+    what is uploaded."""
+
+    document_type: RiderDocumentType
+    original_filename: str | None
+    content_type: str
+    file_size_bytes: int
+    updated_at: datetime
+
+
+class BankAccountIn(BaseModel):
+    """#60. Mirrors the rider_bank_accounts CHECKs. Spaces are dropped (passbooks print groups)."""
+
+    account_number: Annotated[str, BeforeValidator(_compact), StringConstraints(pattern=r"^[0-9]{9,18}$")]
+    ifsc_code: Annotated[
+        str,
+        BeforeValidator(_compact),
+        StringConstraints(to_upper=True, pattern=r"^[A-Za-z]{4}0[A-Za-z0-9]{6}$"),
+    ]
+
+
+class BankAccountOut(BaseModel):
+    """Never the full number: only enough for the rider to recognise the account."""
+
+    account_last4: str
+    ifsc_code: str
 
 
 class PartnerCreateIn(BaseModel):
@@ -58,3 +97,19 @@ class AdminPartnerOut(BaseModel):
 
 class PartnerVerifyIn(BaseModel):
     is_verified: bool
+
+
+class AdminRiderDocumentOut(RiderDocumentOut):
+    """Signed links that expire after SIGNED_URL_SECONDS (null if Storage couldn't sign); never store them."""
+
+    file_url: str | None
+    download_url: str | None  # same link, but the browser saves the file instead of showing it
+
+
+class AdminRiderKycOut(BaseModel):
+    """#61: what an admin checks before verifying (#51)."""
+
+    license_number: str
+    account_number: str | None  # in full: admins pay this account. Null for riders from before #60
+    ifsc_code: str | None
+    documents: list[AdminRiderDocumentOut]

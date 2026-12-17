@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -9,6 +9,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 
 approval_status = ENUM("pending", "approved", "rejected", name="approval_status", create_type=False)
+document_type = ENUM(
+    "fssai_license", "pan_card", "gstin_certificate", name="restaurant_document_type", create_type=False
+)
 
 
 class Restaurant(Base):
@@ -42,6 +45,35 @@ class Restaurant(Base):
 
     average_rating: Mapped[Decimal] = mapped_column(Numeric(3, 2), server_default=text("0"))
     total_reviews: Mapped[int] = mapped_column(server_default=text("0"))
+
+    created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+
+class RestaurantDocument(Base):
+    """FSSAI / PAN / GSTIN proof (migration 0002). One row per restaurant and type; a re-upload
+    updates the row and the DB trigger sends it back to `pending` review."""
+
+    __tablename__ = "restaurant_documents"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
+    restaurant_id: Mapped[UUID] = mapped_column(ForeignKey("restaurants.id", ondelete="CASCADE"))
+    document_type: Mapped[str] = mapped_column(document_type)
+    document_number: Mapped[str]
+
+    storage_bucket: Mapped[str] = mapped_column(server_default=text("'documents'"))
+    storage_path: Mapped[str] = mapped_column(unique=True)
+    original_filename: Mapped[str | None]
+    content_type: Mapped[str]
+    file_size_bytes: Mapped[int]
+
+    expiry_date: Mapped[date | None]
+    uploaded_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+    verification_status: Mapped[str] = mapped_column(approval_status, server_default="pending")
+    rejection_reason: Mapped[str | None]
+    reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[datetime | None]
 
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))

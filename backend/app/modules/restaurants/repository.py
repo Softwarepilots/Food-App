@@ -3,7 +3,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.restaurants.models import Restaurant
+from app.modules.restaurants.models import Restaurant, RestaurantDocument
 
 
 async def by_owner(db: AsyncSession, owner_id: UUID) -> Restaurant | None:
@@ -231,3 +231,32 @@ async def remove_favorite(db: AsyncSession, user_id: UUID, restaurant_id: UUID) 
         text("DELETE FROM favorites WHERE user_id = :u AND restaurant_id = :r"),
         {"u": user_id, "r": restaurant_id},
     )
+
+
+async def document_by_type(
+    db: AsyncSession, restaurant_id: UUID, document_type: str, *, for_update: bool = False
+) -> RestaurantDocument | None:
+    """(restaurant_id, document_type) is UNIQUE: 0 or 1 rows."""
+    q = select(RestaurantDocument).where(
+        RestaurantDocument.restaurant_id == restaurant_id, RestaurantDocument.document_type == document_type
+    )
+    return await db.scalar(q.with_for_update() if for_update else q)
+
+
+async def document_for_review(
+    db: AsyncSession, restaurant_id: UUID, document_id: UUID
+) -> RestaurantDocument | None:
+    """Row lock: two admins, or an admin and a re-upload (#54), can't overwrite each other."""
+    q = select(RestaurantDocument).where(
+        RestaurantDocument.id == document_id, RestaurantDocument.restaurant_id == restaurant_id
+    )
+    return await db.scalar(q.with_for_update())
+
+
+async def documents(db: AsyncSession, restaurant_id: UUID) -> list[RestaurantDocument]:
+    q = (
+        select(RestaurantDocument)
+        .where(RestaurantDocument.restaurant_id == restaurant_id)
+        .order_by(RestaurantDocument.document_type)
+    )
+    return list(await db.scalars(q))

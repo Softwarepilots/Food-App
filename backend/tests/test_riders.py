@@ -13,7 +13,8 @@ async def test_partner_routes_need_a_token(client):
     assert (await client.get("/api/v1/delivery/partners/me/")).status_code == 401
 
 
-async def _rider_headers(client, n: int = 1) -> tuple[dict, str]:
+async def _rider_headers(client, n: int = 1, *, ready: bool = True) -> tuple[dict, str]:
+    """`ready`: documents and bank account are in, so #38 (create profile) is accepted."""
     r = await client.post(
         "/api/v1/auth/register/",
         json={
@@ -26,7 +27,25 @@ async def _rider_headers(client, n: int = 1) -> tuple[dict, str]:
     )
     assert r.status_code == 201, r.text
     data = r.json()["data"]
-    return {"Authorization": f"Bearer {data['access']}"}, data["user"]["id"]
+    uid = data["user"]["id"]
+    if ready:
+        async with engine.begin() as conn:
+            for kind in ("aadhaar", "pan_card", "driving_licence", "selfie"):
+                await conn.execute(
+                    text(
+                        "INSERT INTO rider_documents (user_id, document_type, storage_path, content_type,"
+                        " file_size_bytes) VALUES (:u, CAST(:k AS rider_document_type), :p, 'image/jpeg', 10)"
+                    ),
+                    {"u": uid, "k": kind, "p": f"riders/{uid}/{kind}/a.jpg"},
+                )
+            await conn.execute(
+                text(
+                    "INSERT INTO rider_bank_accounts (user_id, account_number, ifsc_code)"
+                    " VALUES (:u, '123456789012', 'SBIN0001234')"
+                ),
+                {"u": uid},
+            )
+    return {"Authorization": f"Bearer {data['access']}"}, uid
 
 
 @pytest.mark.usefixtures("db_clean")

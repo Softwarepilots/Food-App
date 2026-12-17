@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     # Flat delivery fee (INR) added to every order by POST /orders/ (#24).
     delivery_fee: Decimal = Decimal("30.00")
 
+    # Supabase Storage (restaurant documents). Only the backend uses these; apps never see them.
+    # The service-role/secret key bypasses RLS and bucket policies: keep it server-side only.
+    supabase_url: str | None = None
+    supabase_service_role_key: SecretStr | None = None
+    supabase_documents_bucket: str = "documents"
+    document_max_bytes: int = 5 * 1024 * 1024  # 5 MB per file (DB CHECK allows up to 10 MB)
+    signed_url_seconds: int = 300  # read links for document files expire after 5 minutes
+    storage_timeout_seconds: float = 30.0
+
     # Comma-separated in env: CORS_ORIGINS=https://admin.garuda.in,https://partner.garuda.in
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
