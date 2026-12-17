@@ -56,11 +56,6 @@ async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> 
         if existing:
             return await order_out(db, existing), False
 
-    if body.payment_method == "online":
-        # ponytail: no gateway yet (N8/P6). Refuse rather than create orders nobody can pay.
-        msg = "Online payment isn't available yet. Please choose Cash on Delivery."
-        raise ValidationFailed(msg, {"payment_method": [msg]})
-
     rid = body.restaurant_id
     if not await restaurants_repo.is_listed(db, rid):
         raise NotFound("Restaurant not found.")
@@ -204,7 +199,8 @@ async def cancel_by_customer(
         raise Conflict(f"This order is already {current.replace('_', ' ')} and can't be cancelled.")
     await set_actor(db, customer.id)  # the trigger stamps cancelled_by/cancelled_at and logs history
     await repo.set_status(db, order_id, "cancelled", None, body.reason or None)
-    # ponytail: no payment_refunds row: #24 refuses online payment, so every order is COD today.
+    # ponytail: no payment_refunds row yet — cancelling a paid online order doesn't refund it
+    # (Razorpay refunds are a follow-up; most cancellations happen before payment anyway).
     await db.commit()
     await publish_status(order_id, "cancelled")
     return await customer_order(db, customer, order_id)

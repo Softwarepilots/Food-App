@@ -33,6 +33,12 @@ class Settings(BaseSettings):
     # Flat delivery fee (INR) added to every order by POST /orders/ (#24).
     delivery_fee: Decimal = Decimal("30.00")
 
+    # Razorpay (online payments, #67-69). key_id is not secret — it ships to the Flutter app
+    # for Checkout — but key_secret and webhook_secret are server-only.
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: SecretStr | None = None
+    razorpay_webhook_secret: SecretStr | None = None
+
     # Comma-separated in env: CORS_ORIGINS=https://admin.garuda.in,https://partner.garuda.in
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 

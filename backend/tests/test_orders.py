@@ -135,14 +135,13 @@ async def test_place_order_prices_on_server(client, sent_otps):
             "/api/v1/orders/", json={**body, "idempotency_key": None, **over}, headers=customer
         )
 
-    # Rules: unavailable dish, sizes required, add-on limit, foreign address, online, closed.
+    # Rules: unavailable dish, sizes required, add-on limit, foreign address, closed.
     assert (await post(items=[{"food_id": str(ids["off"]), "quantity": 1}])).status_code == 400
     assert (await post(items=[{"food_id": str(ids["biryani"]), "quantity": 1}])).status_code == 400
     too_many = [{"food_id": str(ids["dosa"]), "quantity": 1, "addon_quantities": {str(ids["chutney"]): 4}}]
     assert (await post(items=too_many)).status_code == 400
     assert (await post(items=[{"food_id": str(uuid4()), "quantity": 1}])).status_code == 400
     assert (await post(address_id=str(uuid4()))).status_code == 404
-    assert (await post(payment_method="online")).status_code == 400
     async with engine.begin() as conn:
         await conn.execute(
             text("UPDATE restaurants SET is_accepting_orders = false WHERE id = :r"), {"r": rid}
@@ -226,6 +225,47 @@ async def test_restaurant_moves_orders_on(client, sent_otps):
         )
     assert reason == "Out of dosa batter" and by
     assert steps == ["placed", "accepted", "preparing", "ready_for_pickup"]
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_online_order_is_hidden_from_the_restaurant_until_paid(client, sent_otps):
+    """#29/#30's payment gate (built for #67-69): an unpaid online order exists for the customer
+    but the restaurant can't see or act on it until payment_status flips to 'paid'."""
+    from tests.test_auth import _customer_login
+
+    rid, ids, owner = await _open_restaurant_with_menu(client)
+    customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
+    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
+    body = {"restaurant_id": rid, "address_id": aid, "payment_method": "online",
+            "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}  # fmt: skip
+    order = (await client.post("/api/v1/orders/", json=body, headers=customer)).json()["data"]
+    order_id = order["id"]
+    assert order["payment_status"] == "pending"
+
+    # The customer sees it; the restaurant queue and status endpoint act as if it doesn't exist.
+    mine = await client.get("/api/v1/orders/", headers=customer)
+    assert order_id in [o["id"] for o in mine.json()["data"]]
+    restaurant_queue = await client.get("/api/v1/orders/restaurant-orders/", headers=owner)
+    assert order_id not in [o["id"] for o in restaurant_queue.json()["data"]]
+    patch = await client.patch(
+        f"/api/v1/orders/{order_id}/status/",
+        json={"status": "accepted", "prep_time_minutes": 10},
+        headers=owner,
+    )
+    assert patch.status_code == 404
+
+    # Simulate what #67-69 does on a confirmed payment, then the gate opens.
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE orders SET payment_status = 'paid' WHERE id = :o"), {"o": order_id})
+    restaurant_queue = await client.get("/api/v1/orders/restaurant-orders/", headers=owner)
+    assert order_id in [o["id"] for o in restaurant_queue.json()["data"]]
+    patch = await client.patch(
+        f"/api/v1/orders/{order_id}/status/",
+        json={"status": "accepted", "prep_time_minutes": 10},
+        headers=owner,
+    )
+    assert patch.status_code == 200
 
 
 def test_review_schema_ranges():

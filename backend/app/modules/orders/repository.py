@@ -94,7 +94,10 @@ async def order_row(db: AsyncSession, order_id: UUID) -> dict | None:
     return dict(m) if m else None
 
 
-_Where = Literal[" WHERE o.restaurant_id = :r", " WHERE o.customer_id = :c"]
+_Where = Literal[
+    " WHERE o.restaurant_id = :r AND (o.payment_method = 'cod' OR o.payment_status = 'paid')",
+    " WHERE o.customer_id = :c",
+]
 
 
 async def _page(
@@ -213,8 +216,10 @@ async def admin_orders(
 async def restaurant_orders(
     db: AsyncSession, restaurant_id: UUID, offset: int, limit: int
 ) -> tuple[list[dict], int]:
-    """#29: newest first (orders_restaurant_idx)."""
-    return await _page(db, " WHERE o.restaurant_id = :r", {"r": restaurant_id}, offset, limit)
+    """#29: newest first (orders_restaurant_idx). An unpaid online order is invisible to the
+    restaurant until payment_status is 'paid' — no point preparing food nobody's paid for."""
+    where = " WHERE o.restaurant_id = :r AND (o.payment_method = 'cod' OR o.payment_status = 'paid')"
+    return await _page(db, where, {"r": restaurant_id}, offset, limit)
 
 
 async def customer_orders(
@@ -241,9 +246,13 @@ async def items_of(db: AsyncSession, order_ids: list[UUID]) -> list[dict]:
 
 async def status_for_update(db: AsyncSession, restaurant_id: UUID, order_id: UUID) -> str | None:
     """Locks the row so two taps (or owner + customer cancel) can't race. Filtering on
-    restaurant_id is the ownership check."""
+    restaurant_id is the ownership check. An unpaid online order is gated the same way as #29:
+    it 404s until payment_status is 'paid', so the owner can't move it along before it's paid."""
     return await db.scalar(
-        text("SELECT status::text FROM orders WHERE id = :o AND restaurant_id = :r FOR UPDATE"),
+        text(
+            "SELECT status::text FROM orders WHERE id = :o AND restaurant_id = :r"
+            " AND (payment_method = 'cod' OR payment_status = 'paid') FOR UPDATE"
+        ),
         {"o": order_id, "r": restaurant_id},
     )
 
