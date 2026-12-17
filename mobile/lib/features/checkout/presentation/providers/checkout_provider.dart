@@ -8,13 +8,16 @@ import '../../../cart/presentation/providers/cart_provider.dart';
 import '../../../orders/data/models/order_model.dart';
 import '../../../orders/presentation/providers/order_list_provider.dart';
 import '../../../orders/presentation/providers/order_repository_provider.dart';
+import '../../../orders/presentation/providers/payment_provider.dart';
 
 enum PaymentMethod { cashOnDelivery, online }
 
 extension PaymentMethodX on PaymentMethod {
-  String get apiValue => this == PaymentMethod.cashOnDelivery ? 'cod' : 'online';
+  String get apiValue =>
+      this == PaymentMethod.cashOnDelivery ? 'cod' : 'online';
 
-  String get label => this == PaymentMethod.cashOnDelivery ? 'Cash on Delivery' : 'Pay Online';
+  String get label =>
+      this == PaymentMethod.cashOnDelivery ? 'Cash on Delivery' : 'Pay Online';
 }
 
 class CheckoutState extends Equatable {
@@ -50,7 +53,13 @@ class CheckoutState extends Equatable {
   }
 
   @override
-  List<Object?> get props => [paymentMethod, notes, isPlacingOrder, failure, placedOrder];
+  List<Object?> get props => [
+    paymentMethod,
+    notes,
+    isPlacingOrder,
+    failure,
+    placedOrder,
+  ];
 }
 
 class CheckoutNotifier extends Notifier<CheckoutState> {
@@ -71,13 +80,15 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
 
   List<Map<String, dynamic>> _itemsPayload(List<CartItemModel> items) {
     return items
-        .map((item) => {
-              'food_id': item.food.id,
-              if (item.variant != null) 'variant_id': item.variant!.id,
-              'addon_quantities': item.addonQuantities,
-              'quantity': item.quantity,
-              if (item.notes.isNotEmpty) 'notes': item.notes,
-            })
+        .map(
+          (item) => {
+            'food_id': item.food.id,
+            if (item.variant != null) 'variant_id': item.variant!.id,
+            'addon_quantities': item.addonQuantities,
+            'quantity': item.quantity,
+            if (item.notes.isNotEmpty) 'notes': item.notes,
+          },
+        )
         .toList();
   }
 
@@ -88,7 +99,9 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
     state = state.copyWith(isPlacingOrder: true, clearFailure: true);
     final key = _idempotencyKey ??= const Uuid().v4();
     try {
-      final order = await ref.read(orderRepositoryProvider).createOrder(
+      final order = await ref
+          .read(orderRepositoryProvider)
+          .createOrder(
             restaurantId: cart.restaurantId!,
             addressId: addressId,
             items: _itemsPayload(cart.items),
@@ -97,15 +110,32 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
             idempotencyKey: key,
           );
       _idempotencyKey = null;
+      if (state.paymentMethod == PaymentMethod.online) {
+        // Best-effort: the order exists either way (it's priced and placed server-side
+        // the same as COD), so a cancelled/lost Checkout doesn't fail this call — Order
+        // Detail's "Complete Payment" covers finishing it later.
+        try {
+          await ref.read(paymentOrchestratorProvider).payForOrder(order);
+        } catch (_) {
+          // Nothing more to do here either way.
+        }
+      }
       ref.read(cartProvider.notifier).clear();
-      ref.invalidate(orderListProvider); // the new order shows on My Orders straight away (N24)
+      ref.invalidate(
+        orderListProvider,
+      ); // the new order shows on My Orders straight away (N24)
       state = state.copyWith(isPlacingOrder: false, placedOrder: order);
       return order;
     } catch (e) {
-      state = state.copyWith(isPlacingOrder: false, failure: Failure.fromException(e));
+      state = state.copyWith(
+        isPlacingOrder: false,
+        failure: Failure.fromException(e),
+      );
       rethrow;
     }
   }
 }
 
-final checkoutProvider = NotifierProvider<CheckoutNotifier, CheckoutState>(CheckoutNotifier.new);
+final checkoutProvider = NotifierProvider<CheckoutNotifier, CheckoutState>(
+  CheckoutNotifier.new,
+);

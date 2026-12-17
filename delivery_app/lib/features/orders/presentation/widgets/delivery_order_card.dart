@@ -42,8 +42,14 @@ class DeliveryOrderCard extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.divider),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow,
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -52,41 +58,79 @@ class DeliveryOrderCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Text('#${order.orderNumber}', style: AppTextStyles.titleMedium, overflow: TextOverflow.ellipsis),
+                child: Text(
+                  '#${order.orderNumber}',
+                  style: AppTextStyles.titleMedium,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(color: _statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                child: Text(order.status.label, style: AppTextStyles.caption.copyWith(color: _statusColor, fontWeight: FontWeight.w600)),
+                decoration: BoxDecoration(
+                  color: _statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  order.status.label,
+                  style: AppTextStyles.caption.copyWith(
+                    color: _statusColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 4),
-          Text(Formatters.relative(order.createdAt), style: AppTextStyles.caption),
+          Text(
+            Formatters.relative(order.createdAt),
+            style: AppTextStyles.caption,
+          ),
           const SizedBox(height: 10),
           Row(
             children: [
-              const Icon(Icons.storefront_outlined, size: 16, color: AppColors.textSecondary),
+              const Icon(
+                Icons.storefront_outlined,
+                size: 16,
+                color: AppColors.textSecondary,
+              ),
               const SizedBox(width: 6),
-              Expanded(child: Text(order.restaurantName, style: AppTextStyles.bodySmall)),
+              Expanded(
+                child: Text(
+                  order.restaurantName,
+                  style: AppTextStyles.bodySmall,
+                ),
+              ),
             ],
           ),
-          if (showCustomerInfo && (order.customerName.isNotEmpty || order.customerPhone.isNotEmpty)) ...[
+          if (showCustomerInfo &&
+              (order.customerName.isNotEmpty ||
+                  order.customerPhone.isNotEmpty)) ...[
             const SizedBox(height: 4),
             Row(
               children: [
-                const Icon(Icons.person_outline, size: 16, color: AppColors.textSecondary),
+                const Icon(
+                  Icons.person_outline,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    [order.customerName, order.customerPhone].where((s) => s.isNotEmpty).join(' · '),
+                    [
+                      order.customerName,
+                      order.customerPhone,
+                    ].where((s) => s.isNotEmpty).join(' · '),
                     style: AppTextStyles.bodySmall,
                   ),
                 ),
                 if (order.customerPhone.isNotEmpty)
                   IconButton(
                     onPressed: () => _callCustomer(order.customerPhone),
-                    icon: const Icon(Icons.call, size: 18, color: AppColors.primary),
+                    icon: const Icon(
+                      Icons.call,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
                     tooltip: 'Call customer',
                     constraints: const BoxConstraints(),
                     padding: const EdgeInsets.all(6),
@@ -100,9 +144,18 @@ class DeliveryOrderCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.location_on_outlined, size: 16, color: AppColors.textSecondary),
+                const Icon(
+                  Icons.location_on_outlined,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
                 const SizedBox(width: 6),
-                Expanded(child: Text(order.deliveryAddressText, style: AppTextStyles.bodySmall)),
+                Expanded(
+                  child: Text(
+                    order.deliveryAddressText,
+                    style: AppTextStyles.bodySmall,
+                  ),
+                ),
               ],
             ),
           ],
@@ -119,8 +172,16 @@ class DeliveryOrderCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(Formatters.currency(order.totalAmount), style: AppTextStyles.titleMedium),
-              Text(order.paymentMethod == 'cod' ? 'Cash on delivery' : 'Paid online', style: AppTextStyles.caption),
+              Text(
+                Formatters.currency(order.totalAmount),
+                style: AppTextStyles.titleMedium,
+              ),
+              Text(
+                order.paymentMethod == 'cod'
+                    ? 'Cash on delivery'
+                    : 'Paid online',
+                style: AppTextStyles.caption,
+              ),
             ],
           ),
           if (actionLabel != null) ...[
@@ -133,7 +194,10 @@ class DeliveryOrderCard extends StatelessWidget {
                     ? const SizedBox(
                         height: 18,
                         width: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: Colors.white,
+                        ),
                       )
                     : Text(actionLabel!),
               ),

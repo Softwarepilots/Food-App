@@ -47,9 +47,17 @@ class OrderCard extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(order.restaurantName, style: AppTextStyles.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        child: Text(
+                          order.restaurantName,
+                          style: AppTextStyles.titleMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                      Text(Formatters.currency(order.totalAmount), style: AppTextStyles.bodyMedium),
+                      Text(
+                        Formatters.currency(order.totalAmount),
+                        style: AppTextStyles.bodyMedium,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -58,14 +66,26 @@ class OrderCard extends StatelessWidget {
                     style: AppTextStyles.bodySmall,
                   ),
                   const SizedBox(height: 4),
-                  Text(Formatters.dateTime(order.createdAt), style: AppTextStyles.caption),
+                  Text(
+                    Formatters.dateTime(order.createdAt),
+                    style: AppTextStyles.caption,
+                  ),
                   const SizedBox(height: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(color: _statusColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _statusColor.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
                     child: Text(
                       order.status.label,
-                      style: AppTextStyles.caption.copyWith(color: _statusColor, fontWeight: FontWeight.w600),
+                      style: AppTextStyles.caption.copyWith(
+                        color: _statusColor,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ],

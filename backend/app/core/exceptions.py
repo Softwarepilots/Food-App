@@ -52,6 +52,10 @@ class Throttled(AppError):
         self.retry_after = retry_after
 
 
+class UpstreamError(AppError):
+    status_code, code = 502, "upstream_error"
+
+
 def error_body(code: str, message: str, details: dict | None = None) -> dict[str, Any]:
     return {"success": False, "error": {"code": code, "message": message, "details": details or {}}}
 

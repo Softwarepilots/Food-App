@@ -10,6 +10,7 @@ from app.core.database import set_actor
 from app.core.exceptions import Conflict, NotFound, ValidationFailed
 from app.core.responses import Page
 from app.modules.auth.models import User
+from app.modules.coupons import service as coupons_service
 from app.modules.menu import repository as menu_repo
 from app.modules.orders import repository as repo
 from app.modules.orders.schemas import (
@@ -55,11 +56,6 @@ async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> 
         existing = await repo.id_by_idempotency_key(db, customer.id, body.idempotency_key)
         if existing:
             return await order_out(db, existing), False
-
-    if body.payment_method == "online":
-        # ponytail: no gateway yet (N8/P6). Refuse rather than create orders nobody can pay.
-        msg = "Online payment isn't available yet. Please choose Cash on Delivery."
-        raise ValidationFailed(msg, {"payment_method": [msg]})
 
     rid = body.restaurant_id
     if not await restaurants_repo.is_listed(db, rid):
@@ -135,6 +131,14 @@ async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> 
             }
         )
 
+    discount = Decimal("0")
+    coupon_id = None
+    if body.coupon_code:
+        coupon, discount = await coupons_service.validate(
+            db, code=body.coupon_code, subtotal=subtotal, consume=True
+        )
+        coupon_id = coupon.id
+
     fee = settings.delivery_fee
     await set_actor(db, customer.id)  # the status trigger records who placed it
     order_id = await repo.insert_order(
@@ -150,7 +154,9 @@ async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> 
             "subtotal": subtotal,
             "delivery_fee": fee,
             "tax_amount": tax,
-            "total_amount": subtotal + fee + tax,  # = orders_total_matches (discount 0, no coupons yet)
+            "discount_amount": discount,
+            "coupon_id": coupon_id,
+            "total_amount": subtotal + fee + tax - discount,  # = orders_total_matches
             "notes": body.notes or None,
             # ponytail: two concurrent retries with one key -> the loser hits the unique index (400).
             "idempotency_key": body.idempotency_key,
@@ -204,7 +210,8 @@ async def cancel_by_customer(
         raise Conflict(f"This order is already {current.replace('_', ' ')} and can't be cancelled.")
     await set_actor(db, customer.id)  # the trigger stamps cancelled_by/cancelled_at and logs history
     await repo.set_status(db, order_id, "cancelled", None, body.reason or None)
-    # ponytail: no payment_refunds row: #24 refuses online payment, so every order is COD today.
+    # ponytail: no payment_refunds row yet — cancelling a paid online order doesn't refund it
+    # (Razorpay refunds are a follow-up; most cancellations happen before payment anyway).
     await db.commit()
     await publish_status(order_id, "cancelled")
     return await customer_order(db, customer, order_id)

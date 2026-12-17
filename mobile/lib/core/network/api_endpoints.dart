@@ -15,9 +15,12 @@ class ApiEndpoints {
         : 'http://10.0.2.2:8000/api/v1';
   }
 
-  // Auth (#1, #2, #5-#8). Customers sign in with phone + OTP only.
+  // Auth (#5-#8). Customers log in via Firebase Phone Auth (ID token exchanged here);
+  // msg91Auth is kept wired but currently unused by any screen (see AuthRemoteDataSource).
+  // #1 (otp/request) is still used, but only to verify a *new* number in Edit Profile (#8).
+  static const String msg91Auth = '/auth/msg91/';
+  static const String firebaseAuth = '/auth/firebase/';
   static const String otpRequest = '/auth/otp/request/';
-  static const String otpVerify = '/auth/otp/verify/';
   static const String tokenRefresh = '/auth/token/refresh/';
   static const String logout = '/auth/logout/';
   static const String me = '/auth/me/';
@@ -39,13 +42,25 @@ class ApiEndpoints {
   static String restaurantMenu(String restaurantId) =>
       '/menu/restaurants/$restaurantId/menu/';
 
+  // Banners, customer side (#58)
+  static const String banners = '/banners/';
+
   // Orders, customer side (#24-#28)
   static const String orders = '/orders/';
   static String order(String id) => '/orders/$id/';
   static String cancelOrder(String id) => '/orders/$id/cancel/';
   static String orderReview(String id) => '/orders/$id/review/';
 
+  // Payments, customer side (#67, #68)
+  static String paymentCreate(String orderId) => '/payments/$orderId/create/';
+  static String paymentConfirm(String orderId) => '/payments/$orderId/confirm/';
+
   /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
   /// not an expired session, so the interceptor must not try to refresh.
-  static const Set<String> public = {otpRequest, otpVerify, tokenRefresh};
+  static const Set<String> public = {
+    msg91Auth,
+    firebaseAuth,
+    otpRequest,
+    tokenRefresh,
+  };
 }

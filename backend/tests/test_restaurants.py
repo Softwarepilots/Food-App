@@ -279,6 +279,60 @@ async def test_admin_approve_and_reject(client):
 
 
 @pytest.mark.usefixtures("db_clean")
+async def test_admin_sets_commission(client):
+    owner = await _owner_headers(client)
+    rid = (await client.post("/api/v1/restaurants/", json=BODY, headers=owner)).json()["data"]["id"]
+    admin = await _admin_headers(client)
+    url = f"/api/v1/restaurants/{rid}/commission/"
+
+    # Defaults to 15.00 (schema server_default), visible on the admin list.
+    listed = (await client.get("/api/v1/restaurants/admin/all/", headers=admin)).json()["data"]
+    assert listed[0]["commission_rate_percent"] == "15.00"
+
+    assert (await client.patch(url, json={"commission_rate_percent": 12.5}, headers=owner)).status_code == 403
+    r = await client.patch(url, json={"commission_rate_percent": 12.5}, headers=admin)
+    assert r.status_code == 200 and r.json()["data"]["commission_rate_percent"] == "12.50"
+
+    assert (await client.patch(url, json={"commission_rate_percent": 101}, headers=admin)).status_code == 400
+    missing = f"/api/v1/restaurants/{uuid4()}/commission/"
+    assert (
+        await client.patch(missing, json={"commission_rate_percent": 10}, headers=admin)
+    ).status_code == 404
+
+    async with engine.connect() as conn:
+        action = (
+            await conn.execute(text("SELECT action FROM admin_audit_logs WHERE entity_id = :r"), {"r": rid})
+        ).scalar()
+    assert action == "restaurant.commission"
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_admin_top_restaurants(client):
+    owner = await _owner_headers(client)
+    rid = (await client.post("/api/v1/restaurants/", json=BODY, headers=owner)).json()["data"]["id"]
+    admin = await _admin_headers(client)
+
+    # Pending restaurants don't show up on the leaderboard.
+    empty = await client.get("/api/v1/restaurants/admin/top/", headers=admin)
+    assert empty.status_code == 200 and empty.json()["data"] == []
+    assert (await client.get("/api/v1/restaurants/admin/top/", headers=owner)).status_code == 403
+
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE restaurants SET approval_status = 'approved', is_accepting_orders = true"
+                " WHERE id = :id"
+            ),  # fmt: skip
+            {"id": rid},
+        )
+    top = (await client.get("/api/v1/restaurants/admin/top/", headers=admin)).json()["data"]
+    assert len(top) == 1
+    row = top[0]
+    assert row["id"] == rid and row["completed_orders"] == 0
+    assert row["commission_rate_percent"] == "15.00" and row["owner_phone"]
+
+
+@pytest.mark.usefixtures("db_clean")
 async def test_customer_browse_and_favorites(client, sent_otps):
     from tests.test_auth import _customer_login
 

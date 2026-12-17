@@ -135,20 +135,119 @@ async def test_place_order_prices_on_server(client, sent_otps):
             "/api/v1/orders/", json={**body, "idempotency_key": None, **over}, headers=customer
         )
 
-    # Rules: unavailable dish, sizes required, add-on limit, foreign address, online, closed.
+    # Rules: unavailable dish, sizes required, add-on limit, foreign address, closed.
     assert (await post(items=[{"food_id": str(ids["off"]), "quantity": 1}])).status_code == 400
     assert (await post(items=[{"food_id": str(ids["biryani"]), "quantity": 1}])).status_code == 400
     too_many = [{"food_id": str(ids["dosa"]), "quantity": 1, "addon_quantities": {str(ids["chutney"]): 4}}]
     assert (await post(items=too_many)).status_code == 400
     assert (await post(items=[{"food_id": str(uuid4()), "quantity": 1}])).status_code == 400
     assert (await post(address_id=str(uuid4()))).status_code == 404
-    assert (await post(payment_method="online")).status_code == 400
     async with engine.begin() as conn:
         await conn.execute(
             text("UPDATE restaurants SET is_accepting_orders = false WHERE id = :r"), {"r": rid}
         )
     assert (await post()).status_code == 409
     assert (await post(restaurant_id=str(uuid4()))).status_code == 404
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_online_order_is_hidden_from_the_restaurant_until_paid(client, sent_otps):
+    """#29/#30's payment gate: an unpaid online order doesn't exist yet from the restaurant's
+    side. #67-69 (payments module) are what flip payment_status to 'paid'."""
+    from tests.test_auth import _customer_login
+
+    rid, ids, owner = await _open_restaurant_with_menu(client)
+    customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
+    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
+    body = {
+        "restaurant_id": rid,
+        "address_id": aid,
+        "payment_method": "online",
+        "items": [{"food_id": str(ids["dosa"]), "quantity": 1}],
+    }
+    r = await client.post("/api/v1/orders/", json=body, headers=customer)
+    assert r.status_code == 201, r.text
+    order = r.json()["data"]
+    assert order["payment_method"] == "online" and order["payment_status"] == "pending"
+
+    # The customer sees it; the restaurant doesn't, and can't move it, while it's unpaid.
+    mine = await client.get(f"/api/v1/orders/{order['id']}/", headers=customer)
+    assert mine.status_code == 200
+    queue = await client.get("/api/v1/orders/restaurant-orders/", headers=owner)
+    assert queue.json()["data"] == [] and queue.json()["meta"]["count"] == 0
+    patch = await client.patch(
+        f"/api/v1/orders/{order['id']}/status/",
+        json={"status": "accepted", "prep_time_minutes": 20},
+        headers=owner,
+    )
+    assert patch.status_code == 404
+
+    # Simulates #67-69 marking it paid (webhook or confirm, tested against razorpay_client
+    # separately — this isolates the orders-module gate from the payments-module plumbing).
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE orders SET payment_status = 'paid' WHERE id = :o"), {"o": order["id"]}
+        )
+    queue = await client.get("/api/v1/orders/restaurant-orders/", headers=owner)
+    assert [o["id"] for o in queue.json()["data"]] == [order["id"]]
+    patch = await client.patch(
+        f"/api/v1/orders/{order['id']}/status/",
+        json={"status": "accepted", "prep_time_minutes": 20},
+        headers=owner,
+    )
+    assert patch.status_code == 200, patch.text
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_place_order_with_coupon(client, sent_otps):
+    from tests.test_auth import _customer_login
+    from tests.test_restaurants import _admin_headers
+
+    rid, ids, _ = await _open_restaurant_with_menu(client)
+    admin = await _admin_headers(client)
+    coupon = await client.post(
+        "/api/v1/coupons/admin/",
+        json={
+            "code": "WELCOME10",
+            "discount_type": "percentage",
+            "discount_value": 10,
+            "usage_limit": 1,
+        },
+        headers=admin,
+    )
+    assert coupon.status_code == 201, coupon.text
+
+    customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
+    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
+    body = {
+        "restaurant_id": rid,
+        "address_id": aid,
+        "payment_method": "cod",
+        "coupon_code": "welcome10",  # citext: lowercase still matches
+        "items": [{"food_id": str(ids["dosa"]), "quantity": 2}],
+    }
+    r = await client.post("/api/v1/orders/", json=body, headers=customer)
+    assert r.status_code == 201, r.text
+    o = r.json()["data"]
+    # Subtotal (120-20)*2=200, GST 5%=10.00, 10% off 200 = 20.00.
+    assert o["subtotal"] == "200.00" and o["discount_amount"] == "20.00"
+    assert o["coupon_code"] == "WELCOME10"
+    assert o["total_amount"] == "220.00"  # 200 + 30 fee + 10 tax - 20 discount
+
+    async with engine.connect() as conn:
+        used = (await conn.execute(text("SELECT times_used FROM coupons WHERE code = 'WELCOME10'"))).scalar()
+    assert used == 1
+
+    # usage_limit reached: a second order with the same code is refused.
+    second = await client.post("/api/v1/orders/", json={**body, "idempotency_key": None}, headers=customer)
+    assert second.status_code == 400 and "code" in second.json()["error"]["details"]
+
+    unknown = await client.post(
+        "/api/v1/orders/", json={**body, "idempotency_key": None, "coupon_code": "NOPE"}, headers=customer
+    )
+    assert unknown.status_code == 400
 
 
 @pytest.mark.usefixtures("db_clean")

@@ -5,3 +5,7 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+
+# Firebase Admin SDK service account key (secret, never committed).
+/secrets/
+/firebase-service-account.json

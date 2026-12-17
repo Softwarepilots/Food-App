@@ -12,6 +12,7 @@ import '../../../restaurants/presentation/providers/restaurant_list_provider.dar
 import '../../../restaurants/presentation/providers/restaurant_repository_provider.dart';
 import '../../../restaurants/presentation/widgets/restaurant_card.dart';
 import '../../../restaurants/presentation/widgets/veg_toggle.dart';
+import '../providers/banner_repository_provider.dart';
 import '../widgets/category_chip_list.dart';
 import '../widgets/promo_banner_carousel.dart';
 import '../widgets/quick_action_row.dart';
@@ -47,6 +48,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(restaurantCategoriesProvider);
+            ref.invalidate(bannersProvider);
             await ref.read(restaurantListProvider.notifier).refresh();
           },
           color: AppColors.primary,

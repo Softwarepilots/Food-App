@@ -6,6 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/debouncer.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/admin_page_header.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
@@ -49,49 +50,67 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     final state = ref.watch(adminUsersListProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Users'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
-            onPressed: () => ref.read(adminUsersListProvider.notifier).refresh(),
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                DropdownButton<String?>(
-                  value: state.roleFilter,
-                  items: [
-                    for (final role in userRoleFilters) DropdownMenuItem(value: role, child: Text(roleFilterLabel(role))),
-                  ],
-                  onChanged: (role) => ref.read(adminUsersListProvider.notifier).setRoleFilter(role),
-                ),
-                const SizedBox(width: 20),
-                SizedBox(
-                  width: 320,
-                  child: TextField(
-                    controller: _searchController,
-                    decoration: const InputDecoration(
-                      hintText: 'Search by name, email, or phone',
-                      prefixIcon: Icon(Icons.search, size: 20),
-                      isDense: true,
-                    ),
-                    onChanged: (value) => _debouncer(() => ref.read(adminUsersListProvider.notifier).setSearch(value.trim())),
+      body: RefreshIndicator(
+        onRefresh: () => ref.read(adminUsersListProvider.notifier).refresh(),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AdminPageHeader(
+                title: 'Customers',
+                actions: [
+                  IconButton(
+                    tooltip: 'Refresh',
+                    icon: const Icon(Icons.refresh),
+                    onPressed: () => ref.read(adminUsersListProvider.notifier).refresh(),
                   ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 14, offset: const Offset(0, 5))],
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Expanded(child: _buildBody(state)),
-          ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        DropdownButton<String?>(
+                          value: state.roleFilter,
+                          items: [
+                            for (final role in userRoleFilters) DropdownMenuItem(value: role, child: Text(roleFilterLabel(role))),
+                          ],
+                          onChanged: (role) => ref.read(adminUsersListProvider.notifier).setRoleFilter(role),
+                        ),
+                        const SizedBox(width: 20),
+                        SizedBox(
+                          width: 320,
+                          child: TextField(
+                            controller: _searchController,
+                            decoration: const InputDecoration(
+                              hintText: 'Search by name, email, or phone',
+                              prefixIcon: Icon(Icons.search, size: 20),
+                              isDense: true,
+                            ),
+                            onChanged: (value) => _debouncer(() => ref.read(adminUsersListProvider.notifier).setSearch(value.trim())),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    _buildBody(state),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -107,12 +126,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
     if (state.users.isEmpty) {
       return const EmptyView(title: 'No users', message: 'No users match this filter.', icon: Icons.people_outline);
     }
-    return RefreshIndicator(
-      onRefresh: () => ref.read(adminUsersListProvider.notifier).refresh(),
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DataTable(
           columns: const [
             DataColumn(label: Text('Name')),
             DataColumn(label: Text('Email / Phone')),
@@ -139,8 +155,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
               ]),
           ],
         ),
-      ),
-    );
+      );
   }
 }
 

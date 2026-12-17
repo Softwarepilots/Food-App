@@ -9,9 +9,12 @@ from app.core.exceptions import Conflict, NotFound
 from app.core.responses import Page
 from app.modules.admin import repository as repo
 from app.modules.admin.models import AdminAuditLog
-from app.modules.admin.schemas import DashboardStatsOut
+from app.modules.admin.schemas import DashboardStatsOut, RevenueCountsOut
 from app.modules.auth.models import User
 from app.modules.auth.repository import revoke_all_refresh_tokens
+from app.modules.restaurants import service as restaurants_service
+
+TOP_RESTAURANTS_LIMIT = 10
 
 
 async def list_users(
@@ -66,13 +69,17 @@ def _group(row: dict, prefix: str) -> dict:
 
 
 async def dashboard_stats(db: AsyncSession) -> DashboardStatsOut:
-    """#44: the 16 platform figures, grouped the way the A4 cards are."""
+    """#44: the platform figures, grouped the way the A4/A1 cards are."""
     row = await repo.dashboard_stats(db)
     # coalesce(sum, 0) gives "0" on a day with no deliveries; money is always 2 places.
     row["orders_today_revenue"] = Decimal(row["orders_today_revenue"]).quantize(Decimal("0.01"))
+    total_delivered = Decimal(row.pop("orders_total_delivered_revenue")).quantize(Decimal("0.01"))
+    total_commission = Decimal(row.pop("orders_total_commission")).quantize(Decimal("0.01"))
     return DashboardStatsOut(
         users=_group(row, "users_"),
         restaurants=_group(row, "restaurants_"),
         orders=_group(row, "orders_"),
         delivery=_group(row, "delivery_"),
+        revenue=RevenueCountsOut(total_delivered=total_delivered, total_commission=total_commission),
+        top_restaurants=await restaurants_service.top_restaurants(db, TOP_RESTAURANTS_LIMIT),
     )

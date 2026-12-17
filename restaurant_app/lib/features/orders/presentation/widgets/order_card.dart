@@ -29,14 +29,22 @@ class OrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nextStep = order.status.nextStep;
-    final canReject = order.status == OrderStatus.placed || order.status == OrderStatus.accepted;
+    final canReject =
+        order.status == OrderStatus.placed ||
+        order.status == OrderStatus.accepted;
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.divider),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow,
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -47,30 +55,51 @@ class OrderCard extends StatelessWidget {
               Text('#${order.orderNumber}', style: AppTextStyles.titleMedium),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(color: _statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                child: Text(order.status.label, style: AppTextStyles.caption.copyWith(color: _statusColor, fontWeight: FontWeight.w600)),
+                decoration: BoxDecoration(
+                  color: _statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  order.status.label,
+                  style: AppTextStyles.caption.copyWith(
+                    color: _statusColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 4),
           Row(
             children: [
-              Text(Formatters.relative(order.createdAt), style: AppTextStyles.caption),
-              if (order.status == OrderStatus.placed && order.acceptDeadline != null) ...[
+              Text(
+                Formatters.relative(order.createdAt),
+                style: AppTextStyles.caption,
+              ),
+              if (order.status == OrderStatus.placed &&
+                  order.acceptDeadline != null) ...[
                 const Spacer(),
                 AcceptCountdown(deadline: order.acceptDeadline!),
               ],
             ],
           ),
           const SizedBox(height: 10),
-          if (order.customerName.isNotEmpty || order.customerPhone.isNotEmpty) ...[
+          if (order.customerName.isNotEmpty ||
+              order.customerPhone.isNotEmpty) ...[
             Row(
               children: [
-                const Icon(Icons.person_outline, size: 16, color: AppColors.textSecondary),
+                const Icon(
+                  Icons.person_outline,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    [order.customerName, order.customerPhone].where((s) => s.isNotEmpty).join(' · '),
+                    [
+                      order.customerName,
+                      order.customerPhone,
+                    ].where((s) => s.isNotEmpty).join(' · '),
                     style: AppTextStyles.bodySmall,
                   ),
                 ),
@@ -82,9 +111,18 @@ class OrderCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.location_on_outlined, size: 16, color: AppColors.textSecondary),
+                const Icon(
+                  Icons.location_on_outlined,
+                  size: 16,
+                  color: AppColors.textSecondary,
+                ),
                 const SizedBox(width: 6),
-                Expanded(child: Text(order.deliveryAddressText, style: AppTextStyles.bodySmall)),
+                Expanded(
+                  child: Text(
+                    order.deliveryAddressText,
+                    style: AppTextStyles.bodySmall,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 10),
@@ -99,15 +137,27 @@ class OrderCard extends StatelessWidget {
             ),
           if (order.notes != null && order.notes!.isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text('Note: ${order.notes}', style: AppTextStyles.caption.copyWith(fontStyle: FontStyle.italic)),
+            Text(
+              'Note: ${order.notes}',
+              style: AppTextStyles.caption.copyWith(
+                fontStyle: FontStyle.italic,
+              ),
+            ),
           ],
           if (order.estimatedPrepMinutes != null) ...[
             const SizedBox(height: 4),
             Row(
               children: [
-                const Icon(Icons.timer_outlined, size: 14, color: AppColors.textSecondary),
+                const Icon(
+                  Icons.timer_outlined,
+                  size: 14,
+                  color: AppColors.textSecondary,
+                ),
                 const SizedBox(width: 4),
-                Text('Preparation time: ${order.estimatedPrepMinutes} min', style: AppTextStyles.caption),
+                Text(
+                  'Preparation time: ${order.estimatedPrepMinutes} min',
+                  style: AppTextStyles.caption,
+                ),
               ],
             ),
           ],
@@ -115,8 +165,16 @@ class OrderCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(Formatters.currency(order.totalAmount), style: AppTextStyles.titleMedium),
-              Text(order.paymentMethod == 'cod' ? 'Cash on delivery' : 'Paid online', style: AppTextStyles.caption),
+              Text(
+                Formatters.currency(order.totalAmount),
+                style: AppTextStyles.titleMedium,
+              ),
+              Text(
+                order.paymentMethod == 'cod'
+                    ? 'Cash on delivery'
+                    : 'Paid online',
+                style: AppTextStyles.caption,
+              ),
             ],
           ),
           if (nextStep != null || canReject) ...[
@@ -127,7 +185,10 @@ class OrderCard extends StatelessWidget {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: isUpdating ? null : onReject,
-                      style: OutlinedButton.styleFrom(foregroundColor: AppColors.error, side: const BorderSide(color: AppColors.error)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        side: const BorderSide(color: AppColors.error),
+                      ),
                       child: const Text('Reject'),
                     ),
                   ),

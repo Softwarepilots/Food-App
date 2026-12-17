@@ -1,5 +1,6 @@
 from collections import defaultdict
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
@@ -23,6 +24,7 @@ from app.modules.restaurants.schemas import (
     RestaurantCreateIn,
     RestaurantDetailOut,
     RestaurantImageOut,
+    TopRestaurantOut,
 )
 
 _ALREADY = "You already have a restaurant registered."
@@ -159,6 +161,37 @@ async def review(
     await db.commit()
     await db.refresh(r)
     return AdminRestaurantOut.model_validate(r)
+
+
+async def set_commission(
+    db: AsyncSession, admin: User, restaurant_id: UUID, rate: Decimal, ip: str | None
+) -> AdminRestaurantOut:
+    """A9 Restaurants table "Commission %" edit."""
+    r = await repo.for_review(db, restaurant_id)
+    if r is None:
+        raise NotFound("Restaurant not found.")
+    old_rate = r.commission_rate_percent
+    await repo.set_commission(db, r, rate)
+    db.add(
+        AdminAuditLog(
+            admin_id=admin.id,
+            action="restaurant.commission",
+            entity_type="restaurant",
+            entity_id=r.id,
+            old_values={"commission_rate_percent": str(old_rate)},
+            new_values={"commission_rate_percent": str(rate)},
+            ip_address=ip,
+        )
+    )
+    await db.commit()
+    await db.refresh(r)
+    return AdminRestaurantOut.model_validate(r)
+
+
+async def top_restaurants(db: AsyncSession, limit: int) -> list[TopRestaurantOut]:
+    """A1 Dashboard "Top Performing Partners" table."""
+    rows = await repo.top_restaurants(db, limit)
+    return [TopRestaurantOut(**row) for row in rows]
 
 
 # ---------- customer browse (C5) ----------

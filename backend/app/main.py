@@ -15,6 +15,8 @@ from app.middleware.request_id import request_id_middleware
 from app.middleware.security_headers import security_headers_middleware
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
+from app.modules.banners.router import router as banners_router
+from app.modules.coupons.router import router as coupons_router
 from app.modules.gigs.router import router as gigs_router
 from app.modules.menu.router import router as menu_router
 from app.modules.notifications.router import router as notifications_router
@@ -78,6 +80,8 @@ def create_app() -> FastAPI:
         reviews_router,
         notifications_router,
         admin_router,
+        coupons_router,
+        banners_router,
     ):
         app.include_router(r, prefix=settings.api_prefix, dependencies=global_limit)
     app.include_router(ws_router, prefix=settings.api_prefix)

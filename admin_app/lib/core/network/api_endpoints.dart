@@ -39,6 +39,22 @@ class ApiEndpoints {
   static const String dashboardStats = '/dashboard/stats/';
   static const String adminOrders = '/orders/admin/all/';
 
+  // Restaurant commission (#63) and the dashboard leaderboard (#64)
+  static String restaurantCommission(String id) =>
+      '/restaurants/$id/commission/';
+  static const String topRestaurants = '/restaurants/admin/top/';
+
+  // Coupons admin CRUD (#55-#57)
+  static const String adminCoupons = '/coupons/admin/all/';
+  static const String createCoupon = '/coupons/admin/';
+  static String adminCoupon(String id) => '/coupons/admin/$id/';
+
+  // Banners admin CRUD (#59-#62) and image upload (#65)
+  static const String adminBanners = '/banners/admin/all/';
+  static const String createBanner = '/banners/admin/';
+  static String adminBanner(String id) => '/banners/admin/$id/';
+  static const String uploadBannerImage = '/banners/admin/image/';
+
   /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
   /// not an expired session, so the interceptor must not try to refresh.
   static const Set<String> public = {login, tokenRefresh};

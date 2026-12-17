@@ -1,3 +1,4 @@
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -80,6 +81,30 @@ async def admin_page(
     total = await db.scalar(select(func.count()).select_from(q.subquery()))
     rows = await db.scalars(q.order_by(Restaurant.created_at.desc()).offset(offset).limit(limit))
     return list(rows), total or 0
+
+
+async def set_commission(db: AsyncSession, restaurant: Restaurant, rate: Decimal) -> None:
+    restaurant.commission_rate_percent = rate
+
+
+async def top_restaurants(db: AsyncSession, limit: int) -> list[dict]:
+    """A1 Dashboard "Top Performing Partners": approved restaurants ranked by delivered orders."""
+    rows = await db.execute(
+        text(
+            "SELECT r.id, r.name, u.phone_number AS owner_phone, r.cuisine_tags, r.city,"
+            " r.average_rating, r.commission_rate_percent, r.is_active,"
+            " count(o.id) FILTER (WHERE o.status = 'delivered') AS completed_orders"
+            " FROM restaurants r"
+            " JOIN users u ON u.id = r.owner_id"
+            " LEFT JOIN orders o ON o.restaurant_id = r.id"
+            " WHERE r.approval_status = 'approved'"
+            " GROUP BY r.id, u.phone_number"
+            " ORDER BY completed_orders DESC, r.average_rating DESC"
+            " LIMIT :limit"
+        ),
+        {"limit": limit},
+    )
+    return [dict(m) for m in rows.mappings()]
 
 
 # ---------- customer browse (C5) ----------

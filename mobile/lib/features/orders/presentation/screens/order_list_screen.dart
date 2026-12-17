@@ -25,7 +25,8 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
   }
 
   void _onScroll() {
-    if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 200) {
       ref.read(orderListProvider.notifier).loadNextPage();
     }
   }
@@ -51,12 +52,16 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
       return const LoadingIndicator();
     }
     if (state.failure != null && state.orders.isEmpty) {
-      return ErrorView(failure: state.failure!, onRetry: () => ref.read(orderListProvider.notifier).refresh());
+      return ErrorView(
+        failure: state.failure!,
+        onRetry: () => ref.read(orderListProvider.notifier).refresh(),
+      );
     }
     if (state.orders.isEmpty) {
       return const EmptyView(
         title: 'No orders yet',
-        message: 'Your order history will show up here once you place your first order.',
+        message:
+            'Your order history will show up here once you place your first order.',
         icon: Icons.receipt_long_outlined,
       );
     }
@@ -70,10 +75,16 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
         separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
           if (index >= state.orders.length) {
-            return const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: LoadingIndicator(size: 20));
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: LoadingIndicator(size: 20),
+            );
           }
           final order = state.orders[index];
-          return OrderCard(order: order, onTap: () => context.push('/orders/${order.id}'));
+          return OrderCard(
+            order: order,
+            onTap: () => context.push('/orders/${order.id}'),
+          );
         },
       ),
     );

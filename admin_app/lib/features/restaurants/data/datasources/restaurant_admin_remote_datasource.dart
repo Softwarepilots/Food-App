@@ -58,4 +58,19 @@ class RestaurantAdminRemoteDataSource {
           res.data!['data'] as Map<String, dynamic>,
         );
       });
+
+  /// #63 PATCH /restaurants/{id}/commission/ `{ commission_rate_percent }` → the row, new rate.
+  /// Audited the same way as approve/reject.
+  Future<RestaurantAdminModel> setCommission(
+    String restaurantId,
+    double rate,
+  ) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.restaurantCommission(restaurantId),
+      data: {'commission_rate_percent': rate},
+    );
+    return RestaurantAdminModel.fromJson(
+      res.data!['data'] as Map<String, dynamic>,
+    );
+  });
 }

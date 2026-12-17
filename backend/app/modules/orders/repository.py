@@ -40,11 +40,11 @@ async def insert_order(db: AsyncSession, values: dict) -> UUID:
         text(
             "INSERT INTO orders (customer_id, restaurant_id, delivery_address_id, delivery_address_text,"
             " delivery_latitude, delivery_longitude, payment_method, subtotal, delivery_fee, tax_amount,"
-            " discount_amount, total_amount, notes, accept_deadline, idempotency_key)"
+            " discount_amount, coupon_id, total_amount, notes, accept_deadline, idempotency_key)"
             " VALUES (:customer_id, :restaurant_id, :delivery_address_id, :delivery_address_text,"
             " :delivery_latitude, :delivery_longitude, CAST(:payment_method AS payment_method), :subtotal,"
-            " :delivery_fee, :tax_amount, 0, :total_amount, :notes, now() + interval '5 minutes',"
-            " :idempotency_key)"
+            " :delivery_fee, :tax_amount, :discount_amount, :coupon_id, :total_amount, :notes,"
+            " now() + interval '5 minutes', :idempotency_key)"
             " RETURNING id"
         ),
         values,
@@ -79,13 +79,14 @@ _ORDER_SELECT = (
     " r.cover_image_url AS restaurant_image_url, o.delivery_address_text,"
     " o.status::text AS status, o.payment_status::text AS payment_status,"
     " o.payment_method::text AS payment_method, o.subtotal, o.delivery_fee, o.tax_amount,"
-    " o.discount_amount, o.total_amount, o.notes, o.created_at, o.accept_deadline,"
-    " o.estimated_prep_minutes, o.estimated_delivery_at,"
+    " o.discount_amount, cp.code AS coupon_code, o.total_amount, o.notes, o.created_at,"
+    " o.accept_deadline, o.estimated_prep_minutes, o.estimated_delivery_at,"
     " dp.full_name AS delivery_partner_name, dp.phone_number AS delivery_partner_phone,"
     " c.full_name AS customer_name, c.phone_number AS customer_phone"
     " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
     " JOIN users c ON c.id = o.customer_id"
     " LEFT JOIN users dp ON dp.id = o.delivery_partner_id"
+    " LEFT JOIN coupons cp ON cp.id = o.coupon_id"
 )
 
 
@@ -213,8 +214,15 @@ async def admin_orders(
 async def restaurant_orders(
     db: AsyncSession, restaurant_id: UUID, offset: int, limit: int
 ) -> tuple[list[dict], int]:
-    """#29: newest first (orders_restaurant_idx)."""
-    return await _page(db, " WHERE o.restaurant_id = :r", {"r": restaurant_id}, offset, limit)
+    """#29: newest first (orders_restaurant_idx). An unpaid online order is hidden from the
+    restaurant until #67-69 mark it paid, so nobody preps food nobody's paid for yet."""
+    return await _page(
+        db,
+        " WHERE o.restaurant_id = :r AND (o.payment_method = 'cod' OR o.payment_status = 'paid')",
+        {"r": restaurant_id},
+        offset,
+        limit,
+    )
 
 
 async def customer_orders(
@@ -241,9 +249,13 @@ async def items_of(db: AsyncSession, order_ids: list[UUID]) -> list[dict]:
 
 async def status_for_update(db: AsyncSession, restaurant_id: UUID, order_id: UUID) -> str | None:
     """Locks the row so two taps (or owner + customer cancel) can't race. Filtering on
-    restaurant_id is the ownership check."""
+    restaurant_id is the ownership check. An unpaid online order doesn't exist yet from the
+    restaurant's side (#67-69), same gate as #29."""
     return await db.scalar(
-        text("SELECT status::text FROM orders WHERE id = :o AND restaurant_id = :r FOR UPDATE"),
+        text(
+            "SELECT status::text FROM orders WHERE id = :o AND restaurant_id = :r"
+            " AND (payment_method = 'cod' OR payment_status = 'paid') FOR UPDATE"
+        ),
         {"o": order_id, "r": restaurant_id},
     )
 

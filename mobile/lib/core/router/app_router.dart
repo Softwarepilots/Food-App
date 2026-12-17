@@ -44,7 +44,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       final currentPath = state.matchedLocation;
-      final isAuthRoute = currentPath == RoutePaths.phoneEntry || currentPath == RoutePaths.otpVerify;
+      final isAuthRoute =
+          currentPath == RoutePaths.phoneEntry ||
+          currentPath == RoutePaths.otpVerify;
 
       if (authState.status == AuthStatus.unknown) {
         return currentPath == RoutePaths.splash ? null : RoutePaths.splash;
@@ -59,33 +61,60 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: RoutePaths.splash, builder: (context, state) => const SplashScreen()),
-      GoRoute(path: RoutePaths.phoneEntry, builder: (context, state) => const PhoneEntryScreen()),
+      GoRoute(
+        path: RoutePaths.splash,
+        builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.phoneEntry,
+        builder: (context, state) => const PhoneEntryScreen(),
+      ),
       GoRoute(
         path: RoutePaths.otpVerify,
         builder: (context, state) {
           final extra = state.extra as Map<String, dynamic>;
           return OtpVerifyScreen(
             phoneNumber: extra['phoneNumber'] as String,
-            isNewUser: extra['isNewUser'] as bool,
+            verificationId: extra['verificationId'] as String,
           );
         },
       ),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
+        builder: (context, state, navigationShell) =>
+            MainShell(navigationShell: navigationShell),
         branches: [
-          StatefulShellBranch(routes: [
-            GoRoute(path: RoutePaths.home, builder: (context, state) => const HomeScreen()),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(path: RoutePaths.orders, builder: (context, state) => const OrderListScreen()),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(path: RoutePaths.cart, builder: (context, state) => const CartScreen()),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(path: RoutePaths.profile, builder: (context, state) => const ProfileScreen()),
-          ]),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.home,
+                builder: (context, state) => const HomeScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.orders,
+                builder: (context, state) => const OrderListScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.cart,
+                builder: (context, state) => const CartScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.profile,
+                builder: (context, state) => const ProfileScreen(),
+              ),
+            ],
+          ),
         ],
       ),
       GoRoute(
@@ -100,7 +129,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '${RoutePaths.restaurants}/:id',
-        builder: (context, state) => RestaurantDetailScreen(restaurantId: state.pathParameters['id']!),
+        builder: (context, state) =>
+            RestaurantDetailScreen(restaurantId: state.pathParameters['id']!),
       ),
       GoRoute(
         path: RoutePaths.foodDetails,
@@ -113,15 +143,31 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      GoRoute(path: RoutePaths.checkout, builder: (context, state) => const CheckoutScreen()),
-      GoRoute(path: RoutePaths.addAddress, builder: (context, state) => const AddAddressScreen()),
+      GoRoute(
+        path: RoutePaths.checkout,
+        builder: (context, state) => const CheckoutScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.addAddress,
+        builder: (context, state) => const AddAddressScreen(),
+      ),
       GoRoute(
         path: '${RoutePaths.orders}/:id',
-        builder: (context, state) => OrderDetailScreen(orderId: state.pathParameters['id']!),
+        builder: (context, state) =>
+            OrderDetailScreen(orderId: state.pathParameters['id']!),
       ),
-      GoRoute(path: RoutePaths.editProfile, builder: (context, state) => const EditProfileScreen()),
-      GoRoute(path: RoutePaths.addressList, builder: (context, state) => const AddressListScreen()),
-      GoRoute(path: RoutePaths.favorites, builder: (context, state) => const FavoritesScreen()),
+      GoRoute(
+        path: RoutePaths.editProfile,
+        builder: (context, state) => const EditProfileScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.addressList,
+        builder: (context, state) => const AddressListScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.favorites,
+        builder: (context, state) => const FavoritesScreen(),
+      ),
     ],
   );
 });

@@ -17,12 +17,20 @@ class OrderStatusTimeline extends StatelessWidget {
     if (order.status.isCancelled) {
       return Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: AppColors.error.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(
+          color: AppColors.error.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+        ),
         child: Row(
           children: [
             const Icon(Icons.cancel_outlined, color: AppColors.error),
             const SizedBox(width: 10),
-            const Expanded(child: Text('This order was cancelled.', style: TextStyle(color: AppColors.error))),
+            const Expanded(
+              child: Text(
+                'This order was cancelled.',
+                style: TextStyle(color: AppColors.error),
+              ),
+            ),
           ],
         ),
       );
@@ -31,7 +39,12 @@ class OrderStatusTimeline extends StatelessWidget {
     final currentIndex = order.status.stepIndex;
     // Collapse the 6 backend statuses onto the 4 brand-facing steps.
     const steps = ['Confirmed', 'Preparing', 'On the way', 'Delivered'];
-    final stepThresholds = [0, 2, 4, 5]; // maps into OrderStatusX.timeline indices
+    final stepThresholds = [
+      0,
+      2,
+      4,
+      5,
+    ]; // maps into OrderStatusX.timeline indices
 
     return Row(
       children: [
@@ -45,8 +58,12 @@ class OrderStatusTimeline extends StatelessWidget {
                   steps[i],
                   textAlign: TextAlign.center,
                   style: AppTextStyles.caption.copyWith(
-                    color: currentIndex >= stepThresholds[i] ? AppColors.textPrimary : AppColors.textDisabled,
-                    fontWeight: currentIndex >= stepThresholds[i] ? FontWeight.w600 : FontWeight.w400,
+                    color: currentIndex >= stepThresholds[i]
+                        ? AppColors.textPrimary
+                        : AppColors.textDisabled,
+                    fontWeight: currentIndex >= stepThresholds[i]
+                        ? FontWeight.w600
+                        : FontWeight.w400,
                   ),
                 ),
               ],
@@ -58,7 +75,9 @@ class OrderStatusTimeline extends StatelessWidget {
               child: Container(
                 width: 20,
                 height: 2,
-                color: currentIndex >= stepThresholds[i + 1] ? AppColors.primary : AppColors.divider,
+                color: currentIndex >= stepThresholds[i + 1]
+                    ? AppColors.primary
+                    : AppColors.divider,
               ),
             ),
         ],

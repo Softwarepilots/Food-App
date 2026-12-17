@@ -115,6 +115,13 @@ class RestaurantAdminListNotifier extends Notifier<RestaurantAdminListState> {
     _replace(updated);
   }
 
+  Future<void> setCommission(String restaurantId, double rate) async {
+    final updated = await ref
+        .read(restaurantAdminRemoteDataSourceProvider)
+        .setCommission(restaurantId, rate);
+    _replace(updated);
+  }
+
   void _replace(RestaurantAdminModel updated) {
     // If the current filter no longer matches the updated status (e.g. an
     // approved restaurant while viewing "Pending"), drop it from the list

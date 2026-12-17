@@ -36,13 +36,27 @@ class _PhoneEntryScreenState extends ConsumerState<PhoneEntryScreen> {
     setState(() => _isSubmitting = true);
     try {
       final phoneNumber = _phoneController.text.trim();
-      final isNewUser = await ref.read(authProvider.notifier).requestOtp(phoneNumber);
+      final verificationId = await ref
+          .read(authProvider.notifier)
+          .sendLoginCode(
+            phoneNumber: phoneNumber,
+            onAutoVerified: (result) async {
+              ref.read(authProvider.notifier).completeAutoVerifiedLogin(result);
+            },
+          );
       if (!mounted) return;
-      context.push(RoutePaths.otpVerify, extra: {'phoneNumber': phoneNumber, 'isNewUser': isNewUser});
+      // Auto-verified: already signed in, nothing more to do here.
+      if (verificationId.isEmpty) return;
+      context.push(
+        RoutePaths.otpVerify,
+        extra: {'phoneNumber': phoneNumber, 'verificationId': verificationId},
+      );
     } catch (e) {
       if (!mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failure.message)));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -62,11 +76,16 @@ class _PhoneEntryScreenState extends ConsumerState<PhoneEntryScreen> {
                 const SizedBox(height: 48),
                 const Center(child: LogoBadge()),
                 const SizedBox(height: 40),
-                Text('Enter your mobile number', style: AppTextStyles.titleLarge),
+                Text(
+                  'Enter your mobile number',
+                  style: AppTextStyles.titleLarge,
+                ),
                 const SizedBox(height: 8),
                 Text(
                   "We'll send you a one-time code to log in or create your account.",
-                  style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
                 const SizedBox(height: 24),
                 TextFormField(
@@ -82,7 +101,11 @@ class _PhoneEntryScreenState extends ConsumerState<PhoneEntryScreen> {
                   ),
                 ),
                 const SizedBox(height: 24),
-                AppButton(label: 'Continue', onPressed: _submit, isLoading: _isSubmitting),
+                AppButton(
+                  label: 'Continue',
+                  onPressed: _submit,
+                  isLoading: _isSubmitting,
+                ),
                 const SizedBox(height: 16),
                 Text(
                   'By continuing, you agree to Garuda\'s Terms of Service and Privacy Policy.',

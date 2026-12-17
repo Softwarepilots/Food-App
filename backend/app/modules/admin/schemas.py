@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from app.modules.restaurants.schemas import TopRestaurantOut
+
 
 class AdminUserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -50,8 +52,17 @@ class DeliveryCountsOut(BaseModel):
     total: int
 
 
+class RevenueCountsOut(BaseModel):
+    """All-time, not just today (A1 "Total Delivered Revenue" / "Admin Commission" cards)."""
+
+    total_delivered: Decimal
+    total_commission: Decimal
+
+
 class DashboardStatsOut(BaseModel):
     users: UserCountsOut
     restaurants: RestaurantCountsOut
     orders: OrderCountsOut
     delivery: DeliveryCountsOut
+    revenue: RevenueCountsOut
+    top_restaurants: list[TopRestaurantOut]
