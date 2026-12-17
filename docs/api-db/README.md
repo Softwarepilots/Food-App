@@ -96,7 +96,7 @@ App ── HTTPS + Bearer ──► API view
 
 ## 2. API documentation
 
-All 52 endpoints the four apps call, plus the 4 gig endpoints P1–P4 (proposed at first, now built). **App** column: C = customer, R = restaurant, D = rider, A = admin.
+All 52 endpoints the four apps call, plus the 4 gig endpoints P1–P4 (proposed at first, now built) and #53–#55 (Razorpay online payments, proposed at first as #24's P6, now built). **App** column: C = customer, R = restaurant, D = rider, A = admin.
 
 ### 2.1 Auth and account
 
@@ -176,7 +176,7 @@ Place-order request (`POST /orders/`):
 }
 ```
 `idempotency_key` is **built**: the app sends one per attempt; a retry with the same key returns the first order (200, not 201).
-#24 is **built**. The server prices every line from the DB: unit = (variant `price` or `food_pricing.price_after_discount`) + add-ons; `tax_amount` = Σ round(line_total × `gst_rate`/100, 2); `delivery_fee` = the `DELIVERY_FEE` setting (flat, default 30.00); `discount_amount` = 0. A dish with sizes needs a `variant_id`. `payment_method: "online"` is refused with 400 until payments exist (P6).
+#24 is **built**. The server prices every line from the DB: unit = (variant `price` or `food_pricing.price_after_discount`) + add-ons; `tax_amount` = Σ round(line_total × `gst_rate`/100, 2); `delivery_fee` = the `DELIVERY_FEE` setting (flat, default 30.00); `discount_amount` = 0. A dish with sizes needs a `variant_id`. `payment_method: "online"` is accepted — see §2.9 for how it gets paid.
 
 #26 also returns `status_history:[{ to_status, changed_at }]` (built from `order_status_history`; lists leave it `[]`). #27 works only while `placed`/`accepted` (else 409). #28 needs a delivered order (else 409), replaces the one review per order, ignores `delivery_rating` when no rider was assigned, and recomputes `restaurants.average_rating/total_reviews` and `delivery_partners.rating_avg`.
 
@@ -228,10 +228,22 @@ Place-order request (`POST /orders/`):
 | 51 | POST | `/delivery/admin/partners/{id}/verify/` | `{ "is_verified": true }` | same row |
 | 52 | GET | `/orders/admin/all/` | `?status&page&page_size` | `[{ id, order_number, restaurant_name, customer_name, status, total_amount, created_at }]` + `meta` |
 
-### 2.9 Request-type usage
+### 2.9 Payments (online orders)
+
+| # | Method | Endpoint | App | Request | Response `data` |
+|---|---|---|---|---|---|
+| 53 | POST | `/payments/{order_id}/create/` | C | — | `{ key_id, razorpay_order_id, amount, currency, order_id, name, email, contact }` |
+| 54 | POST | `/payments/{order_id}/confirm/` | C | `{ razorpay_order_id, razorpay_payment_id, razorpay_signature }` | `{ "confirmed": true }` |
+| 55 | POST | `/payments/webhook/` | — (Razorpay server-to-server, no auth) | raw body + `x-razorpay-signature` header | `{ "received": true }` |
+
+#53 creates (or resumes a still-`pending`) Razorpay order sized from the order's own `total_amount` in the DB — never from anything the app sends — and locks the order row so two create taps can't double-create. #54 is the fast path right after Razorpay Checkout's success callback: it verifies the HMAC-SHA256 signature (`order_id|payment_id` keyed by the gateway secret) **before** trusting it, which is what makes it safe to act on a client callback at all. #55 is Razorpay's own notification: the raw body is read before any JSON parsing, its signature is verified the same way, and the event is deduped via `payment_webhook_events` so a retried delivery is a no-op. Either #54 or #55 marks `payments.status` and `orders.payment_status` as `'paid'`; an order's `status`/`total_amount` never change because of a payment.
+
+Until `payment_status` is `'paid'`, an unpaid `payment_method: "online"` order is invisible to the restaurant: #29 and #30 both add `payment_method = 'cod' OR payment_status = 'paid'` to their `WHERE`, so the owner can't see or act on an order nobody's paid for (a moved-along online order 404s, same as someone else's order). The customer still sees it via #25/#26 regardless, with `payment_status: "pending"`/`"failed"` driving a "Complete Payment"/"Retry Payment" prompt on Order Detail.
+
+### 2.10 Request-type usage
 
 - **GET** reads. 23 endpoints, plus 2 proposed.
-- **POST** creates or performs an action, such as cancel, accept, approve or book. 19 endpoints, plus 2 proposed.
+- **POST** creates or performs an action, such as cancel, accept, approve, book or pay. 22 endpoints — #53–#55 are no longer proposed, they're built.
 - **PATCH** changes one or two fields. 7 endpoints: the profile, an address's default flag, the accepting-orders switch, dish availability, order status (restaurant), rider status, and the admin's user activate/deactivate.
 - **PUT** replaces a whole set. **Only one:** business hours.
 - **DELETE** removes. 2 endpoints: an address and a favourite.
@@ -257,10 +269,12 @@ What each table is, who writes it, and which endpoints touch it.
 | `foods` | Dishes | 22, 23 | 19, 21, 24 |
 | `food_variants`, `food_addons` | Sizes and extras | not written by any app | 19, 24 |
 | `food_pricing` (view) | Price after discount and GST | — | 19, 24 |
-| `orders` | One row per order | 24, 27, 30, 41, 43 | 25, 26, 29, 33, 40, 42, 44, 52 |
+| `orders` | One row per order | 24, 27, 30, 41, 43, 53–55 (`payment_status`) | 25, 26, 29, 33, 40, 42, 44, 52, 53, 54 |
 | `order_items`, `order_item_addons` | Lines and extras, with prices copied in | 24 | 25, 26, 29, 40, 42 |
 | `order_status_history` | Every status change and its actor (written by trigger) | 24, 27, 30, 41, 43 (via trigger) | 26 (timeline) |
-| `payments`, `payment_refunds`, `payment_webhook_events` | Online payment attempts and refunds | none today (no payment screen) | — |
+| `payments` | Razorpay order/payment attempts, one row per attempt | 53 (insert), 54, 55 (`status`, `paid_at`, `provider_payment_id`) | 53 (resume pending) |
+| `payment_webhook_events` | Dedupe log for Razorpay's webhook deliveries | 55 | 55 (dedupe) |
+| `payment_refunds` | Refund ledger | none today (refunds are a follow-up) | — |
 | `order_reviews` | One review per delivered order | 28 | 15 (rating) |
 | `food_reviews` | Per-dish reviews | none (no UI writes them) | 20 |
 | `delivery_partners` | Rider profile, verification, status | 38, 39, 43 (`total_deliveries`), 51 | 26 (partner name), 37, 44, 50 |
@@ -300,9 +314,9 @@ What each table is, who writes it, and which endpoints touch it.
 | | C9 Restaurant List | 13, 14, 17/18 |
 | | C10 Restaurant Detail | 15, 19, 17/18 |
 | | C11 Food Details | 20 |
-| | C12 Checkout | 9, 24 |
+| | C12 Checkout | 9, 24, 53, 54 (online only, best-effort) |
 | | C13 Add Address | 10 |
-| | C14 Order Detail | 26, 27, 28 |
+| | C14 Order Detail | 26, 27, 28, 53, 54 (Complete/Retry Payment) |
 | | C15 Edit Profile | 8 |
 | | C16 Address List | 9, 11, 12 |
 | | C17 Favorites | 16, 18 |
@@ -395,6 +409,9 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 50 | GET admin partners | delivery_partners R ⋈ users R |
 | 51 | POST verify | delivery_partners U (`is_verified`, `verified_by`, `verified_at`; `status` → offline on unverify) · admin_audit_logs I |
 | 52 | GET admin orders | orders R ⋈ restaurants R ⋈ users R |
+| 53 | POST payments create | orders R U (lock, FOR UPDATE) · payments R (resume pending) I |
+| 54 | POST payments confirm | orders R U (`payment_status`) · payments R U (`status`, `paid_at`, `provider_payment_id`) |
+| 55 | POST payments webhook | payment_webhook_events I (dedupe) · payments R U · orders U (`payment_status`) |
 
 ---
 
@@ -544,7 +561,7 @@ flowchart TD
 | P3 | High | **Enforce roles on the server** for every endpoint. The restaurant and rider apps do no role check. | Any logged-in account could call the partner or rider endpoints |
 | P4 | High | **Gate actions on approval and verification on the server**: switch on, order acceptance, rider online, job accept. The apps don't gate them. | The DB refuses a pending restaurant's switch and an unverified rider going online, but job acceptance still needs a server check |
 | P5 | Medium | Add an `idempotency_key` to `POST /orders/` from the app, and return the existing order on a retry. | The schema already supports it, and it prevents double orders on a flaky network |
-| P6 | Medium | Add the missing online-payment flow: `payments` rows, a gateway screen, and webhook handling. | "Pay Online" currently skips payment entirely |
+| P6 | Done | ~~Add the missing online-payment flow~~ — built: #53–#55 (Razorpay), `payments`/`payment_webhook_events` rows, Checkout + Order Detail's Complete/Retry Payment. | Refunds (`payment_refunds`) and an admin payments view are still open |
 | P7 | Medium | Write `admin_audit_logs` in every admin action. | The table exists, but nothing writes to it |
 | P8 | Medium | Add pagination to every admin list and the restaurant order list. | The old endpoints return one page only |
 | P9 | Low | Use one shared "order card" serializer with role-based fields (customer phone visible only to the restaurant, the assigned rider and admins). | The same order is shown in four apps |
