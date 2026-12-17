@@ -4,6 +4,7 @@ import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/restaurant_admin_model.dart';
+import '../models/restaurant_document_model.dart';
 
 class RestaurantAdminRemoteDataSource {
   RestaurantAdminRemoteDataSource(this._dio);
@@ -32,6 +33,51 @@ class RestaurantAdminRemoteDataSource {
         next: meta?['next'] as String?,
         previous: meta?['previous'] as String?,
       ),
+    );
+  });
+
+  /// #55 GET /restaurants/admin/{id}/documents/ → the files the owner uploaded, each with
+  /// links that expire. Empty when nothing was uploaded.
+  Future<List<RestaurantDocumentModel>> getDocuments(String restaurantId) =>
+      apiCall(() async {
+        final res = await _dio.get<Map<String, dynamic>>(
+          ApiEndpoints.restaurantDocuments(restaurantId),
+        );
+        return (res.data!['data'] as List<dynamic>)
+            .map(
+              (json) => RestaurantDocumentModel.fromJson(
+                json as Map<String, dynamic>,
+              ),
+            )
+            .toList();
+      });
+
+  /// #56 POST .../documents/{id}/approve/ → the document, now `approved`. Audited. A document that
+  /// was replaced since it was loaded gives 409.
+  Future<RestaurantDocumentModel> approveDocument(
+    String restaurantId,
+    RestaurantDocumentModel document,
+  ) => _decide(ApiEndpoints.approveDocument(restaurantId, document.id), {
+    'updated_at': document.updatedAt,
+  });
+
+  /// #57 POST .../documents/{id}/reject/ `{ reason }` → the document, now `rejected`. Like #56.
+  Future<RestaurantDocumentModel> rejectDocument(
+    String restaurantId,
+    RestaurantDocumentModel document,
+    String reason,
+  ) => _decide(ApiEndpoints.rejectDocument(restaurantId, document.id), {
+    'updated_at': document.updatedAt,
+    'reason': reason.trim(),
+  });
+
+  Future<RestaurantDocumentModel> _decide(
+    String path,
+    Map<String, dynamic> data,
+  ) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(path, data: data);
+    return RestaurantDocumentModel.fromJson(
+      res.data!['data'] as Map<String, dynamic>,
     );
   });
 

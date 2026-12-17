@@ -30,8 +30,22 @@ class ApiEndpoints {
   static String approveRestaurant(String id) => '/restaurants/$id/approve/';
   static String rejectRestaurant(String id) => '/restaurants/$id/reject/';
 
+  /// #55 GET - the restaurant's uploaded FSSAI / PAN / GSTIN files.
+  static String restaurantDocuments(String id) =>
+      '/restaurants/admin/$id/documents/';
+
+  /// #56 / #57 POST - decide on one document.
+  static String approveDocument(String id, String documentId) =>
+      '/restaurants/admin/$id/documents/$documentId/approve/';
+  static String rejectDocument(String id, String documentId) =>
+      '/restaurants/admin/$id/documents/$documentId/reject/';
+
   // Riders (#50, #51)
   static const String adminPartners = '/delivery/admin/partners/';
+
+  /// #61 GET - the rider's Setup files, licence number and bank account.
+  static String partnerDocuments(String riderId) =>
+      '/delivery/admin/partners/$riderId/documents/';
   static String verifyPartner(String riderId) =>
       '/delivery/admin/partners/$riderId/verify/';
 

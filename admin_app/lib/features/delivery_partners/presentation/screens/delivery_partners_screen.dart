@@ -9,6 +9,7 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../data/models/delivery_partner_admin_model.dart';
 import '../providers/delivery_partner_admin_provider.dart';
+import '../widgets/rider_documents_dialog.dart';
 
 class DeliveryPartnersScreen extends ConsumerStatefulWidget {
   const DeliveryPartnersScreen({super.key});
@@ -106,6 +107,7 @@ class _DeliveryPartnersScreenState extends ConsumerState<DeliveryPartnersScreen>
             DataColumn(label: Text('Verified')),
             DataColumn(label: Text('Deliveries')),
             DataColumn(label: Text('Rating')),
+            DataColumn(label: Text('Documents')),
             DataColumn(label: Text('Actions')),
           ],
           rows: [
@@ -122,6 +124,16 @@ class _DeliveryPartnersScreenState extends ConsumerState<DeliveryPartnersScreen>
                 )),
                 DataCell(Text('${partner.totalDeliveries}')),
                 DataCell(Text(partner.ratingAvg.toStringAsFixed(1))),
+                DataCell(
+                  TextButton.icon(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => RiderDocumentsDialog(partner: partner),
+                    ),
+                    icon: const Icon(Icons.description_outlined, size: 18),
+                    label: const Text('View'),
+                  ),
+                ),
                 DataCell(
                   TextButton(
                     onPressed: _actingOnId == partner.id ? null : () => _toggleVerified(partner),

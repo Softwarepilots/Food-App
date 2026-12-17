@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../data/datasources/restaurant_admin_remote_datasource.dart';
 import '../../data/models/restaurant_admin_model.dart';
+import '../../data/models/restaurant_document_model.dart';
 
 final restaurantAdminRemoteDataSourceProvider =
     Provider<RestaurantAdminRemoteDataSource>((ref) {
@@ -139,4 +143,58 @@ class RestaurantAdminListNotifier extends Notifier<RestaurantAdminListState> {
 final restaurantAdminListProvider =
     NotifierProvider<RestaurantAdminListNotifier, RestaurantAdminListState>(
       RestaurantAdminListNotifier.new,
+    );
+
+/// One restaurant's uploaded documents (#55) and the decisions on them (#56, #57).
+/// autoDispose: every time the dialog opens it gets fresh links, and while it stays open
+/// they are renewed before they expire.
+class RestaurantDocumentsNotifier
+    extends AutoDisposeFamilyAsyncNotifier<List<RestaurantDocumentModel>, String> {
+  @override
+  Future<List<RestaurantDocumentModel>> build(String restaurantId) async {
+    final documents = await ref
+        .watch(restaurantAdminRemoteDataSourceProvider)
+        .getDocuments(restaurantId);
+    final timer = Timer(AppConstants.documentLinkRefresh, ref.invalidateSelf);
+    ref.onDispose(timer.cancel);
+    return documents;
+  }
+
+  Future<void> approve(RestaurantDocumentModel document) => _decide(
+    () => ref
+        .read(restaurantAdminRemoteDataSourceProvider)
+        .approveDocument(arg, document),
+  );
+
+  Future<void> reject(RestaurantDocumentModel document, String reason) =>
+      _decide(
+        () => ref
+            .read(restaurantAdminRemoteDataSourceProvider)
+            .rejectDocument(arg, document, reason),
+      );
+
+  Future<void> _decide(
+    Future<RestaurantDocumentModel> Function() request,
+  ) async {
+    // The admin may close the dialog while this runs; keep the notifier until it's done.
+    final link = ref.keepAlive();
+    try {
+      final updated = await request();
+      state = AsyncValue.data([
+        for (final d in state.valueOrNull ?? const <RestaurantDocumentModel>[])
+          if (d.id == updated.id) updated else d,
+      ]);
+    } catch (_) {
+      // e.g. 409: the owner replaced the file. Reload so the admin sees the current one.
+      ref.invalidateSelf();
+      rethrow;
+    } finally {
+      link.close();
+    }
+  }
+}
+
+final restaurantDocumentsProvider = AsyncNotifierProvider.autoDispose
+    .family<RestaurantDocumentsNotifier, List<RestaurantDocumentModel>, String>(
+      RestaurantDocumentsNotifier.new,
     );

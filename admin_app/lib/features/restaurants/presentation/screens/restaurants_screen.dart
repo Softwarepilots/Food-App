@@ -9,6 +9,9 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../data/models/restaurant_admin_model.dart';
 import '../providers/restaurant_admin_provider.dart';
+import '../widgets/approval_badge.dart';
+import '../widgets/reject_reason_dialog.dart';
+import '../widgets/restaurant_documents_dialog.dart';
 
 class RestaurantsScreen extends ConsumerStatefulWidget {
   const RestaurantsScreen({super.key});
@@ -32,27 +35,12 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
   }
 
   Future<void> _reject(RestaurantAdminModel restaurant) async {
-    final controller = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Reject restaurant'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Reason', hintText: 'Why is this restaurant being rejected?'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Reject'),
-          ),
-        ],
-      ),
+    final reason = await showRejectReasonDialog(
+      context,
+      title: 'Reject restaurant',
+      hint: 'Why is this restaurant being rejected?',
     );
-    if (reason == null || reason.isEmpty) return;
+    if (reason == null || !mounted) return;
 
     setState(() => _actingOnId = restaurant.id);
     try {
@@ -141,6 +129,7 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
             DataColumn(label: Text('Approval')),
             DataColumn(label: Text('Active')),
             DataColumn(label: Text('Accepting orders')),
+            DataColumn(label: Text('Documents')),
             DataColumn(label: Text('Actions')),
           ],
           rows: [
@@ -148,7 +137,7 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
               DataRow(cells: [
                 DataCell(Text(restaurant.name)),
                 DataCell(Text(restaurant.city)),
-                DataCell(_ApprovalBadge(status: restaurant.approvalStatus)),
+                DataCell(ApprovalBadge(status: restaurant.approvalStatus)),
                 DataCell(Icon(
                   restaurant.isActive ? Icons.check_circle : Icons.cancel,
                   color: restaurant.isActive ? AppColors.success : AppColors.error,
@@ -159,6 +148,16 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
                   color: restaurant.isAcceptingOrders ? AppColors.success : AppColors.error,
                   size: 18,
                 )),
+                DataCell(
+                  TextButton.icon(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => RestaurantDocumentsDialog(restaurant: restaurant),
+                    ),
+                    icon: const Icon(Icons.description_outlined, size: 18),
+                    label: const Text('View'),
+                  ),
+                ),
                 DataCell(
                   restaurant.isPending
                       ? Row(
@@ -181,32 +180,6 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _ApprovalBadge extends StatelessWidget {
-  final String status;
-
-  const _ApprovalBadge({required this.status});
-
-  Color get _color {
-    switch (status) {
-      case 'approved':
-        return AppColors.success;
-      case 'rejected':
-        return AppColors.error;
-      default:
-        return AppColors.warning;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: _color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-      child: Text(status, style: AppTextStyles.caption.copyWith(color: _color, fontWeight: FontWeight.w600)),
     );
   }
 }
