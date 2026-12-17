@@ -96,7 +96,7 @@ App ── HTTPS + Bearer ──► API view
 
 ## 2. API documentation
 
-All 52 endpoints the four apps call, plus the 4 gig endpoints P1–P4 (proposed at first, now built). **App** column: C = customer, R = restaurant, D = rider, A = admin.
+All 61 endpoints the four apps call, plus the 4 gig endpoints P1–P4 (proposed at first, now built). **App** column: C = customer, R = restaurant, D = rider, A = admin.
 
 ### 2.1 Auth and account
 
@@ -192,26 +192,33 @@ Place-order request (`POST /orders/`):
 | 34 | PATCH | `/restaurants/{id}/status/` | `{ "is_accepting_orders": true }` | `OwnerRestaurant` |
 | 35 | GET | `/restaurants/{id}/business-hours/` | — | `[{ day_of_week, opening_time:"09:00:00", closing_time, is_closed }]` |
 | 36 | **PUT** | `/restaurants/{id}/business-hours/` | `{ "entries": [ 7 × { day_of_week, opening_time, closing_time, is_closed } ] }` | same as 35 |
+| 53 | GET | `/restaurants/{id}/documents/` | — | `RestaurantDocument[]` (FSSAI, PAN, GSTIN; another owner's id → 404) |
+| 54 | POST | `/restaurants/{id}/documents/` | **multipart/form-data**: `document_type` (`fssai_license` \| `pan_card` \| `gstin_certificate`), `document_number`, `expiry_date` (`YYYY-MM-DD`, FSSAI only, must be in the future), `file` (PDF/JPG/PNG, ≤ 5 MB) | `RestaurantDocument` (201). Same type again replaces the file and goes back to `pending` |
 
 `OwnerRestaurant` = `{ id, name, cover_image_url, address_line, city, average_rating, total_reviews, is_active, is_accepting_orders, approval_status, display_status }`
+`RestaurantDocument` = `{ id, document_type, document_number, original_filename, content_type, file_size_bytes, expiry_date, verification_status: pending|approved|rejected, rejection_reason, reviewed_at, created_at, updated_at, file_url, download_url }`. Files live in the private Supabase Storage bucket `documents`; the table `restaurant_documents` (migration 0002) stores the object path only. `file_url` is a signed link valid for `SIGNED_URL_SECONDS` (300 s): open it right away, never store it. The number must match the restaurant's own `fssai_number` / `pan_number` / `gst_number` when that is set.
 
 ### 2.7 Delivery (rider)
 
 | # | Method | Endpoint | Request | Response `data` |
 |---|---|---|---|---|
 | 37 | GET | `/delivery/partners/me/` | — | `Partner` or `404` (no profile) |
-| 38 | POST | `/delivery/partners/me/` | `{ vehicle_type, vehicle_number, license_number }` | `Partner` |
+| 38 | POST | `/delivery/partners/me/` | `{ vehicle_type, vehicle_number, license_number }` | `Partner`. Documents (#59) or bank account (#60) missing → 400 that names them |
 | 39 | PATCH | `/delivery/partners/me/status/` | `{ "status": "online" }` | `Partner` |
 | 40 | GET | `/delivery/orders/available/` | `?page&page_size` | `Order[]` + `meta` (ready, unclaimed, oldest first; `customer_name`/`customer_phone` are `null`) |
 | 41 | POST | `/delivery/orders/{id}/accept/` | — | `Order` |
 | 42 | GET | `/delivery/orders/mine/` | `?page&page_size` | `Order[]` + `meta` (newest first; `customer_phone` only while `out_for_delivery`) |
 | 43 | POST | `/delivery/orders/{id}/deliver/` | — | `Order` |
+| 58 | GET | `/delivery/partners/me/documents/` | — | `RiderDocument[]` (the Setup files uploaded so far) |
+| 59 | POST | `/delivery/partners/me/documents/` | **multipart/form-data**: `document_type` (`aadhaar` \| `voter_id` \| `pan_card` \| `driving_licence` \| `selfie`), `file` (PDF/JPG/PNG, ≤ 5 MB; the selfie must be a photo) | `RiderDocument` (201). Same type again replaces the file. Verified rider → 409 |
+| 60 | PUT | `/delivery/partners/me/bank-account/` | `{ account_number, ifsc_code }` (9–18 digits; IFSC like `SBIN0001234`) | `{ account_last4, ifsc_code }`: never the full number. Verified rider → 409 |
 | P1 | GET | `/delivery/shifts/` | `?page&page_size` | `Shift[]` + `meta` (slots that haven't ended, soonest first) |
 | P2 | GET | `/delivery/shifts/mine/` | — | `Shift[]` (my active bookings that haven't ended) |
 | P3 | POST | `/delivery/shifts/{id}/book/` | — | `Shift` (verified riders only; full, already booked or started → 409) |
 | P4 | POST | `/delivery/shifts/{id}/cancel/` | — | `Shift` (before the slot starts; not booked → 404) |
 
 `Partner` = `{ user_id, vehicle_type, vehicle_number, license_number, status: offline|online|on_delivery, is_verified, rating_avg, total_deliveries }`
+`RiderDocument` = `{ document_type, original_filename, content_type, file_size_bytes, updated_at }`. Tables `rider_documents` and `rider_bank_accounts` (migration 0004); files under `riders/<user_id>/` in the private `documents` bucket. No Aadhaar number is stored.
 `Shift` = `{ id, date, start_time, end_time, rate_min_per_hour, rate_max_per_hour, is_peak, capacity, booked_count, is_full, is_booked_by_me }`
 
 ### 2.8 Admin
@@ -226,7 +233,11 @@ Place-order request (`POST /orders/`):
 | 49 | PATCH | `/auth/admin/users/{id}/status/` | `{ "is_active": false }` | same row |
 | 50 | GET | `/delivery/admin/partners/` | `?is_verified` | `[{ user_id, full_name, phone_number, vehicle_type, vehicle_number, status, is_verified, total_deliveries, rating_avg }]` |
 | 51 | POST | `/delivery/admin/partners/{id}/verify/` | `{ "is_verified": true }` | same row |
+| 61 | GET | `/delivery/admin/partners/{id}/documents/` | — | `RiderKyc` = `{ license_number, account_number, ifsc_code, documents: [RiderDocument + file_url, download_url] }`. Links last 5 minutes; bank fields are `null` when never given; no profile → 404 |
 | 52 | GET | `/orders/admin/all/` | `?status&page&page_size` | `[{ id, order_number, restaurant_name, customer_name, status, total_amount, created_at }]` + `meta` |
+| 55 | GET | `/restaurants/admin/{id}/documents/` | — | `RestaurantDocument[]` of any restaurant (empty when nothing was uploaded; unknown id → 404) |
+| 56 | POST | `/restaurants/admin/{id}/documents/{documentId}/approve/` | `{ "updated_at": "<as received>" }` | `RestaurantDocument`. Replaced since it was loaded, or already approved → 409 |
+| 57 | POST | `/restaurants/admin/{id}/documents/{documentId}/reject/` | `{ "updated_at": "<as received>", "reason": "The photo is blurry" }` | `RestaurantDocument`. Same 409s; blank reason → 400 |
 
 ### 2.9 Request-type usage
 

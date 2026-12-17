@@ -99,7 +99,9 @@ Dashboard, Restaurants, Users, Delivery, Orders, plus a **Log out** icon at the 
 | 19 | Loading | Table spinner |
 | 20 | Success | The row changes; **no success message** |
 | 21 | Sequence | `App→Dialog: reason` · `App→API: POST /restaurants/r-9/reject/` · `API→DB: BEGIN; UPDATE restaurants … WHERE approval_status='pending'; INSERT admin_audit_logs; COMMIT` · `API→App` |
-| 22 | Recommendations | Add a restaurant detail page (owner, address, PAN/FSSAI/GST, documents). Add Suspend / Reactivate (`is_active`) and "back to pending". Show the reason. Add pagination and vertical scrolling (N2). |
+| 22 | Recommendations | Add a restaurant detail page (owner, address, PAN/FSSAI/GST). Add Suspend / Reactivate (`is_active`) and "back to pending". Show the reason. Add pagination and vertical scrolling (N2). |
+| 23 | Documents | **Built.** A **Documents** column: **View** opens a dialog with the FSSAI / PAN / GSTIN files (number, expiry, review status, file name, size). **GET** `/restaurants/admin/{id}/documents/` (#55) reads `restaurant_documents` and signs each file in the private `documents` bucket. `file_url` opens the file, `download_url` saves it as `<type>-<number>.<ext>`. Links last 5 minutes; an open dialog renews them after 4. |
+| 24 | Document review | **Built.** **Approve** (#56) and **Reject** with a reason (#57) on each file. One transaction: lock the row → update `restaurant_documents.verification_status, rejection_reason, reviewed_by, reviewed_at` → `INSERT admin_audit_logs` (`restaurant_document.approve` / `.reject`). A decision can be changed later. The app sends back `updated_at`, so a file the owner replaced meanwhile gives 409 and the dialog reloads. Separate from approving the restaurant (#46), which does not check the documents. |
 
 ---
 
@@ -157,6 +159,7 @@ Dashboard, Restaurants, Users, Delivery, Orders, plus a **Log out** icon at the 
 | 21 | Sequence | `App→API: POST /delivery/admin/partners/u-9/verify/` · `API→DB: UPDATE delivery_partners; INSERT admin_audit_logs` · `API→App` |
 | 22 | Recommendations | Show the licence number and documents. Confirm Unverify. Add a rider detail page with delivery history. |
 | 23 | Status | **Built.** #50 and #51 are real. Verify stamps `verified_by`/`verified_at`; unverify clears them and forces `offline`; a rider with an `out_for_delivery` order gives 409. Sending the current value again changes nothing and writes no audit row. The app loads one page of 100. |
+| 24 | Documents | **Built.** A **Documents** column: **View** opens a dialog with the rider's vehicle, licence number, bank account, IFSC and Setup files (View / Download). **GET** `/delivery/admin/partners/{id}/documents/` (#61) reads `delivery_partners`, `rider_bank_accounts`, `rider_documents`. Verify (#51) stays a separate click. |
 
 ---
 
