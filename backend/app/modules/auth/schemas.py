@@ -27,6 +27,18 @@ class OtpVerifyIn(BaseModel):
     full_name: Name | None = None
 
 
+class FirebaseAuthIn(BaseModel):
+    id_token: Annotated[str, StringConstraints(min_length=1, max_length=4096)]
+    # Only used for a brand-new account; the phone number itself comes from the token.
+    full_name: Name | None = None
+
+
+class Msg91AuthIn(BaseModel):
+    access_token: Annotated[str, StringConstraints(min_length=1, max_length=4096)]
+    # Only used for a brand-new account; the phone number itself comes from the token.
+    full_name: Name | None = None
+
+
 class RegisterIn(BaseModel):
     email: EmailStr
     phone_number: Phone

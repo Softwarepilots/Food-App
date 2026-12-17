@@ -3,7 +3,7 @@
 The shared envelope, error codes, endpoint numbers (#) and the transaction pattern are in [README.md](README.md). Each screen below follows the same 22 points. Confidence labels (verified, designed) are explained in the README.
 
 **App facts that apply to every screen:**
-- Phone and OTP sign-in.
+- Phone sign-in via Firebase Phone Auth (SMS send+verify client-side; see C2/C3).
 - A Riverpod + GoRouter shell with four tabs: Home, Orders, Cart, Profile.
 - The cart lives on the phone only.
 - Order screens poll every 15 s.
@@ -40,29 +40,33 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 
 ## C2 · Phone Entry
 
+**Dec 2026: full replacement of the custom OTP system with Firebase Phone Auth for login.**
+SMS send+verify now happens entirely client-side via the `firebase_auth` SDK; `/auth/otp/request/`
+and `/auth/otp/verify/` (#1, #2) are no longer called by this screen (see C3).
+
 | # | Item | Detail |
 |---|---|---|
 | 1 | Screen | PhoneEntryScreen, `/phone-entry` |
-| 2 | Purpose | Collect a mobile number and send an OTP |
+| 2 | Purpose | Collect a mobile number and start Firebase phone verification |
 | 3 | Layout | Header: logo and title. Form: one mobile-number field (autofocus, hint `+919876543210`). Buttons: **Continue**. Terms text (not tappable). Navigation: pushes OTP Verify. |
 | 4 | User actions | Type the number; tap Continue or press Enter |
-| 5–6 | API | **POST** `/auth/otp/request/` (#1) |
-| 7 | Request | `{"phone_number":"+919876543210"}` |
-| 8 | Response | `{"success":true,"data":{"is_new_user":false}}` |
-| 9 | Backend | Normalise the number → rate-limit by its latest `otp_requests` row → generate a 6-digit code → store a hash with `expires_at = now()+5 min` → send the SMS → look up `users` by phone to set `is_new_user` |
-| 10 | Tables | `otp_requests`, `users` |
-| 11 | Columns read | `otp_requests.created_at` (rate limit, index `otp_requests_phone_idx`); `users.phone_number` |
-| 12 | Columns inserted | `otp_requests.phone_number, code_hash, expires_at` (`attempts` defaults to 0) |
+| 5–6 | API | None — `FirebaseAuth.verifyPhoneNumber()` (Firebase, not the Garuda API) |
+| 7 | Request | Firebase SDK call: `phoneNumber: "+919876543210"` |
+| 8 | Response | A `verificationId` once Firebase has sent the SMS (`codeSent`/`codeAutoRetrievalTimeout`). Some Android devices auto-verify without user input (`verificationCompleted`) — see C3. |
+| 9 | Backend | None at this step: Firebase's own backend sends and tracks the code. The Garuda API only sees the result in #66 (C3). |
+| 10 | Tables | — |
+| 11 | Columns read | — |
+| 12 | Columns inserted | — |
 | 13 | Columns updated | — |
-| 14 | FKs | None (`otp_requests` is keyed by phone so it works before an account exists) |
-| 15 | Validation | App: required, `^\+?[1-9]\d{7,14}$`. Server: same pattern (this matches `users.phone_number`'s CHECK). |
-| 16 | Business rules | Store only a hash of the code. Allow at most one OTP per number per 30 s (designed). |
-| 17 | Data flow | Field → POST otp/request → insert `otp_requests` → `{is_new_user}` → push `/otp-verify` with `extra {phoneNumber, isNewUser}` |
-| 18 | Errors | Invalid format: an inline field error. 429 or a network failure: SnackBar, stay on the screen. |
+| 14 | FKs | — |
+| 15 | Validation | App: required, `^\+?[1-9]\d{7,14}$` (Firebase also rejects malformed numbers: `invalid-phone-number`). |
+| 16 | Business rules | Firebase enforces its own per-number/per-device SMS rate limits. |
+| 17 | Data flow | Field → `FirebaseAuth.verifyPhoneNumber` → `verificationId` → push `/otp-verify` with `extra {phoneNumber, verificationId}` |
+| 18 | Errors | Invalid format: an inline field error. `too-many-requests`, `network-request-failed`, or other Firebase errors: SnackBar, stay on the screen. |
 | 19 | Loading | The Continue button shows a spinner and is disabled |
-| 20 | Success | OTP Verify opens |
-| 21 | Sequence | `User→App: Continue` · `App→API: POST /auth/otp/request/` · `API→DB: INSERT otp_requests` · `API→SMS: send` · `API→App: {is_new_user}` · `App→OTP screen` |
-| 22 | Recommendations | Pass the phone as a query parameter instead of `extra`, so a refresh doesn't crash (N9). Add a resend cooldown. |
+| 20 | Success | OTP Verify opens (or, on Android auto-verification, straight to Home — see C3) |
+| 21 | Sequence | `User→App: Continue` · `App→Firebase: verifyPhoneNumber` · `Firebase→SMS: send` · `Firebase→App: verificationId` · `App→OTP screen` |
+| 22 | Recommendations | Pass the phone as a query parameter instead of `extra`, so a refresh doesn't crash (N9). |
 
 ---
 
@@ -71,26 +75,26 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 | # | Item | Detail |
 |---|---|---|
 | 1 | Screen | OtpVerifyScreen, `/otp-verify` (needs `extra`) |
-| 2 | Purpose | Confirm the code; create the account for a new number |
-| 3 | Layout | Header: AppBar with back. Form: a 6-digit OTP field, plus a **Full name** field when `isNewUser`. Buttons: **Verify & Continue**; **Resend OTP** (shows "Sending..."). Navigation: back → Phone Entry. |
-| 4 | User actions | Enter the OTP (and name); Verify; Resend |
-| 5–6 | API | **POST** `/auth/otp/verify/` (#2); **POST** `/auth/otp/request/` (#1) for Resend |
-| 7 | Request | `{"phone_number":"+919876543210","otp":"482913","full_name":"Priya Raman"}` (`full_name` only for new users) |
+| 2 | Purpose | Confirm the code with Firebase, then exchange the Firebase ID token for Garuda's own tokens |
+| 3 | Layout | Header: AppBar with back. Form: a 6-digit OTP field, plus an optional **Full name** field (only used for a brand-new account). Buttons: **Verify & Continue**; **Resend OTP** (shows "Sending..."). Navigation: back → Phone Entry. |
+| 4 | User actions | Enter the OTP (and name, if new); Verify; Resend |
+| 5–6 | API | Firebase SDK: `PhoneAuthProvider.credential` + `signInWithCredential`; then **POST** `/auth/firebase/` (#66) |
+| 7 | Request | Firebase: `{verificationId, smsCode}`. Garuda API: `{"id_token":"eyJ…","full_name":"Priya Raman"}` (`full_name` only for new users) |
 | 8 | Response | `{"success":true,"data":{"user":{…},"access":"eyJ…","refresh":"eyJ…"}}` |
-| 9 | Backend | Load the newest unconsumed, unexpired `otp_requests` row for the phone → compare hashes → on a mismatch, `attempts+1` (reject at 10) → on a match, set `consumed_at` → find the user by phone or INSERT a customer → set `is_phone_verified`, `last_login_at` → issue a JWT pair → insert `refresh_tokens` |
-| 10 | Tables | `otp_requests`, `users`, `refresh_tokens` |
-| 11 | Columns read | `otp_requests.code_hash, attempts, expires_at, consumed_at`; `users.*` |
+| 9 | Backend | Verify the Firebase ID token (`firebase-admin`: signature, expiry, revocation, `aud`/`iss`) → read its `phone_number` claim → find the user by phone or INSERT a customer → set `is_phone_verified`, `last_login_at` → issue a JWT pair → insert `refresh_tokens` |
+| 10 | Tables | `users`, `refresh_tokens` |
+| 11 | Columns read | `users.*` |
 | 12 | Columns inserted | `users.role='customer', full_name, phone_number, is_phone_verified=true` (new user); `refresh_tokens.user_id, token_hash, expires_at` |
-| 13 | Columns updated | `otp_requests.attempts` or `consumed_at`; `users.last_login_at, is_phone_verified` |
+| 13 | Columns updated | `users.last_login_at, is_phone_verified` |
 | 14 | FKs | `refresh_tokens.user_id → users.id` (CASCADE) |
-| 15 | Validation | OTP exactly 6 digits; name required for a new user. DB: `users_password_roles_have_credentials` allows a customer with no email or password; `attempts BETWEEN 0 AND 10`. |
-| 16 | Business rules | A number that has never been seen becomes a customer account. An existing number never needs a name. |
-| 17 | Data flow | Form → POST otp/verify → `otp_requests` U → `users` I/U → `refresh_tokens` I → tokens saved to secure storage → `authenticated` → redirect `/home` |
-| 18 | Errors | Wrong or expired code: 400 → SnackBar. Too many attempts: 429. Resend failure: SnackBar. |
+| 15 | Validation | OTP exactly 6 digits (Firebase-side: `invalid-verification-code`, `session-expired`). Server: token must carry a `phone_number` claim, else 400 `details.id_token`. DB: `users_password_roles_have_credentials` allows a customer with no email or password. |
+| 16 | Business rules | A number that has never been seen becomes a customer account. An existing number never needs a name. A number already registered to a partner/admin role → 403. |
+| 17 | Data flow | Form → Firebase `signInWithCredential` → ID token → POST `/auth/firebase/` → `users` I/U → `refresh_tokens` I → tokens saved to secure storage → `authenticated` → redirect `/home` |
+| 18 | Errors | Wrong or expired code: Firebase error → SnackBar. Invalid/expired ID token at the API: 401 → SnackBar. Resend failure: SnackBar. |
 | 19 | Loading | Verify button spinner; Resend shows "Sending..." and is disabled |
 | 20 | Success | Home. Resend shows "A new OTP has been sent." |
-| 21 | Sequence | `App→API: POST verify` · `API→DB: SELECT otp_requests … FOR UPDATE` · `API→DB: UPDATE consumed_at` · `API→DB: INSERT/UPDATE users` · `API→DB: INSERT refresh_tokens` · `API→App: tokens` · `Router→/home` |
-| 22 | Recommendations | Lock the OTP row (`FOR UPDATE`) to stop parallel guesses. Add SMS auto-read. |
+| 21 | Sequence | `App→Firebase: signInWithCredential` · `Firebase→App: ID token` · `App→API: POST /auth/firebase/` · `API→Google: verify token` · `API→DB: INSERT/UPDATE users` · `API→DB: INSERT refresh_tokens` · `API→App: tokens` · `Router→/home` |
+| 22 | Recommendations | Some Android devices auto-verify (`verificationCompleted`) before this screen is even reached — Phone Entry's `sendLoginCode` handles that case directly and the router redirects to Home without this screen appearing. |
 
 ---
 
@@ -106,7 +110,7 @@ Home `/home`, Orders `/orders`, Cart `/cart` (badge = the cart's total quantity,
 |---|---|---|
 | 1 | Screen | HomeScreen, `/home` (tab 0) |
 | 2 | Purpose | Discovery: greeting, search entry, filters, categories, top restaurants |
-| 3 | Layout | Header: a location pill "Karaikal ▾" (hard-coded) and a bell icon. A greeting "Hey <first name>". A search bar (a fake field). A **Veg / Non-veg** toggle. A promo carousel (3 banners, 4 s). Quick actions: Offers, Fast Delivery, Near Me, Popular. Category chips ("What's on your mind?"). A list: the first 8 restaurant cards (image, name, cuisines, rating, prep time, heart). Navigation: card → Restaurant Detail; search, quick actions or See all → Restaurant List. |
+| 3 | Layout | Header: a location pill "Karaikal ▾" (hard-coded) and a bell icon. A greeting "Hey <first name>". A search bar (a fake field). A **Veg / Non-veg** toggle. A promo carousel (currently 3 hard-coded banners, 4 s; `GET /banners/`, #58, exists but isn't wired in yet). Quick actions: Offers, Fast Delivery, Near Me, Popular. Category chips ("What's on your mind?"). A list: the first 8 restaurant cards (image, name, cuisines, rating, prep time, heart). Navigation: card → Restaurant Detail; search, quick actions or See all → Restaurant List. |
 | 4 | User actions | Tap a card; tap a heart; toggle Veg; tap a category chip; pull to refresh |
 | 5–6 | API | **GET** `/restaurants/categories/` (#14); **GET** `/restaurants/?page=1&veg=&category=` (#13); **POST** or **DELETE** `/restaurants/{id}/favorite/` (#17/18) |
 | 7 | Request | Query only: `?page=1&category=biryani&veg=veg` |
@@ -293,25 +297,25 @@ Home `/home`, Orders `/orders`, Cart `/cart` (badge = the cart's total quantity,
 |---|---|---|
 | 1 | Screen | CheckoutScreen, `/checkout` |
 | 2 | Purpose | Pick an address and payment method, then place the order |
-| 3 | Layout | Header: AppBar with back. An address list (radio tiles) with **+ Add new**, or "Add delivery address" when there are none. Payment radios: **Cash on Delivery** / **Pay Online**. A "Note to restaurant" field. A bill-summary card. Button **Place order** (enabled only when an address is chosen and the cart has items). |
-| 4 | User actions | Choose an address; add an address; choose payment; type a note; Place order |
-| 5–6 | API | **GET** `/auth/addresses/` (#9); **POST** `/orders/` (#24) |
-| 7 | Request | See README §2.5 (`restaurant_id, address_id, payment_method, notes, items[], idempotency_key`) |
-| 8 | Response | `201 {"success":true,"data":{"id":"o-77","order_number":"GRD-1077","status":"placed","subtotal":"240.00","delivery_fee":"30.00","tax_amount":"12.00","discount_amount":"0.00","total_amount":"282.00","payment_method":"cod","payment_status":"pending","delivery_address_text":"12 Beach Rd, Karaikal, Puducherry 609602",…}}` |
-| 9 | Backend | **One transaction:** (1) If `idempotency_key` matches an existing order for this customer, return it. (2) Load the restaurant: approved, active, accepting orders and `restaurant_is_open_now` → else 409. (3) The address must belong to the caller; build `delivery_address_text` and copy the lat/lng. (4) For each item, load the food, variant and add-ons; each must belong to this restaurant and be orderable; check the add-on quantity ≤ `max_quantity` and the line quantity is 1–20; `unit_price` = (variant price or `price_after_discount`) + add-ons; `line_total = unit_price × qty`. (5) `subtotal = Σ line_total`; GST from `food_pricing`; delivery fee from the pricing rules. (6) `SET LOCAL app.user_id`. (7) INSERT `orders` (status placed, `accept_deadline = now()+5 min`). (8) INSERT `order_items`, `order_item_addons`. (9) The trigger writes the first history row. |
-| 10 | Tables | `restaurants`, `business_hours`, `addresses`, `foods`, `food_pricing`, `food_variants`, `food_addons`, `orders`, `order_items`, `order_item_addons`, `order_status_history` |
-| 11 | Columns read | `addresses.*` (owner check); `restaurants.approval_status, is_active, is_accepting_orders`; `foods.restaurant_id, is_available, is_in_stock, base_price, discount_amount, gst_rate`; `food_variants.price, is_available, is_in_stock`; `food_addons.price, max_quantity, is_available` |
-| 12 | Columns inserted | `orders.customer_id, restaurant_id, delivery_address_id, delivery_address_text, delivery_latitude, delivery_longitude, payment_method, subtotal, delivery_fee, tax_amount, discount_amount, total_amount, notes, accept_deadline, idempotency_key` (`order_number`, `status`, `payment_status` use defaults); `order_items.order_id, food_id, variant_id, food_name, variant_name, quantity, unit_price, line_total, notes`; `order_item_addons.order_item_id, addon_id, addon_name, unit_price, quantity`; `order_status_history.order_id, to_status, changed_by` (trigger) |
-| 13 | Columns updated | — |
-| 14 | FKs | `orders → users (RESTRICT), restaurants (RESTRICT), addresses (SET NULL)`; `order_items → orders (CASCADE), foods/food_variants (SET NULL)`; `order_item_addons → order_items (CASCADE), food_addons (SET NULL)` |
-| 15 | Validation | DB: `orders_total_matches` (total = subtotal + fee + tax − discount); `order_items_line_total`; quantity 1–20; lat/lng ranges; unique `(customer_id, idempotency_key)`; a new order must start as `placed` |
-| 16 | Business rules | Prices are always calculated on the server; never trust the client's totals. The address and item names are copied (snapshots). "Pay Online" has **no payment step** today (N8). |
+| 3 | Layout | Header: AppBar with back. An address list (radio tiles) with **+ Add new**, or "Add delivery address" when there are none. Payment radios: **Cash on Delivery** / **Pay Online**. A "Note to restaurant" field. An "Apply coupon" field (backend ready via #53/#54; not wired into this screen yet). A bill-summary card. Button **Place order** (enabled only when an address is chosen and the cart has items). |
+| 4 | User actions | Choose an address; add an address; choose payment; type a note; enter/apply a coupon code; Place order |
+| 5–6 | API | **GET** `/auth/addresses/` (#9); **GET** `/coupons/` (#53); **POST** `/coupons/validate/` (#54); **POST** `/orders/` (#24) |
+| 7 | Request | See README §2.5 (`restaurant_id, address_id, payment_method, notes, coupon_code?, items[], idempotency_key`) |
+| 8 | Response | `201 {"success":true,"data":{"id":"o-77","order_number":"GRD-1077","status":"placed","subtotal":"240.00","delivery_fee":"30.00","tax_amount":"12.00","discount_amount":"0.00","coupon_code":null,"total_amount":"282.00","payment_method":"cod","payment_status":"pending","delivery_address_text":"12 Beach Rd, Karaikal, Puducherry 609602",…}}` |
+| 9 | Backend | **One transaction:** (1) If `idempotency_key` matches an existing order for this customer, return it. (2) Load the restaurant: approved, active, accepting orders and `restaurant_is_open_now` → else 409. (3) The address must belong to the caller; build `delivery_address_text` and copy the lat/lng. (4) For each item, load the food, variant and add-ons; each must belong to this restaurant and be orderable; check the add-on quantity ≤ `max_quantity` and the line quantity is 1–20; `unit_price` = (variant price or `price_after_discount`) + add-ons; `line_total = unit_price × qty`. (5) `subtotal = Σ line_total`; GST from `food_pricing`; delivery fee from the pricing rules. (6) If `coupon_code` is sent, lock and validate it (#54's rules) against `subtotal`, compute `discount_amount`, and bump `times_used`. (7) `SET LOCAL app.user_id`. (8) INSERT `orders` (status placed, `accept_deadline = now()+5 min`, `total_amount = subtotal + fee + tax - discount_amount`). (9) INSERT `order_items`, `order_item_addons`. (10) The trigger writes the first history row. |
+| 10 | Tables | `restaurants`, `business_hours`, `addresses`, `foods`, `food_pricing`, `food_variants`, `food_addons`, `coupons`, `orders`, `order_items`, `order_item_addons`, `order_status_history` |
+| 11 | Columns read | `addresses.*` (owner check); `restaurants.approval_status, is_active, is_accepting_orders`; `foods.restaurant_id, is_available, is_in_stock, base_price, discount_amount, gst_rate`; `food_variants.price, is_available, is_in_stock`; `food_addons.price, max_quantity, is_available`; `coupons.*` (when `coupon_code` is sent) |
+| 12 | Columns inserted | `orders.customer_id, restaurant_id, delivery_address_id, delivery_address_text, delivery_latitude, delivery_longitude, payment_method, subtotal, delivery_fee, tax_amount, discount_amount, coupon_id, total_amount, notes, accept_deadline, idempotency_key` (`order_number`, `status`, `payment_status` use defaults); `order_items.order_id, food_id, variant_id, food_name, variant_name, quantity, unit_price, line_total, notes`; `order_item_addons.order_item_id, addon_id, addon_name, unit_price, quantity`; `order_status_history.order_id, to_status, changed_by` (trigger) |
+| 13 | Columns updated | `coupons.times_used` (+1, only when `coupon_code` is sent and valid) |
+| 14 | FKs | `orders → users (RESTRICT), restaurants (RESTRICT), addresses (SET NULL), coupons (SET NULL)`; `order_items → orders (CASCADE), foods/food_variants (SET NULL)`; `order_item_addons → order_items (CASCADE), food_addons (SET NULL)` |
+| 15 | Validation | DB: `orders_total_matches` (total = subtotal + fee + tax − discount); `order_items_line_total`; quantity 1–20; lat/lng ranges; unique `(customer_id, idempotency_key)`; a new order must start as `placed`. Coupon: must exist, be active, inside its valid window, under `usage_limit`, and the subtotal must meet `min_order_value` — else 400 `details.code`. |
+| 16 | Business rules | Prices are always calculated on the server; never trust the client's totals. The address and item names are copied (snapshots). A coupon's discount is capped by `max_discount_amount` (percentage) or the subtotal (flat). "Pay Online" has **no payment step** today (N8). |
 | 17 | Data flow | Place order → POST /orders/ → service transaction → rows + trigger history → Order → cart cleared → `pushReplacement('/orders/o-77')` |
-| 18 | Errors | 409 closed or not accepting / 400 item unavailable or total mismatch → SnackBar, stay. A network timeout → retry with the same `idempotency_key`. |
+| 18 | Errors | 409 closed or not accepting / 400 item or coupon invalid or total mismatch → SnackBar, stay. A network timeout → retry with the same `idempotency_key`. |
 | 19 | Loading | The Place order button spinner; the address list spinner |
 | 20 | Success | Order Detail replaces Checkout, so back can't re-submit |
-| 21 | Sequence | `App→API: POST /orders/` · `API→DB: BEGIN` · `SELECT restaurant/address/foods FOR SHARE` · `INSERT orders` · `trigger→history` · `INSERT order_items, addons` · `COMMIT` · `API→App: 201 Order` · `App→/orders/o-77` |
-| 22 | Recommendations | ~~Send an `idempotency_key`~~ (done: one key per attempt, kept for a retry). Add a payment route for online payment (`payments` rows + webhook); until then the server refuses `online` with 400. Show a server-side bill preview before placing the order (the delivery fee and GST appear only on the placed order today). Check the address against `delivery_radius_km`. |
+| 21 | Sequence | `App→API: POST /orders/` · `API→DB: BEGIN` · `SELECT restaurant/address/foods FOR SHARE` · `SELECT coupons FOR UPDATE (if coupon_code)` · `INSERT orders` · `trigger→history` · `INSERT order_items, addons` · `COMMIT` · `API→App: 201 Order` · `App→/orders/o-77` |
+| 22 | Recommendations | ~~Send an `idempotency_key`~~ (done: one key per attempt, kept for a retry). Add a payment route for online payment (`payments` rows + webhook); until then the server refuses `online` with 400. Show a server-side bill preview before placing the order (the delivery fee and GST appear only on the placed order today). Check the address against `delivery_radius_km`. Wire the "Apply coupon" field to #53/#54 and send `coupon_code` on Place order (backend ready; Flutter not built yet). |
 | 23 | Status | **Built.** #9 and #24 are real. The delivery fee is a flat setting (`DELIVERY_FEE`, default 30.00). |
 
 ---

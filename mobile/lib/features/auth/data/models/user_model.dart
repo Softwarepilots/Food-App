@@ -34,7 +34,9 @@ class UserModel extends Equatable {
       phoneNumber: json['phone_number'] as String,
       fullName: json['full_name'] as String,
       role: json['role'] as String,
-      profileImageUrl: (rawImageUrl == null || rawImageUrl.isEmpty) ? null : rawImageUrl,
+      profileImageUrl: (rawImageUrl == null || rawImageUrl.isEmpty)
+          ? null
+          : rawImageUrl,
       isEmailVerified: json['is_email_verified'] as bool? ?? false,
       isPhoneVerified: json['is_phone_verified'] as bool? ?? false,
       isActive: json['is_active'] as bool? ?? true,
@@ -43,31 +45,31 @@ class UserModel extends Equatable {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'email': email,
-        'phone_number': phoneNumber,
-        'full_name': fullName,
-        'role': role,
-        'profile_image_url': profileImageUrl,
-        'is_email_verified': isEmailVerified,
-        'is_phone_verified': isPhoneVerified,
-        'is_active': isActive,
-        'created_at': createdAt.toIso8601String(),
-      };
+    'id': id,
+    'email': email,
+    'phone_number': phoneNumber,
+    'full_name': fullName,
+    'role': role,
+    'profile_image_url': profileImageUrl,
+    'is_email_verified': isEmailVerified,
+    'is_phone_verified': isPhoneVerified,
+    'is_active': isActive,
+    'created_at': createdAt.toIso8601String(),
+  };
 
   bool get isCustomer => role == 'customer';
 
   @override
   List<Object?> get props => [
-        id,
-        email,
-        phoneNumber,
-        fullName,
-        role,
-        profileImageUrl,
-        isEmailVerified,
-        isPhoneVerified,
-        isActive,
-        createdAt,
-      ];
+    id,
+    email,
+    phoneNumber,
+    fullName,
+    role,
+    profileImageUrl,
+    isEmailVerified,
+    isPhoneVerified,
+    isActive,
+    createdAt,
+  ];
 }

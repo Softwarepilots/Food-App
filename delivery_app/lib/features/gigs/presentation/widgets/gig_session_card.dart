@@ -50,60 +50,93 @@ class GigSessionCard extends StatelessWidget {
   final List<ShiftModel> shifts;
   final Widget Function(ShiftModel shift) trailingBuilder;
 
-  const GigSessionCard({super.key, required this.session, required this.shifts, required this.trailingBuilder});
+  const GigSessionCard({
+    super.key,
+    required this.session,
+    required this.shifts,
+    required this.trailingBuilder,
+  });
 
   @override
   Widget build(BuildContext context) {
     final (startHour, endHour) = session.hourRange;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: double.infinity,
-            color: AppColors.textPrimary,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        session.label,
-                        style: AppTextStyles.headlineSmall.copyWith(color: Colors.white),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${_formatHour12(startHour)} - ${_formatHour12(endHour)} • ${shifts.length} Gigs',
-                        style: AppTextStyles.bodyMedium.copyWith(color: Colors.white.withValues(alpha: 0.85), fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), shape: BoxShape.circle),
-                  child: Icon(_sessionIcon(session), color: _sessionIconColor(session), size: 28),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            color: AppColors.surface,
-            child: Column(
-              children: [
-                for (var i = 0; i < shifts.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, color: AppColors.divider),
-                  _SlotRow(shift: shifts[i], trailing: trailingBuilder(shifts[i])),
-                ],
-              ],
-            ),
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow,
+            blurRadius: 16,
+            offset: const Offset(0, 6),
           ),
         ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: double.infinity,
+              color: AppColors.textPrimary,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          session.label,
+                          style: AppTextStyles.headlineSmall.copyWith(
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${_formatHour12(startHour)} - ${_formatHour12(endHour)} • ${shifts.length} Gigs',
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      _sessionIcon(session),
+                      color: _sessionIconColor(session),
+                      size: 28,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              color: AppColors.surface,
+              child: Column(
+                children: [
+                  for (var i = 0; i < shifts.length; i++) ...[
+                    if (i > 0)
+                      const Divider(height: 1, color: AppColors.divider),
+                    _SlotRow(
+                      shift: shifts[i],
+                      trailing: trailingBuilder(shifts[i]),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -132,11 +165,17 @@ class _SlotRow extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   '₹${shift.rateMinPerHour.toStringAsFixed(0)} - ₹${shift.rateMaxPerHour.toStringAsFixed(0)} per hour',
-                  style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
                 if (shift.isPeak) ...[
                   const SizedBox(height: 6),
-                  const Icon(Icons.star_rounded, size: 18, color: AppColors.textPrimary),
+                  const Icon(
+                    Icons.star_rounded,
+                    size: 18,
+                    color: AppColors.textPrimary,
+                  ),
                 ],
               ],
             ),

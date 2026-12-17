@@ -23,7 +23,10 @@ class DeliveryPartnerCard extends StatelessWidget {
           Container(
             width: 44,
             height: 44,
-            decoration: const BoxDecoration(color: AppColors.chipBackground, shape: BoxShape.circle),
+            decoration: const BoxDecoration(
+              color: AppColors.chipBackground,
+              shape: BoxShape.circle,
+            ),
             child: const Icon(Icons.delivery_dining, color: AppColors.primary),
           ),
           const SizedBox(width: 12),
@@ -39,7 +42,13 @@ class DeliveryPartnerCard extends StatelessWidget {
           _CircleAction(
             icon: Icons.call,
             onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(phone != null ? 'Calling $name...' : 'No phone number on file')),
+              SnackBar(
+                content: Text(
+                  phone != null
+                      ? 'Calling $name...'
+                      : 'No phone number on file',
+                ),
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -69,7 +78,10 @@ class _CircleAction extends StatelessWidget {
       child: Container(
         width: 38,
         height: 38,
-        decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+        decoration: const BoxDecoration(
+          color: AppColors.primary,
+          shape: BoxShape.circle,
+        ),
         child: Icon(icon, color: AppColors.secondary, size: 18),
       ),
     );

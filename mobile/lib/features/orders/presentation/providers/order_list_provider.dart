@@ -45,7 +45,14 @@ class OrderListState extends Equatable {
   }
 
   @override
-  List<Object?> get props => [orders, isLoading, isLoadingMore, hasMore, failure, page];
+  List<Object?> get props => [
+    orders,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    failure,
+    page,
+  ];
 }
 
 class OrderListNotifier extends Notifier<OrderListState> {
@@ -67,9 +74,17 @@ class OrderListNotifier extends Notifier<OrderListState> {
     state = state.copyWith(isLoading: true, clearFailure: true);
     try {
       final result = await ref.read(orderRepositoryProvider).getOrders(page: 1);
-      state = state.copyWith(orders: result.items, isLoading: false, page: 1, hasMore: result.meta.hasMore);
+      state = state.copyWith(
+        orders: result.items,
+        isLoading: false,
+        page: 1,
+        hasMore: result.meta.hasMore,
+      );
     } catch (e) {
-      state = state.copyWith(isLoading: false, failure: Failure.fromException(e));
+      state = state.copyWith(
+        isLoading: false,
+        failure: Failure.fromException(e),
+      );
     } finally {
       _scheduleNextPoll(); // even after a failure, so the list recovers by itself (N23)
     }
@@ -83,7 +98,10 @@ class OrderListNotifier extends Notifier<OrderListState> {
       final result = await ref.read(orderRepositoryProvider).getOrders(page: 1);
       final fresh = {for (final o in result.items) o.id};
       state = state.copyWith(
-        orders: [...result.items, ...state.orders.where((o) => !fresh.contains(o.id))],
+        orders: [
+          ...result.items,
+          ...state.orders.where((o) => !fresh.contains(o.id)),
+        ],
         clearFailure: true,
       );
     } catch (_) {
@@ -109,20 +127,30 @@ class OrderListNotifier extends Notifier<OrderListState> {
     state = state.copyWith(isLoadingMore: true);
     try {
       final nextPage = state.page + 1;
-      final result = await ref.read(orderRepositoryProvider).getOrders(page: nextPage);
+      final result = await ref
+          .read(orderRepositoryProvider)
+          .getOrders(page: nextPage);
       state = state.copyWith(
         // A new order shifts every page by one, so skip ids already on screen.
-        orders: [...state.orders, ...result.items.where((o) => !state.orders.any((s) => s.id == o.id))],
+        orders: [
+          ...state.orders,
+          ...result.items.where((o) => !state.orders.any((s) => s.id == o.id)),
+        ],
         isLoadingMore: false,
         page: nextPage,
         hasMore: result.meta.hasMore,
       );
     } catch (e) {
-      state = state.copyWith(isLoadingMore: false, failure: Failure.fromException(e));
+      state = state.copyWith(
+        isLoadingMore: false,
+        failure: Failure.fromException(e),
+      );
     }
   }
 
   Future<void> refresh() => loadFirstPage();
 }
 
-final orderListProvider = NotifierProvider<OrderListNotifier, OrderListState>(OrderListNotifier.new);
+final orderListProvider = NotifierProvider<OrderListNotifier, OrderListState>(
+  OrderListNotifier.new,
+);

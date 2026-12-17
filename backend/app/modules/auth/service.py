@@ -17,7 +17,9 @@ from app.core.security import (
     verify_password,
 )
 from app.modules.auth import repository as repo
+from app.modules.auth.firebase_admin_client import verify_firebase_id_token
 from app.modules.auth.models import OtpRequest, RefreshToken, User
+from app.modules.auth.msg91_client import verify_msg91_access_token
 from app.modules.auth.schemas import (
     AuthOut,
     LoginIn,
@@ -116,6 +118,45 @@ async def verify_otp(db: AsyncSession, redis: Redis, body: OtpVerifyIn) -> AuthO
     user.is_phone_verified = True
     user.last_login_at = _now()
     return await _auth_response(db, user)
+
+
+# ---------- customer: phone sign-in (Firebase Phone Auth or MSG91 OTP Widget) ----------
+async def _phone_sign_in(db: AsyncSession, phone: str, full_name: str | None) -> AuthOut:
+    """Shared by every phone-verification provider: the SMS send+verify step is already done
+    client-side by the time this runs, so this only signs in / creates the `users` row."""
+    user = await repo.user_by_phone(db, phone)
+    if user is None:
+        user = User(role="customer", phone_number=phone, full_name=full_name or "")
+        db.add(user)
+        await db.flush()
+    elif user.role != "customer":
+        raise PermissionDenied("This number belongs to a partner account.")
+    elif not user.is_active:
+        raise PermissionDenied("This account has been deactivated.")
+
+    user.is_phone_verified = True
+    user.last_login_at = _now()
+    return await _auth_response(db, user)
+
+
+async def firebase_login(db: AsyncSession, id_token: str, full_name: str | None) -> AuthOut:
+    """Verifies a Firebase ID token (SMS send+verify already done client-side by the Firebase
+    SDK) and signs the customer in, creating the `users` row on first login."""
+    claims = verify_firebase_id_token(id_token)
+    phone = claims.get("phone_number")
+    if not phone:
+        raise ValidationFailed(
+            "This sign-in token has no verified phone number.",
+            {"id_token": ["Missing phone_number claim."]},
+        )
+    return await _phone_sign_in(db, phone, full_name)
+
+
+async def msg91_login(db: AsyncSession, access_token: str, full_name: str | None) -> AuthOut:
+    """Verifies an MSG91 OTP Widget access-token (SMS send+verify already done client-side
+    by the widget SDK) and signs the customer in, creating the `users` row on first login."""
+    phone = await verify_msg91_access_token(access_token)
+    return await _phone_sign_in(db, phone, full_name)
 
 
 # ---------- partners / admin: email + password ----------

@@ -16,16 +16,24 @@ import '../widgets/address_tile.dart';
 class CheckoutScreen extends ConsumerWidget {
   const CheckoutScreen({super.key});
 
-  Future<void> _placeOrder(BuildContext context, WidgetRef ref, String addressId) async {
+  Future<void> _placeOrder(
+    BuildContext context,
+    WidgetRef ref,
+    String addressId,
+  ) async {
     try {
-      final order = await ref.read(checkoutProvider.notifier).placeOrder(addressId: addressId);
+      final order = await ref
+          .read(checkoutProvider.notifier)
+          .placeOrder(addressId: addressId);
       if (context.mounted) {
         context.pushReplacement('/orders/${order.id}');
       }
     } catch (e) {
       if (!context.mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failure.message)));
     }
   }
 
@@ -53,7 +61,10 @@ class CheckoutScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           if (addressState.isLoading)
-            const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: LoadingIndicator(size: 24))
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: LoadingIndicator(size: 24),
+            )
           else if (addressState.addresses.isEmpty)
             Container(
               padding: const EdgeInsets.all(16),
@@ -82,7 +93,9 @@ class CheckoutScreen extends ConsumerWidget {
                     child: AddressTile(
                       address: address,
                       isSelected: selectedAddress?.id == address.id,
-                      onTap: () => ref.read(addressListProvider.notifier).selectAddress(address.id),
+                      onTap: () => ref
+                          .read(addressListProvider.notifier)
+                          .selectAddress(address.id),
                     ),
                   ),
               ],
@@ -100,16 +113,22 @@ class CheckoutScreen extends ConsumerWidget {
                   activeColor: AppColors.primary,
                   title: Text(method.label),
                   onChanged: (value) {
-                    if (value != null) ref.read(checkoutProvider.notifier).setPaymentMethod(value);
+                    if (value != null)
+                      ref
+                          .read(checkoutProvider.notifier)
+                          .setPaymentMethod(value);
                   },
                 ),
             ],
           ),
           const SizedBox(height: 12),
           TextField(
-            decoration: const InputDecoration(hintText: 'Add a note for the restaurant (optional)'),
+            decoration: const InputDecoration(
+              hintText: 'Add a note for the restaurant (optional)',
+            ),
             maxLines: 2,
-            onChanged: (value) => ref.read(checkoutProvider.notifier).setNotes(value),
+            onChanged: (value) =>
+                ref.read(checkoutProvider.notifier).setNotes(value),
           ),
           const SizedBox(height: 20),
           CartSummary(subtotal: cart.subtotal, itemCount: cart.itemCount),

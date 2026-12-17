@@ -8,7 +8,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
-PaymentStatus = ENUM("pending", "paid", "failed", "refunded", name="payment_status", create_type=False)
+PAYMENT_STATUSES = ("pending", "paid", "failed", "refunded")
+payment_status = ENUM(*PAYMENT_STATUSES, name="payment_status", create_type=False)
 
 
 class Payment(Base):
@@ -16,17 +17,17 @@ class Payment(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
     order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id", ondelete="RESTRICT"))
-    provider: Mapped[str] = mapped_column(server_default=text("'razorpay'"))
+    provider: Mapped[str] = mapped_column(server_default="razorpay")
     provider_order_id: Mapped[str | None]
-    provider_payment_id: Mapped[str | None] = mapped_column(unique=True)
+    provider_payment_id: Mapped[str | None]
     amount: Mapped[Decimal]
-    status: Mapped[str] = mapped_column(PaymentStatus, server_default=text("'pending'"))
+    status: Mapped[str] = mapped_column(payment_status, server_default="pending")
     failure_reason: Mapped[str | None]
     idempotency_key: Mapped[str | None]
     provider_metadata: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     paid_at: Mapped[datetime | None]
     refunded_amount: Mapped[Decimal] = mapped_column(server_default=text("0"))
-    currency: Mapped[str] = mapped_column(server_default=text("'INR'"))
+    currency: Mapped[str] = mapped_column(server_default="INR")
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
 

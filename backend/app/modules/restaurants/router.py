@@ -11,6 +11,7 @@ from app.modules.auth.models import User
 from app.modules.restaurants import service
 from app.modules.restaurants.schemas import (
     BusinessHoursIn,
+    CommissionPatchIn,
     RestaurantCreateIn,
     RestaurantRejectIn,
     RestaurantStatusPatch,
@@ -115,6 +116,32 @@ async def reject(
 ):
     """#47: pending -> rejected with a reason (else 409). Audited."""
     return ok(await service.review(db, admin, restaurant_id, "rejected", body.reason, client_ip(request)))
+
+
+@router.patch("/restaurants/{restaurant_id}/commission/")
+async def patch_commission(
+    restaurant_id: UUID,
+    body: CommissionPatchIn,
+    request: Request,
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """A9: admin sets a restaurant's commission rate. Audited."""
+    return ok(
+        await service.set_commission(
+            db, admin, restaurant_id, body.commission_rate_percent, client_ip(request)
+        )
+    )
+
+
+@router.get("/restaurants/admin/top/")
+async def admin_top(
+    limit: int = 5,
+    _: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """A1 Dashboard "Top Performing Partners" table."""
+    return ok(await service.top_restaurants(db, limit))
 
 
 # ---------- customer: C5 Home ----------

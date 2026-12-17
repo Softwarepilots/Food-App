@@ -10,6 +10,7 @@ from app.core.database import set_actor
 from app.core.exceptions import Conflict, NotFound, ValidationFailed
 from app.core.responses import Page
 from app.modules.auth.models import User
+from app.modules.coupons import service as coupons_service
 from app.modules.menu import repository as menu_repo
 from app.modules.orders import repository as repo
 from app.modules.orders.schemas import (
@@ -130,6 +131,14 @@ async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> 
             }
         )
 
+    discount = Decimal("0")
+    coupon_id = None
+    if body.coupon_code:
+        coupon, discount = await coupons_service.validate(
+            db, code=body.coupon_code, subtotal=subtotal, consume=True
+        )
+        coupon_id = coupon.id
+
     fee = settings.delivery_fee
     await set_actor(db, customer.id)  # the status trigger records who placed it
     order_id = await repo.insert_order(
@@ -145,7 +154,9 @@ async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> 
             "subtotal": subtotal,
             "delivery_fee": fee,
             "tax_amount": tax,
-            "total_amount": subtotal + fee + tax,  # = orders_total_matches (discount 0, no coupons yet)
+            "discount_amount": discount,
+            "coupon_id": coupon_id,
+            "total_amount": subtotal + fee + tax - discount,  # = orders_total_matches
             "notes": body.notes or None,
             # ponytail: two concurrent retries with one key -> the loser hits the unique index (400).
             "idempotency_key": body.idempotency_key,

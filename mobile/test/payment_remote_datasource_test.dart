@@ -41,12 +41,12 @@ PaymentRemoteDataSource _datasource(_FakeAdapter adapter) =>
     );
 
 void main() {
-  test('createPayment posts to #53 and parses the result', () async {
+  test('createPayment posts to #67 and parses the Razorpay order', () async {
     final adapter = _FakeAdapter(200, {
       'success': true,
       'data': {
-        'key_id': 'rzp_test_key',
-        'razorpay_order_id': 'order_abc123',
+        'key_id': 'rzp_test_abc',
+        'razorpay_order_id': 'order_xyz',
         'amount': 30300,
         'currency': 'INR',
         'order_id': 'o-77',
@@ -61,10 +61,11 @@ void main() {
     final req = adapter.requests.single;
     expect(req.method, 'POST');
     expect(req.path, '/payments/o-77/create/');
-    expect(result.keyId, 'rzp_test_key');
-    expect(result.razorpayOrderId, 'order_abc123');
+    expect(result.keyId, 'rzp_test_abc');
+    expect(result.razorpayOrderId, 'order_xyz');
     expect(result.amount, 30300);
     expect(result.contact, '+919876543210');
+    expect(result.email, isNull);
   });
 
   test(
@@ -88,26 +89,23 @@ void main() {
     },
   );
 
-  test('confirmPayment posts the three Razorpay ids to #54', () async {
-    final adapter = _FakeAdapter(200, {
-      'success': true,
-      'data': {'confirmed': true},
-    });
+  test('confirmPayment posts the three Razorpay ids to #68', () async {
+    final adapter = _FakeAdapter(200, {'success': true, 'data': null});
 
     await _datasource(adapter).confirmPayment(
       orderId: 'o-77',
-      razorpayOrderId: 'order_abc123',
-      razorpayPaymentId: 'pay_xyz',
-      razorpaySignature: 'sig123',
+      razorpayOrderId: 'order_xyz',
+      razorpayPaymentId: 'pay_abc',
+      razorpaySignature: 'sig_123',
     );
 
     final req = adapter.requests.single;
     expect(req.method, 'POST');
     expect(req.path, '/payments/o-77/confirm/');
     expect(req.data, {
-      'razorpay_order_id': 'order_abc123',
-      'razorpay_payment_id': 'pay_xyz',
-      'razorpay_signature': 'sig123',
+      'razorpay_order_id': 'order_xyz',
+      'razorpay_payment_id': 'pay_abc',
+      'razorpay_signature': 'sig_123',
     });
   });
 
@@ -118,9 +116,9 @@ void main() {
         'success': false,
         'error': {
           'code': 'validation_error',
-          'message': "Payment couldn't be verified.",
+          'message': 'Could not verify this payment.',
           'details': {
-            'razorpay_signature': ["Payment couldn't be verified."],
+            'razorpay_signature': ['Invalid.'],
           },
         },
       });
@@ -128,9 +126,9 @@ void main() {
       expect(
         _datasource(adapter).confirmPayment(
           orderId: 'o-77',
-          razorpayOrderId: 'order_abc123',
-          razorpayPaymentId: 'pay_xyz',
-          razorpaySignature: 'bad',
+          razorpayOrderId: 'order_xyz',
+          razorpayPaymentId: 'pay_abc',
+          razorpaySignature: 'forged',
         ),
         throwsA(isA<ValidationException>()),
       );

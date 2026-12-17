@@ -14,6 +14,8 @@ class Formatters {
 
   static String date(DateTime dateTime) => DateFormat('d MMM yyyy').format(dateTime.toLocal());
 
+  static String longDate(DateTime dateTime) => DateFormat('EEEE, d MMM yyyy').format(dateTime.toLocal());
+
   static String time(DateTime dateTime) => DateFormat('h:mm a').format(dateTime.toLocal());
 
   static String dateTime(DateTime dateTime) => DateFormat('d MMM yyyy, h:mm a').format(dateTime.toLocal());

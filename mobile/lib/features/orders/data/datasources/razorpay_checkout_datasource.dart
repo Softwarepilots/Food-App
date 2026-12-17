@@ -4,37 +4,41 @@ import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 enum RazorpayOutcome { success, cancelled, failed }
 
-/// Result of one Razorpay Checkout attempt.
 class RazorpayCheckoutResult {
   final RazorpayOutcome outcome;
-  final String? razorpayPaymentId;
-  final String? razorpaySignature;
+  final String? paymentId;
+  final String? razorpayOrderId;
+  final String? signature;
   final String? message;
 
   const RazorpayCheckoutResult._(
     this.outcome, {
-    this.razorpayPaymentId,
-    this.razorpaySignature,
+    this.paymentId,
+    this.razorpayOrderId,
+    this.signature,
     this.message,
   });
 
-  factory RazorpayCheckoutResult.success({
+  const RazorpayCheckoutResult.success({
     required String paymentId,
+    required String razorpayOrderId,
     required String signature,
-  }) => RazorpayCheckoutResult._(
-    RazorpayOutcome.success,
-    razorpayPaymentId: paymentId,
-    razorpaySignature: signature,
-  );
+  }) : this._(
+         RazorpayOutcome.success,
+         paymentId: paymentId,
+         razorpayOrderId: razorpayOrderId,
+         signature: signature,
+       );
 
-  factory RazorpayCheckoutResult.cancelled() =>
-      const RazorpayCheckoutResult._(RazorpayOutcome.cancelled);
+  const RazorpayCheckoutResult.cancelled() : this._(RazorpayOutcome.cancelled);
 
-  factory RazorpayCheckoutResult.failed(String message) =>
-      RazorpayCheckoutResult._(RazorpayOutcome.failed, message: message);
+  const RazorpayCheckoutResult.failed(String message)
+    : this._(RazorpayOutcome.failed, message: message);
 }
 
-/// Wraps razorpay_flutter's event-emitter Checkout in a single awaitable call.
+/// Wraps razorpay_flutter's event-emitter API (`on`/`open`) in a single awaitable call.
+/// The SDK has no per-call handle, only global listeners, so this creates and clears one
+/// [Razorpay] instance per checkout attempt.
 class RazorpayCheckoutDataSource {
   Future<RazorpayCheckoutResult> open({
     required String keyId,
@@ -42,57 +46,56 @@ class RazorpayCheckoutDataSource {
     required int amountPaise,
     required String name,
     String? email,
-    String? contact,
+    required String contact,
   }) {
-    final razorpay = Razorpay();
     final completer = Completer<RazorpayCheckoutResult>();
+    final razorpay = Razorpay();
 
-    razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, (
-      PaymentSuccessResponse response,
-    ) {
-      if (!completer.isCompleted) {
-        completer.complete(
-          RazorpayCheckoutResult.success(
-            paymentId: response.paymentId ?? '',
-            signature: response.signature ?? '',
-          ),
-        );
-      }
+    void finish(RazorpayCheckoutResult result) {
+      if (!completer.isCompleted) completer.complete(result);
+      razorpay.clear();
+    }
+
+    razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, (PaymentSuccessResponse r) {
+      finish(
+        RazorpayCheckoutResult.success(
+          paymentId: r.paymentId!,
+          razorpayOrderId: r.orderId!,
+          signature: r.signature!,
+        ),
+      );
     });
-    razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, (
-      PaymentFailureResponse response,
-    ) {
-      if (completer.isCompleted) return;
-      if (response.code == Razorpay.PAYMENT_CANCELLED) {
-        completer.complete(RazorpayCheckoutResult.cancelled());
-      } else {
-        completer.complete(
-          RazorpayCheckoutResult.failed(response.message ?? 'Payment failed.'),
-        );
-      }
+    razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
+      finish(
+        r.code == Razorpay.PAYMENT_CANCELLED
+            ? const RazorpayCheckoutResult.cancelled()
+            : RazorpayCheckoutResult.failed(
+                r.message ?? 'Payment failed. Please try again.',
+              ),
+      );
     });
-    // Razorpay settles wallet payments asynchronously outside the Checkout UI;
-    // there's nothing more to wait for here, so treat it as "try again".
-    razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, (
-      ExternalWalletResponse response,
-    ) {
-      if (!completer.isCompleted) {
-        completer.complete(
-          RazorpayCheckoutResult.failed(
-            'Finish this payment in your wallet app, then retry.',
-          ),
-        );
-      }
+    razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse r) {
+      // Razorpay settles an external wallet choice asynchronously outside this screen;
+      // from the app's side that reads the same as "not paid yet, try again".
+      finish(
+        const RazorpayCheckoutResult.failed(
+          'Complete the payment in your wallet app, then retry.',
+        ),
+      );
     });
 
     razorpay.open({
       'key': keyId,
       'order_id': razorpayOrderId,
       'amount': amountPaise,
+      'currency': 'INR',
       'name': 'Garuda',
-      'prefill': {'name': name, 'contact': contact ?? '', 'email': email ?? ''},
+      'prefill': {
+        'name': name,
+        'contact': contact,
+        if (email != null && email.isNotEmpty) 'email': email,
+      },
     });
-
-    return completer.future.whenComplete(razorpay.clear);
+    return completer.future;
   }
 }

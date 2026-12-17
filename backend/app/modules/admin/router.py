@@ -17,7 +17,7 @@ admin_only = require_role("admin")
 
 @router.get("/dashboard/stats/")
 async def dashboard_stats(_: User = Depends(admin_only), db: AsyncSession = Depends(get_db)):
-    """#44: A4 Dashboard, 16 figures from the admin_dashboard_stats view."""
+    """#44: A1/A4 Dashboard figures from admin_dashboard_stats, plus Top Performing Partners."""
     return ok(await service.dashboard_stats(db))
 
 

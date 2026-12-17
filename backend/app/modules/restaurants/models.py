@@ -42,6 +42,8 @@ class Restaurant(Base):
 
     average_rating: Mapped[Decimal] = mapped_column(Numeric(3, 2), server_default=text("0"))
     total_reviews: Mapped[int] = mapped_column(server_default=text("0"))
+    # Admin-set cut of every delivered order's subtotal (A9 Restaurants table).
+    commission_rate_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), server_default=text("15.00"))
 
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))

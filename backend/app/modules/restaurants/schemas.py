@@ -129,12 +129,35 @@ class AdminRestaurantOut(BaseModel):
     is_active: bool
     is_accepting_orders: bool
     rejection_reason: str | None
+    commission_rate_percent: Decimal
     created_at: datetime
 
 
 class RestaurantRejectIn(BaseModel):
     # Mirrors restaurants_rejection_has_reason (non-blank), so the app gets a field error.
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class CommissionPatchIn(BaseModel):
+    """Admin: A9 Restaurants table "Commission %" edit."""
+
+    commission_rate_percent: Annotated[Decimal, Field(ge=0, le=100)]
+
+
+class TopRestaurantOut(BaseModel):
+    """A1 Dashboard "Top Performing Partners" table row."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    owner_phone: str
+    cuisine_tags: list[str]
+    city: str
+    average_rating: Decimal
+    commission_rate_percent: Decimal
+    completed_orders: int
+    is_active: bool
 
 
 # ---------- customer browse (C5): #13, #14, #17, #18 ----------

@@ -26,6 +26,7 @@ class OrderCreateIn(BaseModel):
     address_id: UUID
     payment_method: Literal["cod", "online"]
     notes: Note | None = None
+    coupon_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     # A retry with the same key returns the first order instead of placing a second one.
     idempotency_key: UUID | None = None
     items: Annotated[list[OrderItemIn], Field(min_length=1, max_length=50)]
@@ -101,6 +102,7 @@ class OrderOut(BaseModel):
     delivery_fee: Decimal
     tax_amount: Decimal
     discount_amount: Decimal
+    coupon_code: str | None
     total_amount: Decimal
     notes: str | None
     created_at: datetime

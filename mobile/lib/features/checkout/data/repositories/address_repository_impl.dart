@@ -11,7 +11,8 @@ class AddressRepositoryImpl implements AddressRepository {
   Future<List<AddressModel>> getAddresses() => _remoteDataSource.getAddresses();
 
   @override
-  Future<AddressModel> createAddress(AddressModel address) => _remoteDataSource.createAddress(address);
+  Future<AddressModel> createAddress(AddressModel address) =>
+      _remoteDataSource.createAddress(address);
 
   @override
   Future<AddressModel> updateAddress(String id, AddressModel address) =>
@@ -21,5 +22,6 @@ class AddressRepositoryImpl implements AddressRepository {
   Future<void> deleteAddress(String id) => _remoteDataSource.deleteAddress(id);
 
   @override
-  Future<AddressModel> setDefault(String id) => _remoteDataSource.setDefault(id);
+  Future<AddressModel> setDefault(String id) =>
+      _remoteDataSource.setDefault(id);
 }

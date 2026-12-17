@@ -140,7 +140,7 @@ void main() {
   });
 
   test(
-    'verifyOtp signs a new user up with their name and returns tokens',
+    'msg91Login exchanges the access token and returns tokens with the name',
     () async {
       final adapter = _FakeAdapter(200, {
         'success': true,
@@ -158,17 +158,88 @@ void main() {
         },
       });
 
-      final result = await _datasource(adapter).verifyOtp(
-        phoneNumber: '+919000000001',
-        otp: ' 482913 ',
-        fullName: ' Meena ',
-      );
+      final result = await _datasource(
+        adapter,
+      ).msg91Login(accessToken: 'msg91-access-token', fullName: ' Meena ');
 
       expect(adapter.requests.single.method, 'POST');
-      expect(adapter.requests.single.path, '/auth/otp/verify/');
+      expect(adapter.requests.single.path, '/auth/msg91/');
       expect(adapter.requests.single.data, {
-        'phone_number': '+919000000001',
-        'otp': '482913',
+        'access_token': 'msg91-access-token',
+        'full_name': 'Meena',
+      });
+      expect(result.user.fullName, 'Meena');
+      expect(result.accessToken, 'acc');
+      expect(result.refreshToken, 'ref');
+    },
+  );
+
+  test('a returning user sends no full_name to msg91Login', () async {
+    final adapter = _FakeAdapter(200, {
+      'success': true,
+      'data': {
+        'user': {
+          'id': 'u-1',
+          'phone_number': '+919876543210',
+          'full_name': 'Priya',
+          'role': 'customer',
+          'created_at': '2026-11-29T10:00:00Z',
+        },
+        'access': 'a',
+        'refresh': 'r',
+      },
+    });
+
+    await _datasource(adapter).msg91Login(accessToken: 'msg91-access-token');
+
+    expect(adapter.requests.single.data, {
+      'access_token': 'msg91-access-token',
+    });
+  });
+
+  test('an invalid MSG91 access token surfaces as unauthorized', () async {
+    final adapter = _FakeAdapter(401, {
+      'success': false,
+      'error': {
+        'code': 'not_authenticated',
+        'message': 'Invalid or expired sign-in token.',
+        'details': {},
+      },
+    });
+
+    await expectLater(
+      _datasource(adapter).msg91Login(accessToken: 'bad-token'),
+      throwsA(isA<UnauthorizedException>()),
+    );
+  });
+
+  test(
+    'firebaseLogin exchanges the ID token and returns tokens with the name',
+    () async {
+      final adapter = _FakeAdapter(200, {
+        'success': true,
+        'data': {
+          'user': {
+            'id': 'u-9',
+            'phone_number': '+919000000001',
+            'full_name': 'Meena',
+            'role': 'customer',
+            'is_phone_verified': true,
+            'created_at': '2026-11-29T10:00:00Z',
+          },
+          'access': 'acc',
+          'refresh': 'ref',
+        },
+      });
+
+      final result = await _datasource(
+        adapter,
+      ).firebaseLogin(idToken: 'firebase-id-token', fullName: ' Meena ');
+
+      expect(adapter.requests.single.method, 'POST');
+      expect(adapter.requests.single.path, '/auth/firebase/');
+      expect(adapter.requests.single.data, {
+        'id_token': 'firebase-id-token',
         'full_name': 'Meena',
       });
       expect(result.user.fullName, 'Meena');
@@ -193,39 +264,24 @@ void main() {
       },
     });
 
-    await _datasource(
-      adapter,
-    ).verifyOtp(phoneNumber: '+919876543210', otp: '123456');
+    await _datasource(adapter).firebaseLogin(idToken: 'firebase-id-token');
 
-    expect(adapter.requests.single.data, {
-      'phone_number': '+919876543210',
-      'otp': '123456',
-    });
+    expect(adapter.requests.single.data, {'id_token': 'firebase-id-token'});
   });
 
-  test('a wrong code comes back as an otp field error', () async {
-    final adapter = _FakeAdapter(400, {
+  test('an invalid Firebase ID token surfaces as unauthorized', () async {
+    final adapter = _FakeAdapter(401, {
       'success': false,
       'error': {
-        'code': 'validation_error',
-        'message': 'Invalid OTP.',
-        'details': {
-          'otp': ['Invalid OTP.'],
-        },
+        'code': 'not_authenticated',
+        'message': 'Invalid or expired sign-in token.',
+        'details': {},
       },
     });
 
     await expectLater(
-      _datasource(
-        adapter,
-      ).verifyOtp(phoneNumber: '+919876543210', otp: '000000'),
-      throwsA(
-        isA<ValidationException>().having(
-          (e) => e.message,
-          'message',
-          'Invalid OTP.',
-        ),
-      ),
+      _datasource(adapter).firebaseLogin(idToken: 'bad-token'),
+      throwsA(isA<UnauthorizedException>()),
     );
   });
 

@@ -110,6 +110,16 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
             idempotencyKey: key,
           );
       _idempotencyKey = null;
+      if (state.paymentMethod == PaymentMethod.online) {
+        // Best-effort: the order exists either way (it's priced and placed server-side
+        // the same as COD), so a cancelled/lost Checkout doesn't fail this call — Order
+        // Detail's "Complete Payment" covers finishing it later.
+        try {
+          await ref.read(paymentOrchestratorProvider).payForOrder(order);
+        } catch (_) {
+          // Nothing more to do here either way.
+        }
+      }
       ref.read(cartProvider.notifier).clear();
       ref.invalidate(
         orderListProvider,

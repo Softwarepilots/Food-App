@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/formatters.dart';
+import '../../../../core/widgets/admin_page_header.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
@@ -21,39 +22,57 @@ class OrdersScreen extends ConsumerWidget {
     final state = ref.watch(adminOrderListProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Orders'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
-            onPressed: () => ref.read(adminOrderListProvider.notifier).refresh(),
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text('Status:', style: AppTextStyles.bodyMedium),
-                const SizedBox(width: 12),
-                DropdownButton<OrderStatus?>(
-                  value: state.statusFilter,
-                  items: [
-                    for (final status in orderStatusFilters)
-                      DropdownMenuItem(value: status, child: Text(orderStatusFilterLabel(status))),
-                  ],
-                  onChanged: (status) => ref.read(adminOrderListProvider.notifier).setStatusFilter(status),
+      body: RefreshIndicator(
+        onRefresh: () => ref.read(adminOrderListProvider.notifier).refresh(),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AdminPageHeader(
+                title: 'Orders',
+                actions: [
+                  IconButton(
+                    tooltip: 'Refresh',
+                    icon: const Icon(Icons.refresh),
+                    onPressed: () => ref.read(adminOrderListProvider.notifier).refresh(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 14, offset: const Offset(0, 5))],
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Expanded(child: _buildBody(context, ref, state)),
-          ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text('Status:', style: AppTextStyles.bodyMedium),
+                        const SizedBox(width: 12),
+                        DropdownButton<OrderStatus?>(
+                          value: state.statusFilter,
+                          items: [
+                            for (final status in orderStatusFilters)
+                              DropdownMenuItem(value: status, child: Text(orderStatusFilterLabel(status))),
+                          ],
+                          onChanged: (status) => ref.read(adminOrderListProvider.notifier).setStatusFilter(status),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    _buildBody(context, ref, state),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -73,12 +92,9 @@ class OrdersScreen extends ConsumerWidget {
         icon: Icons.receipt_long_outlined,
       );
     }
-    return RefreshIndicator(
-      onRefresh: () => ref.read(adminOrderListProvider.notifier).refresh(),
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DataTable(
           columns: const [
             DataColumn(label: Text('Order #')),
             DataColumn(label: Text('Restaurant')),
@@ -99,8 +115,7 @@ class OrdersScreen extends ConsumerWidget {
               ]),
           ],
         ),
-      ),
-    );
+      );
   }
 }
 

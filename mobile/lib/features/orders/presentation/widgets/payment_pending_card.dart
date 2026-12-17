@@ -8,8 +8,10 @@ import '../../../../core/widgets/app_button.dart';
 import '../providers/order_detail_provider.dart';
 import '../providers/payment_provider.dart';
 
-/// Shown on an online order's detail screen while it's unpaid — lets the customer
-/// finish or retry Razorpay Checkout without leaving Order Detail.
+/// Shown on an online order's detail screen while it's still unpaid — the order itself
+/// was already placed (it's priced and exists server-side the same as COD), so this is
+/// only about finishing the Razorpay payment, whether it's the first attempt or a retry
+/// after a cancelled/lost Checkout.
 class PaymentPendingCard extends ConsumerStatefulWidget {
   final String orderId;
   final bool failed;
@@ -27,7 +29,7 @@ class PaymentPendingCard extends ConsumerStatefulWidget {
 class _PaymentPendingCardState extends ConsumerState<PaymentPendingCard> {
   bool _isPaying = false;
 
-  Future<void> _retry() async {
+  Future<void> _pay() async {
     setState(() => _isPaying = true);
     try {
       final result = await ref
@@ -68,8 +70,10 @@ class _PaymentPendingCardState extends ConsumerState<PaymentPendingCard> {
           Row(
             children: [
               Icon(
-                widget.failed ? Icons.error_outline : Icons.pending_outlined,
-                color: widget.failed ? AppColors.error : AppColors.warning,
+                widget.failed ? Icons.error_outline : Icons.payment_outlined,
+                color: widget.failed
+                    ? AppColors.error
+                    : AppColors.textSecondary,
                 size: 20,
               ),
               const SizedBox(width: 8),
@@ -79,11 +83,9 @@ class _PaymentPendingCardState extends ConsumerState<PaymentPendingCard> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
-            widget.failed
-                ? 'Your last payment attempt didn\'t go through. Please try again.'
-                : 'Finish paying online so the restaurant can start preparing your order.',
+            "This order is confirmed once it's paid — the restaurant won't start preparing it until then.",
             style: AppTextStyles.bodySmall.copyWith(
               color: AppColors.textSecondary,
             ),
@@ -91,8 +93,8 @@ class _PaymentPendingCardState extends ConsumerState<PaymentPendingCard> {
           const SizedBox(height: 10),
           AppButton(
             label: widget.failed ? 'Retry Payment' : 'Complete Payment',
+            onPressed: _pay,
             isLoading: _isPaying,
-            onPressed: _isPaying ? null : _retry,
           ),
         ],
       ),

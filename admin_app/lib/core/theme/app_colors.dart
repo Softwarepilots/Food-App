@@ -23,6 +23,18 @@ class AppColors {
   static const Color chipBackground = Color(0xFFF6EEE1);
   static const Color ratingGold = Color(0xFFD4AF37);
 
+  /// Tinted shadow for cards/tiles — softer and more "on-brand" than flat black.
+  static Color shadow = primary.withValues(alpha: 0.08);
+
   static const Color vegGreen = Color(0xFF2E7D32);
   static const Color nonVegRed = Color(0xFFB3261E);
+
+  /// Dark admin sidebar — a deep maroon-black, not literal navy/black, so the
+  /// nav rail still reads as Garuda rather than a generic dashboard template.
+  static const Color sidebarBackground = Color(0xFF1C0D10);
+  static const Color sidebarActive = primary;
+  static const Color sidebarText = Color(0xFFF5EDE9);
+  static const Color sidebarTextMuted = Color(0xFF9C8B8E);
+  static const Color sidebarSectionLabel = Color(0xFF6F5A5E);
+  static const Color sidebarDivider = Color(0xFF34181E);
 }

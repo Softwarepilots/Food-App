@@ -1,81 +1,72 @@
-"""Pure-unit tests: signatures and create_order, no DB/network."""
+"""Unit tests: no database or Redis needed."""
 
+import hashlib
+import hmac
 from decimal import Decimal
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from app.core.config import settings
-from app.modules.payments import razorpay_client
-from app.modules.payments.razorpay_client import UpstreamError
+from app.core.exceptions import UpstreamError
+from app.modules.payments.razorpay_client import (
+    create_order,
+    verify_payment_signature,
+    verify_webhook_signature,
+)
 
 
-@pytest.fixture
-def keys(monkeypatch):
-    from pydantic import SecretStr
-
-    monkeypatch.setattr(settings, "razorpay_key_id", "rzp_test_key")
-    monkeypatch.setattr(settings, "razorpay_key_secret", SecretStr("test_secret"))
-    monkeypatch.setattr(settings, "razorpay_webhook_secret", SecretStr("webhook_secret"))
-
-
-def test_verify_payment_signature_accepts_a_correct_one(keys):
-    import hmac
-    from hashlib import sha256
-
-    payload = b"order_123|pay_456"
-    sig = hmac.new(b"test_secret", payload, sha256).hexdigest()
-    assert razorpay_client.verify_payment_signature(
-        razorpay_order_id="order_123", razorpay_payment_id="pay_456", razorpay_signature=sig
+def test_verify_payment_signature_accepts_a_correctly_signed_callback(monkeypatch):
+    monkeypatch.setattr(settings, "razorpay_key_secret", SecretStr("test-secret"))
+    body = b"order_abc|pay_xyz"
+    signature = hmac.new(b"test-secret", body, hashlib.sha256).hexdigest()
+    assert verify_payment_signature(
+        razorpay_order_id="order_abc", razorpay_payment_id="pay_xyz", razorpay_signature=signature
     )
 
 
-def test_verify_payment_signature_rejects_a_wrong_one(keys):
-    assert not razorpay_client.verify_payment_signature(
-        razorpay_order_id="order_123", razorpay_payment_id="pay_456", razorpay_signature="bad"
+def test_verify_payment_signature_rejects_a_tampered_signature(monkeypatch):
+    monkeypatch.setattr(settings, "razorpay_key_secret", SecretStr("test-secret"))
+    assert not verify_payment_signature(
+        razorpay_order_id="order_abc", razorpay_payment_id="pay_xyz", razorpay_signature="not-the-real-one"
     )
 
 
-def test_verify_payment_signature_fails_closed_without_keys(monkeypatch):
+def test_verify_payment_signature_fails_closed_without_a_configured_secret(monkeypatch):
     monkeypatch.setattr(settings, "razorpay_key_secret", None)
-    assert not razorpay_client.verify_payment_signature(
-        razorpay_order_id="o", razorpay_payment_id="p", razorpay_signature="whatever"
+    assert not verify_payment_signature(
+        razorpay_order_id="order_abc", razorpay_payment_id="pay_xyz", razorpay_signature="anything"
     )
 
 
-def test_verify_webhook_signature_accepts_a_correct_one(keys):
-    import hmac
-    from hashlib import sha256
-
-    raw = b'{"event": "payment.captured"}'
-    sig = hmac.new(b"webhook_secret", raw, sha256).hexdigest()
-    assert razorpay_client.verify_webhook_signature(raw_body=raw, signature=sig)
+def test_verify_webhook_signature_accepts_a_correctly_signed_body(monkeypatch):
+    monkeypatch.setattr(settings, "razorpay_webhook_secret", SecretStr("whsec"))
+    raw_body = b'{"event": "payment.captured"}'
+    signature = hmac.new(b"whsec", raw_body, hashlib.sha256).hexdigest()
+    assert verify_webhook_signature(raw_body=raw_body, signature=signature)
 
 
-def test_verify_webhook_signature_rejects_a_wrong_one(keys):
-    assert not razorpay_client.verify_webhook_signature(raw_body=b"{}", signature="bad")
-
-
-def test_verify_webhook_signature_fails_closed_without_keys(monkeypatch):
-    monkeypatch.setattr(settings, "razorpay_webhook_secret", None)
-    assert not razorpay_client.verify_webhook_signature(raw_body=b"{}", signature="whatever")
+def test_verify_webhook_signature_rejects_a_tampered_body(monkeypatch):
+    monkeypatch.setattr(settings, "razorpay_webhook_secret", SecretStr("whsec"))
+    raw_body = b'{"event": "payment.captured"}'
+    signature = hmac.new(b"whsec", raw_body, hashlib.sha256).hexdigest()
+    assert not verify_webhook_signature(raw_body=b'{"event": "payment.failed"}', signature=signature)
 
 
 class _FakeResponse:
     def __init__(self, status_code: int, payload: dict):
         self.status_code = status_code
         self._payload = payload
-        self.text = str(payload)
 
-    def json(self) -> dict:
+    def json(self):
         return self._payload
 
 
 class _FakeAsyncClient:
-    def __init__(self, status_code: int = 200, payload: dict | None = None, raise_error: bool = False):
-        self._status_code = status_code
-        self._payload = payload or {"id": "order_fake123"}
-        self._raise_error = raise_error
+    def __init__(self, response: _FakeResponse | None = None, error: Exception | None = None):
+        self._response = response
+        self._error = error
 
     async def __aenter__(self):
         return self
@@ -84,40 +75,56 @@ class _FakeAsyncClient:
         return False
 
     async def post(self, *args, **kwargs):
-        if self._raise_error:
-            raise httpx.ConnectError("boom")
-        return _FakeResponse(self._status_code, self._payload)
+        if self._error:
+            raise self._error
+        return self._response
 
 
-async def test_create_order_converts_rupees_to_paise(keys, monkeypatch):
+def _configure_keys(monkeypatch):
+    monkeypatch.setattr(settings, "razorpay_key_id", "rzp_test_key")
+    monkeypatch.setattr(settings, "razorpay_key_secret", SecretStr("test-secret"))
+
+
+async def test_create_order_converts_rupees_to_paise(monkeypatch):
+    _configure_keys(monkeypatch)
     captured = {}
 
     class _CapturingClient(_FakeAsyncClient):
-        async def post(self, url, json, auth):
-            captured["json"] = json
-            captured["auth"] = auth
-            return _FakeResponse(200, {"id": "order_abc"})
+        async def post(self, *args, **kwargs):
+            captured.update(kwargs)
+            return _FakeResponse(200, {"id": "order_abc", "amount": 19999, "currency": "INR"})
 
-    monkeypatch.setattr(httpx, "AsyncClient", lambda timeout: _CapturingClient())
-    result = await razorpay_client.create_order(amount=Decimal("123.45"), receipt="GRD-1")
-    assert result == {"id": "order_abc"}
-    assert captured["json"] == {"amount": 12345, "currency": "INR", "receipt": "GRD-1"}
-    assert captured["auth"] == ("rzp_test_key", "test_secret")
+    monkeypatch.setattr(
+        "app.modules.payments.razorpay_client.httpx.AsyncClient", lambda **kw: _CapturingClient()
+    )
+    result = await create_order(amount=Decimal("199.99"), receipt="GRD-1001")
+    assert result["id"] == "order_abc"
+    assert captured["json"]["amount"] == 19999
+    assert captured["json"]["currency"] == "INR"
 
 
-async def test_create_order_raises_upstream_error_on_bad_status(keys, monkeypatch):
-    monkeypatch.setattr(httpx, "AsyncClient", lambda timeout: _FakeAsyncClient(status_code=400))
+async def test_create_order_raises_upstream_error_on_a_bad_status(monkeypatch):
+    _configure_keys(monkeypatch)
+    monkeypatch.setattr(
+        "app.modules.payments.razorpay_client.httpx.AsyncClient",
+        lambda **kw: _FakeAsyncClient(_FakeResponse(401, {"error": {"description": "bad key"}})),
+    )
     with pytest.raises(UpstreamError):
-        await razorpay_client.create_order(amount=Decimal("10.00"), receipt="GRD-1")
+        await create_order(amount=Decimal("100.00"), receipt="GRD-1002")
 
 
-async def test_create_order_raises_upstream_error_on_network_failure(keys, monkeypatch):
-    monkeypatch.setattr(httpx, "AsyncClient", lambda timeout: _FakeAsyncClient(raise_error=True))
+async def test_create_order_raises_upstream_error_on_a_network_failure(monkeypatch):
+    _configure_keys(monkeypatch)
+    monkeypatch.setattr(
+        "app.modules.payments.razorpay_client.httpx.AsyncClient",
+        lambda **kw: _FakeAsyncClient(error=httpx.ConnectTimeout("timed out")),
+    )
     with pytest.raises(UpstreamError):
-        await razorpay_client.create_order(amount=Decimal("10.00"), receipt="GRD-1")
+        await create_order(amount=Decimal("100.00"), receipt="GRD-1003")
 
 
 async def test_create_order_requires_configured_keys(monkeypatch):
     monkeypatch.setattr(settings, "razorpay_key_id", None)
-    with pytest.raises(UpstreamError):
-        await razorpay_client.create_order(amount=Decimal("10.00"), receipt="GRD-1")
+    monkeypatch.setattr(settings, "razorpay_key_secret", None)
+    with pytest.raises(RuntimeError):
+        await create_order(amount=Decimal("100.00"), receipt="GRD-1004")

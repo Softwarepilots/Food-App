@@ -26,36 +26,26 @@ class PaymentAttemptResult {
   const PaymentAttemptResult(this.outcome, {this.message});
 }
 
-/// Drives one "pay for this order" attempt: create (or resume) the Razorpay order,
-/// open Checkout, then confirm on success. Cancel/fail outcomes are returned, not
-/// thrown — only a network/API failure from create or confirm propagates, since
-/// those mean the attempt never really happened.
+/// Shared by Checkout (right after placing an online order) and Order Detail's "Complete
+/// Payment" retry: #67 starts/resumes a Razorpay order, opens Checkout, then #68 confirms a
+/// successful payment with the server before anything's considered paid.
 class PaymentOrchestrator {
-  PaymentOrchestrator(this._payments, this._checkout);
+  PaymentOrchestrator(this._remote, this._razorpay);
 
-  final PaymentRemoteDataSource _payments;
-  final RazorpayCheckoutDataSource _checkout;
+  final PaymentRemoteDataSource _remote;
+  final RazorpayCheckoutDataSource _razorpay;
 
   Future<PaymentAttemptResult> payForOrder(OrderModel order) async {
-    final created = await _payments.createPayment(order.id);
-    final result = await _checkout.open(
-      keyId: created.keyId,
-      razorpayOrderId: created.razorpayOrderId,
-      amountPaise: created.amount,
-      name: created.name,
-      email: created.email,
-      contact: created.contact,
+    final payment = await _remote.createPayment(order.id);
+    final result = await _razorpay.open(
+      keyId: payment.keyId,
+      razorpayOrderId: payment.razorpayOrderId,
+      amountPaise: payment.amount,
+      name: payment.name,
+      email: payment.email,
+      contact: payment.contact,
     );
-
     switch (result.outcome) {
-      case RazorpayOutcome.success:
-        await _payments.confirmPayment(
-          orderId: order.id,
-          razorpayOrderId: created.razorpayOrderId,
-          razorpayPaymentId: result.razorpayPaymentId!,
-          razorpaySignature: result.razorpaySignature!,
-        );
-        return const PaymentAttemptResult(PaymentAttemptOutcome.paid);
       case RazorpayOutcome.cancelled:
         return const PaymentAttemptResult(PaymentAttemptOutcome.cancelled);
       case RazorpayOutcome.failed:
@@ -63,6 +53,14 @@ class PaymentOrchestrator {
           PaymentAttemptOutcome.failed,
           message: result.message,
         );
+      case RazorpayOutcome.success:
+        await _remote.confirmPayment(
+          orderId: order.id,
+          razorpayOrderId: result.razorpayOrderId!,
+          razorpayPaymentId: result.paymentId!,
+          razorpaySignature: result.signature!,
+        );
+        return const PaymentAttemptResult(PaymentAttemptOutcome.paid);
     }
   }
 }
