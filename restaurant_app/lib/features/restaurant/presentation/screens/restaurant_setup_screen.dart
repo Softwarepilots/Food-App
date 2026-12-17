@@ -4,12 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../data/models/restaurant_document_model.dart';
 import '../providers/restaurant_provider.dart';
+import '../widgets/document_picker_field.dart';
 
 /// Shown when the logged-in owner has no restaurant yet — a minimal form to
 /// register one. Approval (`approval_status`) is admin-gated on the backend;
-/// this just gets the restaurant into the "pending" queue.
+/// this just gets the restaurant into the "pending" queue, together with the
+/// FSSAI licence, PAN card and (if a GST number is given) GSTIN certificate
+/// files the admin checks (#54, private Supabase bucket via the API).
 class RestaurantSetupScreen extends ConsumerStatefulWidget {
   const RestaurantSetupScreen({super.key});
 
@@ -29,6 +34,11 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
   final _fssaiController = TextEditingController();
   final _gstController = TextEditingController();
   final _shopLicenseController = TextEditingController();
+  final _fssaiExpiryController = TextEditingController();
+  DateTime? _fssaiExpiry;
+  PickedDocument? _fssaiFile;
+  PickedDocument? _panFile;
+  PickedDocument? _gstFile;
   bool _isSubmitting = false;
 
   static final _panPattern = RegExp(r'^[A-Z]{5}[0-9]{4}[A-Z]$');
@@ -47,6 +57,7 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
     _fssaiController.dispose();
     _gstController.dispose();
     _shopLicenseController.dispose();
+    _fssaiExpiryController.dispose();
     super.dispose();
   }
 
@@ -72,11 +83,61 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
     return _gstPattern.hasMatch(v.trim().toUpperCase()) ? null : 'Enter a valid 15-character GSTIN';
   }
 
+  String? _requiredFile(PickedDocument? file) => file == null ? 'Upload this document' : null;
+
+  // The certificate goes with the GST number: both or neither.
+  String? _gstFileRule(PickedDocument? file) {
+    final hasNumber = _gstController.text.trim().isNotEmpty;
+    if (hasNumber && file == null) return 'Upload your GSTIN certificate';
+    if (!hasNumber && file != null) return 'Enter the GST number above, or remove this file';
+    return null;
+  }
+
+  String? _expiry(String? _) => _fssaiExpiry == null ? 'Required' : null;
+
+  Future<void> _pickFssaiExpiry() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      helpText: 'FSSAI licence valid until',
+      // The API refuses a licence that has already expired.
+      firstDate: today.add(const Duration(days: 1)),
+      lastDate: DateTime(today.year + 20),
+      initialDate: _fssaiExpiry ?? today.add(const Duration(days: 365)),
+    );
+    if (picked == null) return;
+    setState(() {
+      _fssaiExpiry = picked;
+      _fssaiExpiryController.text = Formatters.date(picked);
+    });
+  }
+
+  List<DocumentUpload> _documents() => [
+        DocumentUpload(
+          type: DocumentType.fssaiLicense,
+          documentNumber: _fssaiController.text.trim(),
+          file: _fssaiFile!,
+          expiryDate: _fssaiExpiry,
+        ),
+        DocumentUpload(
+          type: DocumentType.panCard,
+          documentNumber: _panController.text.trim().toUpperCase(),
+          file: _panFile!,
+        ),
+        if (_gstFile != null)
+          DocumentUpload(
+            type: DocumentType.gstinCertificate,
+            documentNumber: _gstController.text.trim().toUpperCase(),
+            file: _gstFile!,
+          ),
+      ];
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSubmitting = true);
+    final notifier = ref.read(myRestaurantProvider.notifier);
     try {
-      await ref.read(myRestaurantProvider.notifier).createRestaurant(
+      await notifier.createRestaurant(
             name: _nameController.text.trim(),
             description: _descriptionController.text.trim(),
             addressLine: _addressController.text.trim(),
@@ -87,11 +148,18 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
             fssaiNumber: _fssaiController.text.trim(),
             shopLicenseNumber: _shopLicenseController.text.trim(),
             gstNumber: _gstController.text.trim().toUpperCase(),
+            documents: _documents(),
           );
     } catch (e) {
       if (!mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      // The restaurant may already be saved with only a document left to upload:
+      // say so, so the owner fixes the file rather than the restaurant details.
+      final message = notifier.hasPendingSetup
+          ? 'Your restaurant is saved, but a document didn\'t upload: ${failure.message} '
+              'Fix it and tap "Register restaurant" again.'
+          : failure.message;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
       setState(() => _isSubmitting = false);
       return;
     }
@@ -178,12 +246,37 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
                   validator: _pan,
                   decoration: const InputDecoration(labelText: 'PAN number', hintText: 'ABCDE1234F'),
                 ),
+                const SizedBox(height: 12),
+                DocumentPickerField(
+                  label: 'PAN card',
+                  validator: _requiredFile,
+                  enabled: !_isSubmitting,
+                  onChanged: (file) => _panFile = file,
+                ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _fssaiController,
                   keyboardType: TextInputType.number,
                   validator: _fssai,
                   decoration: const InputDecoration(labelText: 'FSSAI license number', hintText: '14-digit number'),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _fssaiExpiryController,
+                  readOnly: true,
+                  validator: _expiry,
+                  onTap: _isSubmitting ? null : _pickFssaiExpiry,
+                  decoration: const InputDecoration(
+                    labelText: 'FSSAI license valid until',
+                    suffixIcon: Icon(Icons.calendar_today_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DocumentPickerField(
+                  label: 'FSSAI license',
+                  validator: _requiredFile,
+                  enabled: !_isSubmitting,
+                  onChanged: (file) => _fssaiFile = file,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -197,6 +290,13 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
                   textCapitalization: TextCapitalization.characters,
                   validator: _gst,
                   decoration: const InputDecoration(labelText: 'GST number (optional)'),
+                ),
+                const SizedBox(height: 12),
+                DocumentPickerField(
+                  label: 'GSTIN certificate (if you have a GST number)',
+                  validator: _gstFileRule,
+                  enabled: !_isSubmitting,
+                  onChanged: (file) => _gstFile = file,
                 ),
                 const SizedBox(height: 28),
                 AppButton(label: 'Register restaurant', onPressed: _submit, isLoading: _isSubmitting),

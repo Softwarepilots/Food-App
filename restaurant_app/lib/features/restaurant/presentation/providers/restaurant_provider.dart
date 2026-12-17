@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/datasources/restaurant_remote_datasource.dart';
 import '../../data/models/business_hours_model.dart';
+import '../../data/models/restaurant_document_model.dart';
 import '../../data/models/restaurant_model.dart';
 
 final restaurantRemoteDataSourceProvider = Provider<RestaurantRemoteDataSource>((ref) {
@@ -14,6 +16,15 @@ final restaurantRemoteDataSourceProvider = Provider<RestaurantRemoteDataSource>(
 /// returned by `/restaurants/mine/`. Multi-restaurant owners aren't
 /// supported yet; this is the seam to extend if that's ever needed.
 class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
+  /// A restaurant that Setup created (#32) while one of its document uploads (#54) failed.
+  /// Kept so "Register" retries only what's missing instead of hitting #32's 409 `conflict`.
+  RestaurantModel? _pendingSetup;
+  final Map<DocumentType, DocumentUpload> _uploaded = {};
+
+  /// True after a failed Setup attempt that already registered the restaurant: only the
+  /// documents are left, and changes to the restaurant fields won't be sent again.
+  bool get hasPendingSetup => _pendingSetup != null;
+
   @override
   Future<RestaurantModel?> build() async {
     // Watching authProvider (not just reading it) is what makes this
@@ -24,7 +35,11 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
     // to the "create restaurant" setup screen even for owners who already
     // have one.
     final authState = ref.watch(authProvider);
-    if (!authState.isAuthenticated) return null;
+    if (!authState.isAuthenticated) {
+      _pendingSetup = null; // never carry one owner's half-finished Setup into another login
+      _uploaded.clear();
+      return null;
+    }
 
     final restaurants = await ref.watch(restaurantRemoteDataSourceProvider).getMyRestaurants();
     return restaurants.isEmpty ? null : restaurants.first;
@@ -49,8 +64,13 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
     required String fssaiNumber,
     required String shopLicenseNumber,
     String? gstNumber,
+    List<DocumentUpload> documents = const [],
   }) async {
-    final restaurant = await ref.read(restaurantRemoteDataSourceProvider).createRestaurant(
+    final dataSource = ref.read(restaurantRemoteDataSourceProvider);
+    RestaurantModel? restaurant = _pendingSetup;
+    if (restaurant == null) {
+      try {
+        restaurant = await dataSource.createRestaurant(
           name: name,
           description: description,
           addressLine: addressLine,
@@ -62,6 +82,25 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
           shopLicenseNumber: shopLicenseNumber,
           gstNumber: gstNumber,
         );
+      } on ServerException catch (e) {
+        if (e.code != 'conflict') rethrow;
+        // An earlier attempt was saved but its reply never arrived (timeout): carry on with
+        // that restaurant, or the owner could never get past this 409 to send the documents.
+        final mine = await dataSource.getMyRestaurants();
+        if (mine.isEmpty) rethrow;
+        restaurant = mine.first;
+      }
+    }
+    _pendingSetup = restaurant;
+    for (final doc in documents) {
+      if (_uploaded[doc.type] == doc) continue; // already sent on an earlier attempt
+      await dataSource.uploadDocument(restaurant.id, doc);
+      _uploaded[doc.type] = doc;
+    }
+    _pendingSetup = null;
+    _uploaded.clear();
+    // Set last: the router leaves Setup as soon as a restaurant exists, so every upload
+    // must be done before that happens.
     state = AsyncValue.data(restaurant);
   }
 
