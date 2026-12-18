@@ -7,4 +7,12 @@ class AppConstants {
   static const Duration orderPollInterval = Duration(seconds: 15);
   static const String currencySymbol = '₹';
   static const String currencyCode = 'INR';
+
+  /// Compliance documents (#54): same limit as the API's DOCUMENT_MAX_BYTES, checked here first
+  /// so the owner isn't made to upload a file the server will refuse.
+  static const int maxDocumentBytes = 5 * 1024 * 1024;
+  static const List<String> documentExtensions = ['pdf', 'jpg', 'jpeg', 'png'];
+
+  /// Uploads over mobile data need longer than the client's default 20 s.
+  static const Duration uploadTimeout = Duration(seconds: 90);
 }

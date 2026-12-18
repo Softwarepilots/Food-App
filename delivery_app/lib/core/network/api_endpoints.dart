@@ -26,6 +26,12 @@ class ApiEndpoints {
   static const String myPartner = '/delivery/partners/me/';
   static const String myPartnerStatus = '/delivery/partners/me/status/'; // #39
 
+  /// #58 GET / #59 POST - the rider's Setup files.
+  static const String myDocuments = '/delivery/partners/me/documents/';
+
+  /// #60 PUT - where the rider's earnings are paid.
+  static const String myBankAccount = '/delivery/partners/me/bank-account/';
+
   // Rider orders (#40-#43)
   static const String myDeliveries = '/delivery/orders/mine/';
   static String deliverOrder(String orderId) =>

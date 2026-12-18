@@ -1,14 +1,16 @@
-from datetime import datetime, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
+    TypeAdapter,
     field_validator,
     model_validator,
 )
@@ -207,3 +209,45 @@ class RestaurantDetailOut(RestaurantCardOut):
 
 class FavoriteOut(BaseModel):
     is_favorite: bool
+
+
+# ---------- restaurant documents (FSSAI / PAN / GSTIN) ----------
+DocumentType = Literal["fssai_license", "pan_card", "gstin_certificate"]
+
+# Validators per type, the same patterns as restaurant_documents_number_format (and restaurants' columns).
+DOCUMENT_NUMBER: dict[str, TypeAdapter] = {
+    "fssai_license": TypeAdapter(Fssai),
+    "pan_card": TypeAdapter(Pan),
+    "gstin_certificate": TypeAdapter(Gst),
+}
+
+
+class DocumentApproveIn(BaseModel):
+    """#56. `updated_at` is the value the admin's screen showed, so a file that was replaced
+    in the meantime can't be approved unseen."""
+
+    updated_at: AwareDatetime
+
+
+class DocumentRejectIn(DocumentApproveIn, RestaurantRejectIn):
+    """#57: the same plus the required reason (restaurant_documents_rejection_has_reason)."""
+
+
+class RestaurantDocumentOut(BaseModel):
+    """RestaurantDocument in docs/api-db/README.md section 2.6. `file_url` is a signed link that
+    expires after SIGNED_URL_SECONDS (null if Storage couldn't sign it); never store it."""
+
+    id: UUID
+    document_type: DocumentType
+    document_number: str
+    original_filename: str | None
+    content_type: str
+    file_size_bytes: int
+    expiry_date: date | None
+    verification_status: Literal["pending", "approved", "rejected"]
+    rejection_reason: str | None
+    reviewed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    file_url: str | None
+    download_url: str | None  # same link, but the browser saves the file instead of showing it

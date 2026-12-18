@@ -37,6 +37,64 @@ async def partner_of(db: AsyncSession, user_id: UUID) -> dict | None:
     return dict(m) if m else None
 
 
+# ---------- Setup documents and bank account (D4) ----------
+async def documents_of(db: AsyncSession, user_id: UUID) -> list[dict]:
+    rows = await db.execute(
+        text(
+            "SELECT document_type::text AS document_type, original_filename, content_type, file_size_bytes,"
+            " updated_at, storage_path FROM rider_documents WHERE user_id = :u ORDER BY document_type"
+        ),
+        {"u": user_id},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def document_path_for_update(db: AsyncSession, user_id: UUID, document_type: str) -> str | None:
+    """The stored file's path, locked so two uploads of the same type can't both think it's theirs
+    to delete. Must run before save_document: afterwards the old path is gone."""
+    return await db.scalar(
+        text(
+            "SELECT storage_path FROM rider_documents"
+            " WHERE user_id = :u AND document_type = CAST(:t AS rider_document_type) FOR UPDATE"
+        ),
+        {"u": user_id, "t": document_type},
+    )
+
+
+async def save_document(db: AsyncSession, values: dict) -> dict:
+    """Insert, or replace that type's file."""
+    row = await db.execute(
+        text(
+            "INSERT INTO rider_documents (user_id, document_type, storage_bucket, storage_path,"
+            " original_filename, content_type, file_size_bytes)"
+            " VALUES (:user_id, CAST(:document_type AS rider_document_type), :storage_bucket, :storage_path,"
+            " :original_filename, :content_type, :file_size_bytes)"
+            " ON CONFLICT (user_id, document_type) DO UPDATE SET storage_bucket = EXCLUDED.storage_bucket,"
+            " storage_path = EXCLUDED.storage_path, original_filename = EXCLUDED.original_filename,"
+            " content_type = EXCLUDED.content_type, file_size_bytes = EXCLUDED.file_size_bytes"
+            " RETURNING document_type::text AS document_type, original_filename, content_type,"
+            " file_size_bytes, updated_at"
+        ),
+        values,
+    )
+    return dict(row.mappings().one())
+
+
+async def save_bank_account(db: AsyncSession, user_id: UUID, account_number: str, ifsc_code: str) -> None:
+    await db.execute(
+        text(
+            "INSERT INTO rider_bank_accounts (user_id, account_number, ifsc_code) VALUES (:u, :a, :i)"
+            " ON CONFLICT (user_id) DO UPDATE SET account_number = EXCLUDED.account_number,"
+            " ifsc_code = EXCLUDED.ifsc_code"
+        ),
+        {"u": user_id, "a": account_number, "i": ifsc_code},
+    )
+
+
+async def has_bank_account(db: AsyncSession, user_id: UUID) -> bool:
+    return bool(await db.scalar(text("SELECT 1 FROM rider_bank_accounts WHERE user_id = :u"), {"u": user_id}))
+
+
 async def set_status(db: AsyncSession, user_id: UUID, status: str) -> None:
     await db.execute(
         text("UPDATE delivery_partners SET status = CAST(:s AS partner_status) WHERE user_id = :u"),
@@ -136,3 +194,16 @@ async def set_verified(db: AsyncSession, user_id: UUID, admin_id: UUID, value: b
         ),
         {"v": value, "a": admin_id, "u": user_id},
     )
+
+
+async def kyc_of(db: AsyncSession, user_id: UUID) -> dict | None:
+    """#61: licence number and bank account of a rider with a profile (else None)."""
+    row = await db.execute(
+        text(
+            "SELECT p.license_number, b.account_number, b.ifsc_code FROM delivery_partners p"
+            " LEFT JOIN rider_bank_accounts b ON b.user_id = p.user_id WHERE p.user_id = :u"
+        ),
+        {"u": user_id},
+    )
+    m = row.mappings().first()
+    return dict(m) if m else None

@@ -35,6 +35,9 @@ class ApiEndpoints {
   /// #35 GET / #36 PUT /restaurants/{id}/business-hours/ - weekly hours.
   static String businessHours(String id) => '/restaurants/$id/business-hours/';
 
+  /// #53 GET / #54 POST (multipart) /restaurants/{id}/documents/ - FSSAI, PAN and GSTIN proofs.
+  static String restaurantDocuments(String id) => '/restaurants/$id/documents/';
+
   // Owner menu (#21-#23)
   /// #21 GET / #22 POST /menu/restaurants/{id}/foods/ - the owner's dishes.
   static String ownerFoods(String restaurantId) =>

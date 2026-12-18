@@ -54,24 +54,24 @@ Dashboard, Restaurants, Users, Delivery, Orders, plus a **Log out** icon at the 
 |---|---|---|
 | 1 | Screen | DashboardHomeScreen, `/dashboard` |
 | 2 | Purpose | Platform health at a glance |
-| 3 | Layout | AppBar with **Refresh**. Top summary cards: **Total Delivered Revenue** (with Admin Commission as a sub-metric), **Total Orders**, **Active Restaurants**, **Active Delivery Partners Online** (with registered customers as a sub-metric). Below, 16 stat cards in 4 groups as before. **Users:** Total, Customers, Restaurant Owners, Delivery Partners, Admins. **Restaurants:** Total, Pending Approvals, Approved, Rejected. **Orders:** Active, Today's Orders, Today's Revenue, Total. **Delivery:** Online Riders, Unverified Riders, Total Riders. A **Top Performing Partners** table: rank, restaurant + owner phone, cuisine, city, rating, commission %, completed orders, active ✓/✗ (read-only; edit the commission from A5). |
+| 3 | Layout | AppBar with **Refresh**. 16 stat cards (not clickable) in 4 groups. **Users:** Total, Customers, Restaurant Owners, Delivery Partners, Admins. **Restaurants:** Total, Pending Approvals, Approved, Rejected. **Orders:** Active, Today's Orders, Today's Revenue, Total. **Delivery:** Online Riders, Unverified Riders, Total Riders. |
 | 4 | User actions | Refresh; Try again |
 | 5–6 | API | **GET** `/dashboard/stats/` (#44) |
 | 7 | Request | — |
-| 8 | Response | `{"data":{"users":{"total":1520,"customer":1400,"restaurant_owner":80,"delivery_partner":38,"admin":2},"restaurants":{"total":80,"pending":6,"approved":70,"rejected":4},"orders":{"active":23,"today_count":310,"today_revenue":"128450.00","total":48210},"delivery":{"online":17,"unverified":5,"total":38},"revenue":{"total_delivered":"4821000.00","total_commission":"723150.00"},"top_restaurants":[{"id":"r-9","name":"Hotel Saravana","owner_phone":"+919800000001","cuisine_tags":["South Indian"],"city":"Karaikal","average_rating":"4.50","commission_rate_percent":"15.00","completed_orders":312,"is_active":true}]}}` |
-| 9 | Backend | Admin check → `SELECT * FROM admin_dashboard_stats` (one row) → reshape the flat columns into the groups, plus a `restaurants ⋈ users ⋈ orders` query (`top_restaurants(db, limit=10)`) ranked by delivered-order count |
-| 10 | Tables | `admin_dashboard_stats` (view over `users`, `restaurants`, `orders`, `delivery_partners`), plus `restaurants`, `users`, `orders` for the leaderboard |
-| 11 | Columns read | `users.role`; `restaurants.approval_status, commission_rate_percent`; `orders.status, created_at, delivered_at, total_amount, subtotal`; `delivery_partners.status, is_verified` |
+| 8 | Response | `{"data":{"users":{"total":1520,"customer":1400,"restaurant_owner":80,"delivery_partner":38,"admin":2},"restaurants":{"total":80,"pending":6,"approved":70,"rejected":4},"orders":{"active":23,"today_count":310,"today_revenue":"128450.00","total":48210},"delivery":{"online":17,"unverified":5,"total":38}}}` |
+| 9 | Backend | Admin check → `SELECT * FROM admin_dashboard_stats` (one row) → reshape the flat columns into the four groups |
+| 10 | Tables | `admin_dashboard_stats` (view over `users`, `restaurants`, `orders`, `delivery_partners`) |
+| 11 | Columns read | `users.role`; `restaurants.approval_status`; `orders.status, created_at, delivered_at, total_amount`; `delivery_partners.status, is_verified` |
 | 12–14 | Insert / update / FK | — |
 | 15 | Validation | Admin role |
-| 16 | Business rules | Today's revenue = orders **delivered** today (`delivered_at`, Asia/Kolkata). Active = not delivered and not cancelled. Online riders = status ≠ offline. All-time delivered revenue and commission are not limited to today. Commission = Σ (`orders.subtotal` × `restaurants.commission_rate_percent` / 100) over delivered orders. The leaderboard only lists `approval_status = 'approved'` restaurants. |
-| 17 | Data flow | Open → #44 → `dashboardStatsProvider` → cards + table |
+| 16 | Business rules | Today's revenue = orders **delivered** today (`delivered_at`, Asia/Kolkata). Active = not delivered and not cancelled. Online riders = status ≠ offline. |
+| 17 | Data flow | Open → #44 → `dashboardStatsProvider` → cards |
 | 18 | Errors | ErrorView |
 | 19 | Loading | **Refresh blanks the whole page** behind a spinner (N9) |
-| 20 | Success | Cards + table |
-| 21 | Sequence | `App→API: GET /dashboard/stats/` · `API→DB: SELECT * FROM admin_dashboard_stats; SELECT restaurants ⋈ users ⋈ orders ORDER BY completed_orders DESC LIMIT 10` · `API→App` |
-| 22 | Recommendations | ~~Keep the previous values while refreshing~~ (done, N9). Invalidate after admin actions (N6). Make the cards open the filtered list. Cache the view for 30–60 s once the data is large (16+ sub-queries). |
-| 23 | Status | **Built (backend).** #44 is real: `admin_dashboard_stats` plus `revenue` and `top_restaurants`. The revenue cards and Top Performing Partners table are not wired into this screen yet — pending Flutter work. Admins only. |
+| 20 | Success | Cards |
+| 21 | Sequence | `App→API: GET /dashboard/stats/` · `API→DB: SELECT * FROM admin_dashboard_stats` · `API→App` |
+| 22 | Recommendations | ~~Keep the previous values while refreshing~~ (done, N9). Invalidate after admin actions (N6). Make the cards open the filtered list. Cache the view for 30–60 s once the data is large (16 sub-queries). |
+| 23 | Status | **Built.** #44 is real: one `SELECT * FROM admin_dashboard_stats`, flat columns grouped by prefix; `today_revenue` always has 2 decimals. Admins only. |
 
 ---
 
@@ -81,26 +81,25 @@ Dashboard, Restaurants, Users, Delivery, Orders, plus a **Log out** icon at the 
 |---|---|---|
 | 1 | Screen | RestaurantsScreen, `/restaurants`, plus dialog O1 |
 | 2 | Purpose | Review and approve new restaurants |
-| 3 | Layout | AppBar with Refresh. A **Status** dropdown (All / Pending / Approved / Rejected). A table: Name, City, Approval badge, Active ✓/✗, Accepting orders ✓/✗, **Commission %** (inline-editable), Actions (**Approve** / **Reject** on pending rows, "—" otherwise). Dialog: a *Reason* field, **Cancel** / **Reject**. |
-| 4 | User actions | Filter; Approve; Reject with a reason; edit commission % |
-| 5–6 | API | **GET** `/restaurants/admin/all/?approval_status=pending` (#45); **POST** `/restaurants/{id}/approve/` (#46); **POST** `/restaurants/{id}/reject/` (#47); **PATCH** `/restaurants/{id}/commission/` (#63) |
-| 7 | Request | #47: `{"reason":"FSSAI number does not match the licence copy"}`. #63: `{"commission_rate_percent":12.5}` |
-| 8 | Response | `{"data":{"id":"r-9","name":"Hotel Saravana","city":"Karaikal","approval_status":"rejected","is_active":true,"is_accepting_orders":false,"rejection_reason":"FSSAI number does not match the licence copy","commission_rate_percent":"15.00"}}` |
-| 9 | Backend | **Built** (`modules/restaurants/`, admin only; others get 403). Deciding a non-pending row → 409, unknown id → 404, blank reason → 400 `details.reason`. Audit `action` = `restaurant.approve` / `restaurant.reject` / `restaurant.commission`. **#45:** `restaurants [WHERE approval_status=$1] ORDER BY created_at DESC` (`restaurants_approval_idx`). **#46 / #47 (one transaction):** the row must be pending (else 409) → `UPDATE restaurants SET approval_status, rejection_reason, reviewed_by=caller, reviewed_at=now()` → `INSERT admin_audit_logs (admin_id, action, entity_type='restaurant', entity_id, old_values, new_values, reason)`. **#63 (one transaction):** locks the row (`FOR UPDATE`) → `UPDATE restaurants SET commission_rate_percent` → `INSERT admin_audit_logs` |
+| 3 | Layout | AppBar with Refresh. A **Status** dropdown (All / Pending / Approved / Rejected). A table: Name, City, Approval badge, Active ✓/✗, Accepting orders ✓/✗, Actions (**Approve** / **Reject** on pending rows, "—" otherwise). Dialog: a *Reason* field, **Cancel** / **Reject**. |
+| 4 | User actions | Filter; Approve; Reject with a reason |
+| 5–6 | API | **GET** `/restaurants/admin/all/?approval_status=pending` (#45); **POST** `/restaurants/{id}/approve/` (#46); **POST** `/restaurants/{id}/reject/` (#47) |
+| 7 | Request | #47: `{"reason":"FSSAI number does not match the licence copy"}` |
+| 8 | Response | `{"data":{"id":"r-9","name":"Hotel Saravana","city":"Karaikal","approval_status":"rejected","is_active":true,"is_accepting_orders":false,"rejection_reason":"FSSAI number does not match the licence copy"}}` |
+| 9 | Backend | **Built** (`modules/restaurants/`, admin only; others get 403). Deciding a non-pending row → 409, unknown id → 404, blank reason → 400 `details.reason`. Audit `action` = `restaurant.approve` / `restaurant.reject`. **#45:** `restaurants [WHERE approval_status=$1] ORDER BY created_at DESC` (`restaurants_approval_idx`). **#46 / #47 (one transaction):** the row must be pending (else 409) → `UPDATE restaurants SET approval_status, rejection_reason, reviewed_by=caller, reviewed_at=now()` → `INSERT admin_audit_logs (admin_id, action, entity_type='restaurant', entity_id, old_values, new_values, reason)` |
 | 10 | Tables | `restaurants`, `admin_audit_logs` |
-| 11 | Columns read | `restaurants.id, name, city, approval_status, is_active, is_accepting_orders, rejection_reason, commission_rate_percent, created_at` |
+| 11 | Columns read | `restaurants.id, name, city, approval_status, is_active, is_accepting_orders, rejection_reason, created_at` |
 | 12 | Columns inserted | `admin_audit_logs.admin_id, action, entity_type, entity_id, old_values, new_values, reason, ip_address` |
-| 13 | Columns updated | `restaurants.approval_status, rejection_reason, reviewed_by, reviewed_at, commission_rate_percent, updated_at` |
+| 13 | Columns updated | `restaurants.approval_status, rejection_reason, reviewed_by, reviewed_at, updated_at` |
 | 14 | FKs | `restaurants.reviewed_by → users` (SET NULL); `admin_audit_logs.admin_id → users` (SET NULL) |
-| 15 | Validation | DB `restaurants_rejection_has_reason` and the commission `CHECK (BETWEEN 0 AND 100)`. App: **an empty reason closes the dialog and does nothing, with no message** (N4). |
-| 16 | Business rules | Only pending restaurants can be decided. Approval allows the owner to switch on ordering. Commission defaults to 15.00% and can be changed at any approval status. |
-| 17 | Data flow | Approve → #46 → UPDATE + audit → the row is updated, or drops out of the Pending filter. Commission edit → #63 → the row's % updates in place. |
+| 15 | Validation | DB `restaurants_rejection_has_reason`. App: **an empty reason closes the dialog and does nothing, with no message** (N4). |
+| 16 | Business rules | Only pending restaurants can be decided. Approval allows the owner to switch on ordering. |
+| 17 | Data flow | Approve → #46 → UPDATE + audit → the row is updated, or drops out of the Pending filter |
 | 18 | Errors | SnackBar; that row's buttons are disabled while saving |
 | 19 | Loading | Table spinner |
 | 20 | Success | The row changes; **no success message** |
 | 21 | Sequence | `App→Dialog: reason` · `App→API: POST /restaurants/r-9/reject/` · `API→DB: BEGIN; UPDATE restaurants … WHERE approval_status='pending'; INSERT admin_audit_logs; COMMIT` · `API→App` |
 | 22 | Recommendations | Add a restaurant detail page (owner, address, PAN/FSSAI/GST, documents). Add Suspend / Reactivate (`is_active`) and "back to pending". Show the reason. Add pagination and vertical scrolling (N2). |
-| 23 | Status | **Built (backend).** #45–#47 and #63 are real. The Commission % column and its inline edit are not wired into this screen yet — pending Flutter work. |
 
 ---
 
@@ -186,62 +185,6 @@ Dashboard, Restaurants, Users, Delivery, Orders, plus a **Log out** icon at the 
 | 21 | Sequence | `App→API: GET /orders/admin/all/?status=placed` · `API→DB: SELECT orders ⋈ restaurants ⋈ users` · `API→App` |
 | 22 | Recommendations | Add an order detail page (items, history timeline from `order_status_history`, payment, rider). Add admin cancel and refund (`payment_refunds`) and rider reassignment. Note that `orders_rider_locked` would currently block reassignment, so it needs an admin-only path. Add search, date range and pagination. |
 | 23 | Status | **Built.** #52 is real: newest first, `?status` must be one of the 7 statuses (else 400), paged (the app loads 100). Rows carry only the table columns. Admins only. |
-
----
-
-## A9 · Coupons
-
-| # | Item | Detail |
-|---|---|---|
-| 1 | Screen | CouponsScreen, `/coupons` |
-| 2 | Purpose | Create and manage discount codes customers can apply at Checkout |
-| 3 | Layout | AppBar with "New coupon". A table: Code, Discount, Min order, Usage (used/limit), Valid until, Active, Actions (edit, enable/disable). A create/edit dialog with the coupon fields. |
-| 4 | User actions | Create; edit any field; toggle active |
-| 5–6 | API | **GET** `/coupons/admin/all/?page=` (#55) · **POST** `/coupons/admin/` (#56) · **PATCH** `/coupons/admin/{id}/` (#57) |
-| 7 | Request | #56/#57: `{code, description?, discount_type, discount_value, max_discount_amount?, min_order_value?, usage_limit?, valid_from?, valid_until?, is_active?}` |
-| 8 | Response | `Coupon` (§2.10 of the shared README) |
-| 9 | Backend | `coupons` table CRUD; `code` is `citext` (case-insensitive, unique) |
-| 10 | Tables | `coupons`, `admin_audit_logs` |
-| 11 | Columns read | all `coupons` columns |
-| 12–13 | Insert / update | #56 inserts; #57 updates only the sent fields |
-| 14 | FKs | `coupons.created_by → users` |
-| 15 | Validation | `coupons_percentage_in_range` (a `percentage` coupon's `discount_value` ≤ 100), `coupons_valid_window` (`valid_until > valid_from`) — mirrored in `CouponCreateIn` so the app gets a field error |
-| 16 | Business rules | Applying a coupon (#24) locks the row and checks: active, inside the valid window, under `usage_limit`, subtotal ≥ `min_order_value`; the discount is capped by `max_discount_amount` (percentage) or the subtotal (flat) |
-| 17 | Data flow | Create/edit dialog → #56/#57 → table refresh |
-| 18 | Errors | Field errors in the dialog (400 `details`); ErrorView on list load |
-| 19 | Loading | Table spinner |
-| 20 | Success | Table + SnackBar |
-| 21 | Sequence | `App→API: POST /coupons/admin/ {code, discount_type, discount_value}` · `API→DB: INSERT coupons + admin_audit_logs` · `API→App` |
-| 22 | Recommendations | Add per-coupon usage history (which orders used it) once the A8 Orders screen gets a detail page. |
-| 23 | Status | **Built (backend).** #53–#57 are real. This admin screen is not built yet — pending Flutter work. |
-
----
-
-## A10 · Banners
-
-| # | Item | Detail |
-|---|---|---|
-| 1 | Screen | BannersScreen, `/banners` |
-| 2 | Purpose | Manage the promo banners shown in the customer app's Home carousel |
-| 3 | Layout | AppBar with "New banner". A table: Preview (image if set, else icon+colour tile), Title, Subtitle, Sort order, Active, Actions (edit, delete). A create/edit dialog with an "Upload image" button and a pasteable Image URL field, both with a live preview. |
-| 4 | User actions | Create; edit any field; upload or paste a banner image; toggle active; delete |
-| 5–6 | API | **GET** `/banners/admin/all/?page=` (#59) · **POST** `/banners/admin/` (#60) · **PATCH** `/banners/admin/{id}/` (#61) · **DELETE** `/banners/admin/{id}/` (#62) · **POST** `/banners/admin/image/` (#65, multipart) |
-| 7 | Request | #60/#61: `{title, subtitle?, icon_name?, background_color?, image_url?, sort_order?, is_active?}`. #65: multipart `file` (PNG/JPEG/WEBP/GIF, ≤5 MB) |
-| 8 | Response | `Banner` (§2.10 of the shared README). #65 → `{ url }` |
-| 9 | Backend | `banners` table CRUD; #65 uploads to Supabase Storage (public `banners` bucket, service-role key, auto-created on first use) |
-| 10 | Tables | `banners`, `admin_audit_logs` (#65 touches no table) |
-| 11 | Columns read | all `banners` columns |
-| 12–13 | Insert / update | #60 inserts; #61 updates only the sent fields; #62 hard-deletes (banners aren't money-sensitive like coupons) |
-| 14 | FKs | `banners.created_by → users` |
-| 15 | Validation | `icon_name` must be one of the fixed set the apps ship; `background_color` must be `#RRGGBB`; `image_url` ≤2048 chars (hosted link only — pasting a data URI/base64 image fails validation, use #65 instead); #65 rejects non-image content types and files over 5 MB |
-| 16 | Business rules | Only `is_active` banners, ordered by `sort_order`, appear on the customer Home carousel (#58). When `image_url` is set, apps render it instead of the icon+colour tile. |
-| 17 | Data flow | Create/edit dialog → (optional) #65 upload fills the Image URL field → #60/#61 → table refresh; delete → confirm dialog → #62 |
-| 18 | Errors | Field errors in the dialog (400 `details`); upload failures (wrong type, too large, storage unreachable) surface as a SnackBar; ErrorView on list load |
-| 19 | Loading | Table spinner; upload button shows a spinner while #65 runs |
-| 20 | Success | Table + SnackBar |
-| 21 | Sequence | `App→API: POST /banners/admin/image/ (file)` · `API→Storage: upload` · `API→App: {url}` · `App→API: POST /banners/admin/ {title, image_url}` · `API→DB: INSERT banners + admin_audit_logs` · `API→App` |
-| 22 | Recommendations | None open. |
-| 23 | Status | **Built.** #58–#62 and #65 are real; this admin screen (including image upload) is built. |
 
 ---
 

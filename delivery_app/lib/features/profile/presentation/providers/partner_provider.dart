@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/datasources/partner_remote_datasource.dart';
@@ -38,16 +39,30 @@ class MyPartnerProfileNotifier extends AsyncNotifier<PartnerProfileModel?> {
     state = await AsyncValue.guard(_load);
   }
 
+  /// Last step of Setup: the bank account (#60), then the profile (#38). The documents are
+  /// already uploaded by then, and the server refuses the profile while any are missing.
   Future<void> createProfile({
     required String vehicleType,
     required String vehicleNumber,
     required String licenseNumber,
+    required String accountNumber,
+    required String ifscCode,
   }) async {
-    final profile = await ref.read(partnerRemoteDataSourceProvider).createProfile(
-          vehicleType: vehicleType,
-          vehicleNumber: vehicleNumber,
-          licenseNumber: licenseNumber,
-        );
+    final dataSource = ref.read(partnerRemoteDataSourceProvider);
+    await dataSource.saveBankAccount(accountNumber: accountNumber, ifscCode: ifscCode);
+    PartnerProfileModel? profile;
+    try {
+      profile = await dataSource.createProfile(
+        vehicleType: vehicleType,
+        vehicleNumber: vehicleNumber,
+        licenseNumber: licenseNumber,
+      );
+    } on ServerException catch (e) {
+      if (e.code != 'conflict') rethrow;
+      // An earlier attempt was saved but its reply never arrived (timeout): use that profile.
+      profile = await dataSource.getProfile();
+      if (profile == null) rethrow;
+    }
     state = AsyncValue.data(_withContact(profile));
   }
 

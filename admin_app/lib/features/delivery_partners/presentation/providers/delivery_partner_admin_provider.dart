@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../data/datasources/delivery_partner_admin_remote_datasource.dart';
 import '../../data/models/delivery_partner_admin_model.dart';
+import '../../data/models/rider_kyc_model.dart';
 
 final deliveryPartnerAdminRemoteDataSourceProvider = Provider<DeliveryPartnerAdminRemoteDataSource>((ref) {
   return DeliveryPartnerAdminRemoteDataSource(ref.watch(dioProvider));
@@ -109,3 +113,12 @@ final deliveryPartnerAdminListProvider =
     NotifierProvider<DeliveryPartnerAdminListNotifier, DeliveryPartnerAdminListState>(
   DeliveryPartnerAdminListNotifier.new,
 );
+
+/// One rider's documents and bank account (#61). autoDispose: every time the dialog opens it gets
+/// fresh links, and while it stays open they are renewed before they expire.
+final riderKycProvider = FutureProvider.autoDispose.family<RiderKycModel, String>((ref, partnerId) async {
+  final kyc = await ref.watch(deliveryPartnerAdminRemoteDataSourceProvider).getKyc(partnerId);
+  final timer = Timer(AppConstants.documentLinkRefresh, ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return kyc;
+});

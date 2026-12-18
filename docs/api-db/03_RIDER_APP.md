@@ -81,8 +81,9 @@ These are the same as Restaurant R2 and R3, with `"role":"delivery_partner"`. Di
 | 19 | Loading | The button stays loading after success (stops a double submit) |
 | 20 | Success | Available ("You're offline") |
 | 21 | Sequence | `App→API: POST /delivery/partners/me/` · `API→DB: INSERT delivery_partners` · `Router→/available` |
-| 22 | Recommendations | ~~Add a Log out action (N1)~~ (done: AppBar **Log out**). Validate the Indian vehicle and licence formats. Add document uploads. |
+| 22 | Recommendations | ~~Add a Log out action (N1)~~ (done: AppBar **Log out**). Validate the Indian vehicle and licence formats. ~~Add document uploads~~ (done, row 24). Show the files and bank account to admins before they verify. |
 | 23 | Status | **Built.** #38 is real. Both numbers are trimmed and upper-cased by the server (max 30 chars). A second submit is 409 (`INSERT … ON CONFLICT DO NOTHING`), a blank number is a field error. |
+| 24 | Documents and bank | **Built.** Identity proof (Aadhaar **or** Voter ID), PAN card, driving licence, live selfie (front camera, no gallery) and bank account number (entered twice) + IFSC. Each file uploads when chosen (#59); #58 restores them if Setup is reopened. Submit → #60, then #38, which the server refuses while anything is missing. Nothing can be changed once an admin has verified the rider (409). |
 
 ---
 

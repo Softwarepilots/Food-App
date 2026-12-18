@@ -71,6 +71,8 @@ class AuthInterceptor extends QueuedInterceptor {
     try {
       request.headers['Authorization'] = 'Bearer $newToken';
       request.extra[_retriedKey] = true;
+      // A multipart body is a one-shot stream: the first attempt consumed it, so send a fresh copy.
+      if (request.data is FormData) request.data = (request.data as FormData).clone();
       // Logout's body names the refresh token to revoke, and the refresh above just rotated
       // it. Retrying with the old one would revoke nothing and leave the new token live.
       if (request.path == ApiEndpoints.logout) {

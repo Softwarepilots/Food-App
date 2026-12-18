@@ -96,25 +96,20 @@ App ── HTTPS + Bearer ──► API view
 
 ## 2. API documentation
 
-All 52 endpoints the four apps call, plus the 4 gig endpoints P1–P4 (proposed at first, now built), plus
-13 more added for commission tracking, admin coupons/banners and banner image uploads (#53–#65), plus
-#66 (`/auth/firebase/`, the customer app's Firebase Phone Auth login), plus #67–#69 (Razorpay online
-payments, proposed at first as #24's P6, now built). **App** column: C = customer,
-R = restaurant, D = rider, A = admin.
+All 52 endpoints the four apps call, plus the 4 gig endpoints P1–P4 (proposed at first, now built). **App** column: C = customer, R = restaurant, D = rider, A = admin.
 
 ### 2.1 Auth and account
 
 | # | Method | Endpoint | App | Request body / query | Response `data` |
 |---|---|---|---|---|---|
-| 1 | POST | `/auth/otp/request/` | C | `{ "phone_number": "+919876543210" }` | `{ "is_new_user": true }`. No longer used for login (see #66) — only Edit Profile (#8) still calls this, to verify a *new* number. |
-| 2 | POST | `/auth/otp/verify/` | C | `{ "phone_number", "otp": "482913", "full_name"? }` | `{ "user": User, "access", "refresh" }`. Superseded by #66 for login (full replacement, Dec 2026); left in place, unused by any current app build. |
+| 1 | POST | `/auth/otp/request/` | C | `{ "phone_number": "+919876543210" }` | `{ "is_new_user": true }` |
+| 2 | POST | `/auth/otp/verify/` | C | `{ "phone_number", "otp": "482913", "full_name"? }` | `{ "user": User, "access", "refresh" }` |
 | 3 | POST | `/auth/register/` | R, D | `{ "email", "phone_number", "full_name", "password", "role": "restaurant_owner" \| "delivery_partner" }` | `{ "user", "access", "refresh" }` |
 | 4 | POST | `/auth/login/` | R, D, A | `{ "email", "password", "role"? }` | `{ "user", "access", "refresh" }`. Optional `role` (`restaurant_owner` / `delivery_partner` / `admin`): if the account has another role → 403 `permission_denied`, no tokens. Checked after the password, so a wrong password is still 401. R sends `"restaurant_owner"`, A sends `"admin"`. |
 | 5 | POST | `/auth/token/refresh/` | all | `{ "refresh" }` | `{ "access", "refresh" }` |
 | 6 | POST | `/auth/logout/` | all | `{ "refresh" }` | `null` |
 | 7 | GET | `/auth/me/` | all | — | `User` |
 | 8 | PATCH | `/auth/me/` | C | `{ "full_name", "phone_number", "otp"? }` | `User`. A **different** `phone_number` needs `otp`: the code #1 sent to the new number (checked like #2: attempts, expiry, single use). Missing → 400 `details.otp`; number taken → 400 `details.phone_number`. |
-| 66 | POST | `/auth/firebase/` | C | `{ "id_token", "full_name"? }` | `{ "user": User, "access", "refresh" }`. Customer login/registration: the app signs in with the Firebase Phone Auth SDK client-side (SMS send+verify happens entirely on-device), then exchanges the resulting Firebase ID token here. The server verifies the token (`firebase-admin`), reads the `phone_number` claim, and creates/finds the `users` row — same shape and same JWT issuance as the old #2. `full_name` only matters for a brand-new number. Invalid/expired/revoked token → 401 `not_authenticated`. |
 
 `User` = `{ id, email, phone_number, full_name, role, profile_image_url, is_phone_verified, is_email_verified, is_active, created_at }`
 
@@ -173,7 +168,6 @@ Place-order request (`POST /orders/`):
   "address_id": "f02a…",
   "payment_method": "cod",
   "notes": "Less spicy please",
-  "coupon_code": "WELCOME10",
   "idempotency_key": "6f3e…",
   "items": [
     { "food_id": "a1…", "variant_id": "v2…", "quantity": 2,
@@ -182,11 +176,11 @@ Place-order request (`POST /orders/`):
 }
 ```
 `idempotency_key` is **built**: the app sends one per attempt; a retry with the same key returns the first order (200, not 201).
-#24 is **built**. The server prices every line from the DB: unit = (variant `price` or `food_pricing.price_after_discount`) + add-ons; `tax_amount` = Σ round(line_total × `gst_rate`/100, 2); `delivery_fee` = the `DELIVERY_FEE` setting (flat, default 30.00). `coupon_code` is optional; when sent it's validated and consumed through #54's rules in the same transaction, giving `discount_amount` (else 0 and `coupon_code: null`). A dish with sizes needs a `variant_id`. `payment_method: "online"` is accepted and priced the same way as `"cod"`; see §2.9 (#67-69) for how it actually gets paid.
+#24 is **built**. The server prices every line from the DB: unit = (variant `price` or `food_pricing.price_after_discount`) + add-ons; `tax_amount` = Σ round(line_total × `gst_rate`/100, 2); `delivery_fee` = the `DELIVERY_FEE` setting (flat, default 30.00); `discount_amount` = 0. A dish with sizes needs a `variant_id`. `payment_method: "online"` is refused with 400 until payments exist (P6).
 
 #26 also returns `status_history:[{ to_status, changed_at }]` (built from `order_status_history`; lists leave it `[]`). #27 works only while `placed`/`accepted` (else 409). #28 needs a delivered order (else 409), replaces the one review per order, ignores `delivery_rating` when no rider was assigned, and recomputes `restaurants.average_rating/total_reviews` and `delivery_partners.rating_avg`.
 
-`Order` = `{ id, order_number:"GRD-1001", restaurant_id, restaurant_name, restaurant_image_url, items:[{ id, food_name, variant_name, addon_names[], quantity, unit_price, line_total, notes }], delivery_address_text, status, payment_status, payment_method, subtotal, delivery_fee, tax_amount, discount_amount, coupon_code, total_amount, notes, created_at, accept_deadline, estimated_prep_minutes, estimated_delivery_at, delivery_partner_name, delivery_partner_phone, customer_name, customer_phone }`
+`Order` = `{ id, order_number:"GRD-1001", restaurant_id, restaurant_name, restaurant_image_url, items:[{ id, food_name, variant_name, addon_names[], quantity, unit_price, line_total, notes }], delivery_address_text, status, payment_status, payment_method, subtotal, delivery_fee, tax_amount, discount_amount, total_amount, notes, created_at, accept_deadline, estimated_prep_minutes, estimated_delivery_at, delivery_partner_name, delivery_partner_phone, customer_name, customer_phone }`
 
 ### 2.6 Restaurant management (partner)
 
@@ -198,11 +192,8 @@ Place-order request (`POST /orders/`):
 | 34 | PATCH | `/restaurants/{id}/status/` | `{ "is_accepting_orders": true }` | `OwnerRestaurant` |
 | 35 | GET | `/restaurants/{id}/business-hours/` | — | `[{ day_of_week, opening_time:"09:00:00", closing_time, is_closed }]` |
 | 36 | **PUT** | `/restaurants/{id}/business-hours/` | `{ "entries": [ 7 × { day_of_week, opening_time, closing_time, is_closed } ] }` | same as 35 |
-| 63 | PATCH | `/restaurants/{id}/commission/` (A) | `{ "commission_rate_percent": 12.5 }` | admin-restaurant row (§2.8), with the new rate |
-| 64 | GET | `/restaurants/admin/top/` (A) | `?limit` (default 5) | `TopRestaurant[]` — A1 Dashboard "Top Performing Partners" |
 
 `OwnerRestaurant` = `{ id, name, cover_image_url, address_line, city, average_rating, total_reviews, is_active, is_accepting_orders, approval_status, display_status }`
-`TopRestaurant` = `{ id, name, owner_phone, cuisine_tags[], city, average_rating, commission_rate_percent, completed_orders, is_active }` — approved restaurants only, ranked by delivered-order count.
 
 ### 2.7 Delivery (rider)
 
@@ -227,8 +218,8 @@ Place-order request (`POST /orders/`):
 
 | # | Method | Endpoint | Request | Response `data` |
 |---|---|---|---|---|
-| 44 | GET | `/dashboard/stats/` | — | `{ users{total, customer, restaurant_owner, delivery_partner, admin}, restaurants{total, pending, approved, rejected}, orders{active, today_count, today_revenue, total}, delivery{online, unverified, total}, revenue{total_delivered, total_commission}, top_restaurants: TopRestaurant[] }` |
-| 45 | GET | `/restaurants/admin/all/` | `?approval_status` | `[{ id, name, city, approval_status, is_active, is_accepting_orders, rejection_reason, commission_rate_percent }]` |
+| 44 | GET | `/dashboard/stats/` | — | `{ users{total, customer, restaurant_owner, delivery_partner, admin}, restaurants{total, pending, approved, rejected}, orders{active, today_count, today_revenue, total}, delivery{online, unverified, total} }` |
+| 45 | GET | `/restaurants/admin/all/` | `?approval_status` | `[{ id, name, city, approval_status, is_active, is_accepting_orders, rejection_reason }]` |
 | 46 | POST | `/restaurants/{id}/approve/` | — | same row |
 | 47 | POST | `/restaurants/{id}/reject/` | `{ "reason": "FSSAI number does not match the licence copy" }` | same row |
 | 48 | GET | `/auth/admin/users/` | `?role&search` | `[{ id, full_name, email, phone_number, role, is_active, created_at }]` |
@@ -236,45 +227,14 @@ Place-order request (`POST /orders/`):
 | 50 | GET | `/delivery/admin/partners/` | `?is_verified` | `[{ user_id, full_name, phone_number, vehicle_type, vehicle_number, status, is_verified, total_deliveries, rating_avg }]` |
 | 51 | POST | `/delivery/admin/partners/{id}/verify/` | `{ "is_verified": true }` | same row |
 | 52 | GET | `/orders/admin/all/` | `?status&page&page_size` | `[{ id, order_number, restaurant_name, customer_name, status, total_amount, created_at }]` + `meta` |
-| 63 | PATCH | `/restaurants/{id}/commission/` | `{ "commission_rate_percent": 12.5 }` | admin-restaurant row (#45), with the new rate |
-| 64 | GET | `/restaurants/admin/top/` | `?limit` | `TopRestaurant[]` (see §2.6) |
 
-### 2.9 Payments (online orders)
+### 2.9 Request-type usage
 
-| # | Method | Endpoint | Request | Response `data` |
-|---|---|---|---|---|
-| 67 | POST | `/payments/{order_id}/create/` | — | `{ key_id, razorpay_order_id, amount, currency, order_id, name, email, contact }` |
-| 68 | POST | `/payments/{order_id}/confirm/` | `{ razorpay_order_id, razorpay_payment_id, razorpay_signature }` | `null` |
-| 69 | POST | `/payments/webhook/` | raw Razorpay webhook body (`X-Razorpay-Signature` header) | `{ "status": "ok" }` — no envelope; not app-facing |
-
-#67/#68/#69 are **built** (Razorpay). #24 still creates the order the same way for `payment_method: "online"` as for `"cod"` (`status: "placed"`, `payment_status: "pending"`) — but an unpaid online order is invisible to the restaurant: #29 and #30 both filter on `payment_method = 'cod' OR payment_status = 'paid'`, so it's a 404 from the restaurant's side until it's paid, the same as any order that isn't theirs. #67 creates (or resumes, if one's already pending) a Razorpay order sized from the order's own `total_amount` — never a client-sent amount — and returns Razorpay Checkout's `key_id`, order id and `amount` (paise) for the app to open its hosted Checkout UI (`razorpay_flutter`). #68 is the fast path: right after Checkout's success callback, the app posts the three Razorpay ids and the server verifies the HMAC signature (`order_id|payment_id` keyed with `key_secret`) before trusting it — that verification is what makes it safe to act on a client callback at all. #69 is the source of truth: Razorpay's own server-to-server notification, independent of whether the app ever reaches #68 (closed mid-payment, crashed, lost connection). Both share one "mark paid" path in `payments/service.py`; `payment_webhook_events` dedupes a retried delivery to a no-op. Cash on Delivery is unaffected — `payment_status` still only flips to `paid` at delivery (#43).
-
-### 2.10 Coupons and banners (admin CRUD)
-
-| # | Method | Endpoint | App | Request | Response `data` |
-|---|---|---|---|---|---|
-| 53 | GET | `/coupons/` | C | — | `Coupon[]` (active and currently valid only; Checkout's "Apply coupon" list) |
-| 54 | POST | `/coupons/validate/` | C | `{ "code", "subtotal" }` | `{ coupon: Coupon, discount_amount }` — previews the discount, doesn't consume usage |
-| 55 | GET | `/coupons/admin/all/` | A | `?page` | `Coupon[]` + `meta` (every coupon) |
-| 56 | POST | `/coupons/admin/` | A | `{ code, description?, discount_type: "percentage"\|"flat", discount_value, max_discount_amount?, min_order_value?, usage_limit?, valid_from?, valid_until? }` | `Coupon` |
-| 57 | PATCH | `/coupons/admin/{id}/` | A | any subset of the create fields, plus `is_active` | `Coupon` |
-| 58 | GET | `/banners/` | C | — | `Banner[]` (active only, in `sort_order`; Home screen carousel) |
-| 59 | GET | `/banners/admin/all/` | A | `?page` | `Banner[]` + `meta` |
-| 60 | POST | `/banners/admin/` | A | `{ title, subtitle?, icon_name?, background_color?, image_url?, sort_order? }` | `Banner` |
-| 61 | PATCH | `/banners/admin/{id}/` | A | any subset of the create fields, plus `is_active` | `Banner` |
-| 62 | DELETE | `/banners/admin/{id}/` | A | — | `null` |
-| 65 | POST | `/banners/admin/image/` | A | multipart `file` (PNG/JPEG/WEBP/GIF, ≤5 MB) | `{ url }` — uploads to Supabase Storage (`banners` bucket, public); paste the returned `url` into #60/#61's `image_url` |
-
-`Coupon` = `{ id, code, description, discount_type, discount_value, max_discount_amount, min_order_value, usage_limit, times_used, valid_from, valid_until, is_active, created_at }`. A percentage coupon's discount is capped by `max_discount_amount` (if set) and by the subtotal; a flat coupon is capped by the subtotal. Applying one at order placement (#24) locks the row (`FOR UPDATE`) and increments `times_used`, so two concurrent orders can't both slip past `usage_limit`.
-`Banner` = `{ id, title, subtitle, icon_name, background_color, image_url, sort_order, is_active, created_at }`. `icon_name` is one of a fixed set of Material icon names the apps already ship (`local_offer`, `delivery_dining`, `local_shipping_outlined`, `storefront_outlined`, `restaurant_menu`, `discount`, `celebration`, `fastfood`), mapped to an `IconData` client-side — never a free-form asset path. `image_url` is optional: when set, the apps render it instead of the icon tile (e.g. via #65's upload).
-
-### 2.11 Request-type usage
-
-- **GET** reads. 28 endpoints, plus 2 proposed.
-- **POST** creates or performs an action, such as cancel, accept, approve, book, validate a coupon, or pay. 25 endpoints (the online-payment create/confirm/webhook, #67–#69, are no longer proposed — they're built).
-- **PATCH** changes one or two fields. 10 endpoints: the profile, an address's default flag, the accepting-orders switch, dish availability, order status (restaurant), rider status, the admin's user activate/deactivate, a restaurant's commission rate, and coupon/banner edits.
+- **GET** reads. 23 endpoints, plus 2 proposed.
+- **POST** creates or performs an action, such as cancel, accept, approve or book. 19 endpoints, plus 2 proposed.
+- **PATCH** changes one or two fields. 7 endpoints: the profile, an address's default flag, the accepting-orders switch, dish availability, order status (restaurant), rider status, and the admin's user activate/deactivate.
 - **PUT** replaces a whole set. **Only one:** business hours.
-- **DELETE** removes. 3 endpoints: an address, a favourite, and a banner.
+- **DELETE** removes. 2 endpoints: an address and a favourite.
 
 ---
 
@@ -289,7 +249,7 @@ What each table is, who writes it, and which endpoints touch it.
 | `refresh_tokens` | Revocable refresh tokens | 2, 3, 4, 5 (rotate), 6 (`revoked_at`) | 5 |
 | `addresses` | Customer delivery addresses | 10, 11, 12 | 9, 24 (snapshot) |
 | `restaurant_categories`, `restaurant_category_links` | Home and list category chips | admin/seed only | 13, 14 |
-| `restaurants` | Restaurant profile, compliance, approval, switches, commission rate | 32, 34, 46, 47, 63 | 13, 15, 16, 24, 31, 33, 44, 45, 64 |
+| `restaurants` | Restaurant profile, compliance, approval, switches | 32, 34, 46, 47 | 13, 15, 16, 24, 31, 33, 45 |
 | `restaurant_images` | Picture gallery | not written by any app | 13, 15 |
 | `business_hours` | One row per weekday | 36 | 13 (`only_open`), 15, 35 |
 | `favorites` | Customer ↔ restaurant | 17, 18 | 13, 15, 16 (`is_favorite`) |
@@ -297,21 +257,18 @@ What each table is, who writes it, and which endpoints touch it.
 | `foods` | Dishes | 22, 23 | 19, 21, 24 |
 | `food_variants`, `food_addons` | Sizes and extras | not written by any app | 19, 24 |
 | `food_pricing` (view) | Price after discount and GST | — | 19, 24 |
-| `orders` | One row per order | 24, 27, 30, 41, 43, 68/69 (`payment_status`) | 25, 26, 29, 30, 33, 40, 42, 44, 52, 67/68 |
-| `coupons` | Admin-managed discount codes | 56, 57, 24 (`times_used`) | 24, 53, 54, 55 |
+| `orders` | One row per order | 24, 27, 30, 41, 43 | 25, 26, 29, 33, 40, 42, 44, 52 |
 | `order_items`, `order_item_addons` | Lines and extras, with prices copied in | 24 | 25, 26, 29, 40, 42 |
 | `order_status_history` | Every status change and its actor (written by trigger) | 24, 27, 30, 41, 43 (via trigger) | 26 (timeline) |
-| `payments`, `payment_webhook_events` | Online payment attempts, Razorpay webhook dedupe | 67 (insert), 68/69 (`status`, `provider_payment_id`, `paid_at`/`failure_reason`) | 67 (resume a pending attempt), 68/69 |
-| `payment_refunds` | Refund ledger | not written by any app yet | — |
+| `payments`, `payment_refunds`, `payment_webhook_events` | Online payment attempts and refunds | none today (no payment screen) | — |
 | `order_reviews` | One review per delivered order | 28 | 15 (rating) |
 | `food_reviews` | Per-dish reviews | none (no UI writes them) | 20 |
 | `delivery_partners` | Rider profile, verification, status | 38, 39, 43 (`total_deliveries`), 51 | 26 (partner name), 37, 44, 50 |
 | `delivery_partner_locations` | Rider's latest position | none today | — |
 | `shifts`, `shift_bookings` | Gig slots and bookings (`booked_count` kept by trigger) | P3, P4 | P1, P2 |
 | `restaurant_today_stats` (view) | Partner dashboard figures | — | 33 |
-| `admin_dashboard_stats` (view) | The admin figures, plus all-time delivered revenue and commission | — | 44 |
-| `admin_audit_logs` | Admin actions, with before/after values | 46, 47, 49, 51, 56, 57, 60, 61, 62, 63 | none today |
-| `banners` | Admin-managed home-screen promo carousel | 60, 61, 62 | 58, 59 |
+| `admin_dashboard_stats` (view) | The 16 admin figures | — | 44 |
+| `admin_audit_logs` | Admin actions, with before/after values | 46, 47, 49, 51 (designed) | none today |
 | `notifications`, `user_device_tokens` | In-app and push notifications | none today (push was removed) | — |
 
 ### 3.1 Triggers and what they do automatically
@@ -343,9 +300,9 @@ What each table is, who writes it, and which endpoints touch it.
 | | C9 Restaurant List | 13, 14, 17/18 |
 | | C10 Restaurant Detail | 15, 19, 17/18 |
 | | C11 Food Details | 20 |
-| | C12 Checkout | 9, 24, 53, 54 (online only, best-effort) |
+| | C12 Checkout | 9, 24 |
 | | C13 Add Address | 10 |
-| | C14 Order Detail | 26, 27, 28, 53, 54 (Complete/Retry Payment) |
+| | C14 Order Detail | 26, 27, 28 |
 | | C15 Edit Profile | 8 |
 | | C16 Address List | 9, 11, 12 |
 | | C17 Favorites | 16, 18 |
@@ -369,13 +326,11 @@ What each table is, who writes it, and which endpoints touch it.
 | | D9 Profile | 37, 39, 6 |
 | Admin | A1 Splash | 7 |
 | | A2 Login | 4 |
-| | A4 Dashboard | 44, 64 |
-| | A5 Restaurants (+ reject dialog, commission edit) | 45, 46, 47, 63 |
+| | A4 Dashboard | 44 |
+| | A5 Restaurants (+ reject dialog) | 45, 46, 47 |
 | | A6 Users | 48, 49 |
 | | A7 Delivery | 50, 51 |
 | | A8 Orders | 52 |
-| | A9 Coupons | 53, 55, 56, 57 |
-| | A10 Banners | 58, 59, 60, 61, 62 |
 | | Rail · Log out | 6 |
 
 ---
@@ -408,7 +363,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 21 | GET owner foods | foods R |
 | 22 | POST food | foods I |
 | 23 | PATCH availability | foods U (`is_available`) |
-| 24 | POST orders | restaurants R · business_hours R · addresses R · foods R · food_variants R · food_addons R · coupons R U (`FOR UPDATE`, `times_used` + 1, optional) · orders I · order_items I · order_item_addons I · order_status_history I (T) |
+| 24 | POST orders | restaurants R · business_hours R · addresses R · foods R · food_variants R · food_addons R · orders I · order_items I · order_item_addons I · order_status_history I (T) |
 | 25 | GET orders | orders R · order_items R · order_item_addons R · restaurants R · delivery_partners ⋈ users R |
 | 26 | GET order | as #25 + order_status_history R |
 | 27 | POST cancel | orders U (`status`, `cancellation_reason`; T stamps `cancelled_at` and `cancelled_by`) · order_status_history I (T) |
@@ -431,7 +386,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | P1/P2 | GET shifts | shifts R · shift_bookings R |
 | P3 | POST book | shift_bookings I (T updates `shifts.booked_count`) |
 | P4 | POST cancel | shift_bookings U (`status`, `cancelled_at`; T updates `shifts.booked_count`) |
-| 44 | GET stats | admin_dashboard_stats R (← users, restaurants, orders, delivery_partners, commission) · restaurants R ⋈ users R (`top_restaurants`) |
+| 44 | GET stats | admin_dashboard_stats R (← users, restaurants, orders, delivery_partners) |
 | 45 | GET admin restaurants | restaurants R |
 | 46 | POST approve | restaurants U (`approval_status`, `reviewed_by`, `reviewed_at`) · admin_audit_logs I |
 | 47 | POST reject | restaurants U (+ `rejection_reason`) · admin_audit_logs I |
@@ -440,23 +395,6 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 50 | GET admin partners | delivery_partners R ⋈ users R |
 | 51 | POST verify | delivery_partners U (`is_verified`, `verified_by`, `verified_at`; `status` → offline on unverify) · admin_audit_logs I |
 | 52 | GET admin orders | orders R ⋈ restaurants R ⋈ users R |
-| 53 | GET coupons | coupons R (active, currently valid) |
-| 54 | POST validate coupon | coupons R (unlocked preview; `FOR UPDATE` only when #24 consumes it) |
-| 55 | GET admin coupons | coupons R |
-| 56 | POST coupon | coupons I · admin_audit_logs I |
-| 57 | PATCH coupon | coupons U · admin_audit_logs I |
-| 58 | GET banners | banners R (active, `sort_order`) |
-| 59 | GET admin banners | banners R |
-| 60 | POST banner | banners I · admin_audit_logs I |
-| 61 | PATCH banner | banners U · admin_audit_logs I |
-| 62 | DELETE banner | banners D · admin_audit_logs I |
-| 63 | PATCH commission | restaurants U (`commission_rate_percent`) · admin_audit_logs I |
-| 64 | GET admin top restaurants | restaurants R ⋈ users R (owner phone) ⋈ orders R (delivered count) |
-| 65 | POST banner image | no DB write — uploads to Supabase Storage, returns a `url` for #60/#61 |
-| 66 | POST firebase | users R I/U (`is_phone_verified`, `last_login_at`) · refresh_tokens I. No `otp_requests` row — Firebase verifies the SMS code itself. |
-| 67 | POST payments create | orders R U (lock, FOR UPDATE) · payments R (resume pending) I |
-| 68 | POST payments confirm | orders R U (`payment_status`) · payments R U (`status`, `paid_at`, `provider_payment_id`) |
-| 69 | POST payments webhook | payment_webhook_events I (dedupe) · payments R U · orders U (`payment_status`) |
 
 ---
 
@@ -606,7 +544,7 @@ flowchart TD
 | P3 | High | **Enforce roles on the server** for every endpoint. The restaurant and rider apps do no role check. | Any logged-in account could call the partner or rider endpoints |
 | P4 | High | **Gate actions on approval and verification on the server**: switch on, order acceptance, rider online, job accept. The apps don't gate them. | The DB refuses a pending restaurant's switch and an unverified rider going online, but job acceptance still needs a server check |
 | P5 | Medium | Add an `idempotency_key` to `POST /orders/` from the app, and return the existing order on a retry. | The schema already supports it, and it prevents double orders on a flaky network |
-| P6 | Done | ~~Add the missing online-payment flow~~ — built: `payments` rows, Razorpay (create/confirm/webhook, §2.9 #67-69), Checkout + Order Detail's Complete/Retry Payment, an unpaid order hidden from the restaurant. | Refunds (`payment_refunds`) and an admin payments view are still open |
+| P6 | Medium | Add the missing online-payment flow: `payments` rows, a gateway screen, and webhook handling. | "Pay Online" currently skips payment entirely |
 | P7 | Medium | Write `admin_audit_logs` in every admin action. | The table exists, but nothing writes to it |
 | P8 | Medium | Add pagination to every admin list and the restaurant order list. | The old endpoints return one page only |
 | P9 | Low | Use one shared "order card" serializer with role-based fields (customer phone visible only to the restaurant, the assigned rider and admins). | The same order is shown in four apps |

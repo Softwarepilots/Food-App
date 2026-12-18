@@ -1,17 +1,34 @@
-from uuid import UUID
+import asyncio
+from uuid import UUID, uuid4
 
+from fastapi import UploadFile
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import set_actor
-from app.core.exceptions import Conflict, NotFound, PermissionDenied
+from app.core.exceptions import Conflict, NotFound, PermissionDenied, ValidationFailed
+from app.core.rate_limit import hit
 from app.core.responses import Page
 from app.modules.admin.models import AdminAuditLog
 from app.modules.auth.models import User
 from app.modules.orders import repository as orders_repo
 from app.modules.orders import service as orders_service
 from app.modules.orders.schemas import OrderOut
+from app.modules.restaurants import storage
+from app.modules.restaurants.service import read_document
 from app.modules.riders import repository as repo
-from app.modules.riders.schemas import AdminPartnerOut, PartnerCreateIn, PartnerOut, PartnerStatusPatch
+from app.modules.riders.schemas import (
+    AdminPartnerOut,
+    AdminRiderDocumentOut,
+    AdminRiderKycOut,
+    BankAccountIn,
+    BankAccountOut,
+    PartnerCreateIn,
+    PartnerOut,
+    PartnerStatusPatch,
+    RiderDocumentOut,
+)
 
 
 async def my_profile(db: AsyncSession, rider: User) -> PartnerOut:
@@ -22,9 +39,89 @@ async def my_profile(db: AsyncSession, rider: User) -> PartnerOut:
     return PartnerOut(**row)
 
 
+async def my_documents(db: AsyncSession, rider: User) -> list[RiderDocumentOut]:
+    """#58: what's uploaded so far, so a half-finished Setup continues where it stopped."""
+    return [RiderDocumentOut(**d) for d in await repo.documents_of(db, rider.id)]
+
+
+async def _require_unverified(db: AsyncSession, rider: User) -> None:
+    # An admin verified these exact files and this account; swapping them afterwards would
+    # put unchecked ones behind a verified badge.
+    profile = await repo.partner_of(db, rider.id)
+    if profile and profile["is_verified"]:
+        raise Conflict("Your profile is already verified. Contact support to change this.")
+
+
+async def upload_document(
+    db: AsyncSession, redis: Redis, rider: User, document_type: str, file: UploadFile
+) -> RiderDocumentOut:
+    """#59. Comes before #38 (the profile), so it only needs the account."""
+    await _require_unverified(db, rider)
+    # Per rider, not per IP: phones on mobile data share IPs (CGNAT).
+    await hit(redis, f"rider-doc-upload:user:{rider.id}", 30, 3600)
+    data, content_type, ext = await read_document(file)
+    if document_type == "selfie" and content_type == "application/pdf":
+        raise ValidationFailed("The selfie must be a photo.", {"file": ["Take a photo."]})
+
+    path = f"riders/{rider.id}/{document_type}/{uuid4()}.{ext}"
+    await storage.upload(path, data, content_type)
+    try:
+        old_path = await repo.document_path_for_update(db, rider.id, document_type)
+        row = await repo.save_document(
+            db,
+            {
+                "user_id": rider.id,
+                "document_type": document_type,
+                "storage_bucket": settings.supabase_documents_bucket,
+                "storage_path": path,
+                "original_filename": (file.filename or "")[:255] or None,
+                "content_type": content_type,
+                "file_size_bytes": len(data),
+            },
+        )
+        await db.commit()
+    except BaseException:
+        await db.rollback()
+        await storage.remove(path)  # no row points at it
+        raise
+    if old_path:
+        await storage.remove(old_path)  # after commit: a failed write must keep the old file
+    return RiderDocumentOut(**row)
+
+
+async def save_bank_account(db: AsyncSession, rider: User, body: BankAccountIn) -> BankAccountOut:
+    """#60: where earnings are paid. The full number is never sent back."""
+    await _require_unverified(db, rider)
+    await repo.save_bank_account(db, rider.id, body.account_number, body.ifsc_code)
+    await db.commit()
+    return BankAccountOut(account_last4=body.account_number[-4:], ifsc_code=body.ifsc_code)
+
+
+async def _require_setup_complete(db: AsyncSession, rider: User) -> None:
+    have = {d["document_type"] for d in await repo.documents_of(db, rider.id)}
+    missing = []
+    if not have & {"aadhaar", "voter_id"}:
+        missing.append("Aadhaar or Voter ID")
+    for kind, label in (
+        ("pan_card", "PAN card"),
+        ("driving_licence", "driving licence"),
+        ("selfie", "selfie"),
+    ):
+        if kind not in have:
+            missing.append(label)
+    if missing:
+        raise ValidationFailed(f"Still needed: {', '.join(missing)}.", {"documents": missing})
+    if not await repo.has_bank_account(db, rider.id):
+        raise ValidationFailed("Add your bank account.", {"bank_account": ["Required."]})
+
+
 async def create_profile(db: AsyncSession, rider: User, body: PartnerCreateIn) -> PartnerOut:
-    """#38. A new rider starts offline and unverified; delivery_partners_verified_to_work keeps
-    them offline until an admin verifies (#51)."""
+    """#38, the last step of Setup: refused until the documents (#59) and bank account (#60) are in.
+    A new rider starts offline and unverified; delivery_partners_verified_to_work keeps them
+    offline until an admin verifies (#51)."""
+    if await repo.partner_of(db, rider.id):
+        raise Conflict("You already have a rider profile.")
+    await _require_setup_complete(db, rider)
     row = await repo.create_partner(db, rider.id, body.vehicle_type, body.vehicle_number, body.license_number)
     if row is None:
         raise Conflict("You already have a rider profile.")
@@ -154,3 +251,22 @@ async def set_verified(
         await db.commit()
     # Same value again: nothing changes and no audit row (a double click isn't a decision).
     return AdminPartnerOut(**await repo.admin_partner(db, rider_id))
+
+
+async def admin_kyc(db: AsyncSession, rider_id: UUID) -> AdminRiderKycOut:
+    """#61: the rider's files with links that expire, licence number and bank account."""
+    kyc = await repo.kyc_of(db, rider_id)
+    if kyc is None:
+        raise NotFound("Rider not found.")
+
+    async def out(d: dict) -> AdminRiderDocumentOut:
+        path = d["storage_path"]
+        url = await storage.signed_url(path)
+        # Our own name: several riders' files end up in the same downloads folder.
+        name = f"{d['document_type']}-{str(rider_id)[:8]}.{path.rsplit('.', 1)[-1]}"
+        return AdminRiderDocumentOut(
+            **d, file_url=url, download_url=f"{url}&download={name}" if url else None
+        )
+
+    docs = await asyncio.gather(*(out(d) for d in await repo.documents_of(db, rider_id)))
+    return AdminRiderKycOut(**kyc, documents=docs)

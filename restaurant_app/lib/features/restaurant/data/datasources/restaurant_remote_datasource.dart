@@ -3,7 +3,9 @@ import 'package:dio/dio.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../models/business_hours_model.dart';
+import '../models/restaurant_document_model.dart';
 import '../models/restaurant_model.dart';
 
 class RestaurantRemoteDataSource {
@@ -93,6 +95,38 @@ class RestaurantRemoteDataSource {
       data: {'entries': [for (final e in entries) e.toJson()]},
     );
     return _parseHours(res.data!);
+  });
+
+  /// #53 GET /restaurants/{id}/documents/ → the owner's FSSAI / PAN / GSTIN documents
+  /// (`restaurant_documents` rows) with short-lived signed `file_url`s.
+  Future<List<RestaurantDocumentModel>> getDocuments(String restaurantId) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.restaurantDocuments(restaurantId));
+    return (res.data!['data'] as List<dynamic>)
+        .map((json) => RestaurantDocumentModel.fromJson(json as Map<String, dynamic>))
+        .toList();
+  });
+
+  /// #54 POST /restaurants/{id}/documents/ (multipart: document_type, document_number,
+  /// expiry_date for FSSAI, file) → the stored document, `pending` admin review.
+  /// The server keeps the file in the private Supabase bucket and upserts one row per type,
+  /// so uploading the same type again replaces it. Bad number/file/expiry → [ValidationException].
+  Future<RestaurantDocumentModel> uploadDocument(String restaurantId, DocumentUpload upload) => apiCall(() async {
+    final expiry = upload.expiryDate;
+    final form = FormData.fromMap({
+      'document_type': upload.type.apiValue,
+      'document_number': upload.documentNumber.trim().toUpperCase(),
+      if (expiry != null)
+        'expiry_date':
+            '${expiry.year.toString().padLeft(4, '0')}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}',
+      // The server checks the file's bytes, so no content type is sent.
+      'file': MultipartFile.fromBytes(upload.file.bytes, filename: upload.file.fileName),
+    });
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.restaurantDocuments(restaurantId),
+      data: form,
+      options: Options(sendTimeout: AppConstants.uploadTimeout, receiveTimeout: AppConstants.uploadTimeout),
+    );
+    return RestaurantDocumentModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
   static List<BusinessHoursEntry> _parseHours(Map<String, dynamic> body) => (body['data'] as List<dynamic>)

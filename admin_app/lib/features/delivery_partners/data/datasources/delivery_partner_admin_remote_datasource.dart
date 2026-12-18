@@ -4,6 +4,7 @@ import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/delivery_partner_admin_model.dart';
+import '../models/rider_kyc_model.dart';
 
 class DeliveryPartnerAdminRemoteDataSource {
   DeliveryPartnerAdminRemoteDataSource(this._dio);
@@ -34,6 +35,15 @@ class DeliveryPartnerAdminRemoteDataSource {
         previous: meta?['previous'] as String?,
       ),
     );
+  });
+
+  /// #61 GET /delivery/admin/partners/{id}/documents/ → the Setup files with links that expire,
+  /// the licence number and the bank account.
+  Future<RiderKycModel> getKyc(String partnerId) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.partnerDocuments(partnerId),
+    );
+    return RiderKycModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
   /// #51 POST /delivery/admin/partners/{id}/verify/ `{ is_verified }` → the updated row.
