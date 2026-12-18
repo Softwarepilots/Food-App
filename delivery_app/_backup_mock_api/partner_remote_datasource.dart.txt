@@ -1,0 +1,40 @@
+import '../../../../core/mock/mock_db.dart';
+import '../models/partner_profile_model.dart';
+
+class PartnerRemoteDataSource {
+  /// Returns `null` when the partner hasn't created their profile yet.
+  Future<PartnerProfileModel?> getProfile() async {
+    await simulateLatency();
+    final profile = MockDb.profile;
+    return profile == null ? null : PartnerProfileModel.fromJson(profile);
+  }
+
+  Future<PartnerProfileModel> createProfile({
+    required String vehicleType,
+    required String vehicleNumber,
+    required String licenseNumber,
+  }) async {
+    await simulateLatency();
+    final profile = {
+      'id': newMockId('dp'),
+      'full_name': MockDb.user['full_name'],
+      'phone_number': MockDb.user['phone_number'],
+      'vehicle_type': vehicleType,
+      'vehicle_number': vehicleNumber,
+      'license_number': licenseNumber,
+      'status': 'offline',
+      'is_verified': false,
+      'rating_avg': 0,
+      'total_deliveries': 0,
+      'created_at': DateTime.now().toIso8601String(),
+    };
+    MockDb.profile = profile;
+    return PartnerProfileModel.fromJson(profile);
+  }
+
+  Future<PartnerProfileModel> updateStatus(String status) async {
+    await simulateLatency();
+    final profile = MockDb.profile!..['status'] = status;
+    return PartnerProfileModel.fromJson(profile);
+  }
+}

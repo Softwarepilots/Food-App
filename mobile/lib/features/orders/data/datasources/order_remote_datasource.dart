@@ -1,81 +1,99 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/order_model.dart';
 
+/// Customer orders: #24-#28.
 class OrderRemoteDataSource {
-  final Dio _dio;
-
   OrderRemoteDataSource(this._dio);
 
+  final Dio _dio;
+
+  /// #24 POST /orders/ → the new order. Only ids and quantities are sent; the server
+  /// prices everything. Resending the same [idempotencyKey] returns the first order
+  /// (200) instead of placing a second one.
   Future<OrderModel> createOrder({
     required String restaurantId,
     required String addressId,
     required List<Map<String, dynamic>> items,
     required String paymentMethod,
     String? notes,
-  }) async {
-    try {
-      final response = await _dio.post(ApiConstants.orders, data: {
+    String? idempotencyKey,
+  }) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.orders,
+      data: {
         'restaurant_id': restaurantId,
-        'delivery_address_id': addressId,
-        'items': items,
+        'address_id': addressId,
         'payment_method': paymentMethod,
-        if (notes != null && notes.isNotEmpty) 'notes': notes,
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        'idempotency_key': ?idempotencyKey,
+        'items': items,
+      },
+    );
+    return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #25 GET /orders/?page=N → the caller's own orders, newest first, with item lines
+  /// and the rider's name and phone once one is assigned.
+  Future<PaginatedResult<OrderModel>> getOrders({int page = 1}) =>
+      apiCall(() async {
+        final res = await _dio.get<Map<String, dynamic>>(
+          ApiEndpoints.orders,
+          queryParameters: {'page': page},
+        );
+        final items = (res.data!['data'] as List<dynamic>)
+            .map((json) => OrderModel.fromJson(json as Map<String, dynamic>))
+            .toList();
+        final meta = res.data!['meta'] as Map<String, dynamic>? ?? const {};
+        return PaginatedResult(
+          items: items,
+          meta: ApiMeta(
+            count: meta['count'] as int? ?? items.length,
+            next: meta['next'] as String?,
+            previous: meta['previous'] as String?,
+          ),
+        );
       });
-      return OrderModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
 
-  Future<PaginatedResult<OrderModel>> getOrders({int page = 1}) async {
-    try {
-      final response = await _dio.get(ApiConstants.orders, queryParameters: {'page': page});
-      return PaginatedResult.fromJson(
-        response.data as Map<String, dynamic>,
-        (json) => OrderModel.fromJson(json),
-      );
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #26 GET /orders/{id}/ → one of the caller's orders (another customer's id is a 404).
+  Future<OrderModel> getOrderDetail(String id) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.order(id));
+    return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
 
-  Future<OrderModel> getOrderDetail(String id) async {
-    try {
-      final response = await _dio.get(ApiConstants.orderDetail(id));
-      return OrderModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
-
-  Future<OrderModel> cancelOrder(String id, {String? reason}) async {
-    try {
-      final response = await _dio.post(ApiConstants.orderCancel(id), data: {
-        if (reason != null && reason.isNotEmpty) 'reason': reason,
+  /// #27 POST /orders/{id}/cancel/ → the cancelled order. Only while placed or accepted;
+  /// later the server answers 409.
+  Future<OrderModel> cancelOrder(String id, {String? reason}) =>
+      apiCall(() async {
+        final res = await _dio.post<Map<String, dynamic>>(
+          ApiEndpoints.cancelOrder(id),
+          data: {
+            if (reason != null && reason.trim().isNotEmpty)
+              'reason': reason.trim(),
+          },
+        );
+        return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
       });
-      return OrderModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
 
+  /// #28 POST /orders/{id}/review/ `{ rating, delivery_rating?, comment? }`. Only for a
+  /// delivered order (else 409); resubmitting replaces the same review.
   Future<void> submitReview(
     String orderId, {
     required int rating,
     String? comment,
     int? deliveryRating,
-  }) async {
-    try {
-      await _dio.post(ApiConstants.orderReview(orderId), data: {
+  }) => apiCall(() async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.orderReview(orderId),
+      data: {
         'rating': rating,
-        if (comment != null && comment.isNotEmpty) 'comment': comment,
-        if (deliveryRating != null) 'delivery_rating': deliveryRating,
-      });
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+        'delivery_rating': ?deliveryRating,
+        if (comment != null && comment.trim().isNotEmpty)
+          'comment': comment.trim(),
+      },
+    );
+  });
 }

@@ -15,6 +15,7 @@ class OrderRepositoryImpl implements OrderRepository {
     required List<Map<String, dynamic>> items,
     required String paymentMethod,
     String? notes,
+    String? idempotencyKey,
   }) {
     return _remoteDataSource.createOrder(
       restaurantId: restaurantId,
@@ -22,20 +23,34 @@ class OrderRepositoryImpl implements OrderRepository {
       items: items,
       paymentMethod: paymentMethod,
       notes: notes,
+      idempotencyKey: idempotencyKey,
     );
   }
 
   @override
-  Future<PaginatedResult<OrderModel>> getOrders({int page = 1}) => _remoteDataSource.getOrders(page: page);
+  Future<PaginatedResult<OrderModel>> getOrders({int page = 1}) =>
+      _remoteDataSource.getOrders(page: page);
 
   @override
-  Future<OrderModel> getOrderDetail(String id) => _remoteDataSource.getOrderDetail(id);
+  Future<OrderModel> getOrderDetail(String id) =>
+      _remoteDataSource.getOrderDetail(id);
 
   @override
-  Future<OrderModel> cancelOrder(String id, {String? reason}) => _remoteDataSource.cancelOrder(id, reason: reason);
+  Future<OrderModel> cancelOrder(String id, {String? reason}) =>
+      _remoteDataSource.cancelOrder(id, reason: reason);
 
   @override
-  Future<void> submitReview(String orderId, {required int rating, String? comment, int? deliveryRating}) {
-    return _remoteDataSource.submitReview(orderId, rating: rating, comment: comment, deliveryRating: deliveryRating);
+  Future<void> submitReview(
+    String orderId, {
+    required int rating,
+    String? comment,
+    int? deliveryRating,
+  }) {
+    return _remoteDataSource.submitReview(
+      orderId,
+      rating: rating,
+      comment: comment,
+      deliveryRating: deliveryRating,
+    );
   }
 }

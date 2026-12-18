@@ -13,7 +13,15 @@ DateTime _parseDate(dynamic value) {
 
 /// The set of statuses an order can move through, matching the backend's
 /// `Order.status` choices field.
-enum OrderStatus { placed, accepted, preparing, readyForPickup, outForDelivery, delivered, cancelled }
+enum OrderStatus {
+  placed,
+  accepted,
+  preparing,
+  readyForPickup,
+  outForDelivery,
+  delivered,
+  cancelled,
+}
 
 OrderStatus _parseStatus(String? value) {
   switch (value) {
@@ -93,18 +101,29 @@ class OrderItemModel extends Equatable {
   });
 
   factory OrderItemModel.fromJson(Map<String, dynamic> json) => OrderItemModel(
-        id: json['id'] as String,
-        foodName: json['food_name'] as String? ?? '',
-        variantName: json['variant_name'] as String?,
-        addonNames: (json['addon_names'] as List<dynamic>? ?? []).map((e) => e.toString()).toList(),
-        quantity: json['quantity'] as int? ?? 1,
-        unitPrice: _parseDecimal(json['unit_price']),
-        lineTotal: _parseDecimal(json['line_total']),
-        notes: json['notes'] as String?,
-      );
+    id: json['id'] as String,
+    foodName: json['food_name'] as String? ?? '',
+    variantName: json['variant_name'] as String?,
+    addonNames: (json['addon_names'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList(),
+    quantity: json['quantity'] as int? ?? 1,
+    unitPrice: _parseDecimal(json['unit_price']),
+    lineTotal: _parseDecimal(json['line_total']),
+    notes: json['notes'] as String?,
+  );
 
   @override
-  List<Object?> get props => [id, foodName, variantName, addonNames, quantity, unitPrice, lineTotal, notes];
+  List<Object?> get props => [
+    id,
+    foodName,
+    variantName,
+    addonNames,
+    quantity,
+    unitPrice,
+    lineTotal,
+    notes,
+  ];
 }
 
 class OrderModel extends Equatable {
@@ -153,51 +172,64 @@ class OrderModel extends Equatable {
   });
 
   factory OrderModel.fromJson(Map<String, dynamic> json) => OrderModel(
-        id: json['id'] as String,
-        orderNumber: json['order_number'] as String? ?? (json['id'] as String).substring(0, 8).toUpperCase(),
-        restaurantId: json['restaurant_id'] as String? ?? json['restaurant']?['id'] as String? ?? '',
-        restaurantName: json['restaurant_name'] as String? ?? json['restaurant']?['name'] as String? ?? '',
-        restaurantImageUrl: json['restaurant_image_url'] as String?,
-        items: (json['items'] as List<dynamic>? ?? []).map((e) => OrderItemModel.fromJson(e as Map<String, dynamic>)).toList(),
-        deliveryAddressText: json['delivery_address_text'] as String? ?? '',
-        status: _parseStatus(json['status'] as String?),
-        paymentStatus: json['payment_status'] as String? ?? 'pending',
-        paymentMethod: json['payment_method'] as String? ?? 'cod',
-        subtotal: _parseDecimal(json['subtotal']),
-        deliveryFee: _parseDecimal(json['delivery_fee']),
-        taxAmount: _parseDecimal(json['tax_amount']),
-        discountAmount: _parseDecimal(json['discount_amount']),
-        totalAmount: _parseDecimal(json['total_amount']),
-        notes: json['notes'] as String?,
-        createdAt: _parseDate(json['created_at']),
-        estimatedDeliveryAt: json['estimated_delivery_at'] != null ? _parseDate(json['estimated_delivery_at']) : null,
-        deliveryPartnerName: json['delivery_partner_name'] as String?,
-        deliveryPartnerPhone: json['delivery_partner_phone'] as String?,
-      );
+    id: json['id'] as String,
+    orderNumber:
+        json['order_number'] as String? ??
+        (json['id'] as String).substring(0, 8).toUpperCase(),
+    restaurantId:
+        json['restaurant_id'] as String? ??
+        json['restaurant']?['id'] as String? ??
+        '',
+    restaurantName:
+        json['restaurant_name'] as String? ??
+        json['restaurant']?['name'] as String? ??
+        '',
+    restaurantImageUrl: json['restaurant_image_url'] as String?,
+    items: (json['items'] as List<dynamic>? ?? [])
+        .map((e) => OrderItemModel.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    deliveryAddressText: json['delivery_address_text'] as String? ?? '',
+    status: _parseStatus(json['status'] as String?),
+    paymentStatus: json['payment_status'] as String? ?? 'pending',
+    paymentMethod: json['payment_method'] as String? ?? 'cod',
+    subtotal: _parseDecimal(json['subtotal']),
+    deliveryFee: _parseDecimal(json['delivery_fee']),
+    taxAmount: _parseDecimal(json['tax_amount']),
+    discountAmount: _parseDecimal(json['discount_amount']),
+    totalAmount: _parseDecimal(json['total_amount']),
+    notes: json['notes'] as String?,
+    createdAt: _parseDate(json['created_at']),
+    estimatedDeliveryAt: json['estimated_delivery_at'] != null
+        ? _parseDate(json['estimated_delivery_at'])
+        : null,
+    deliveryPartnerName: json['delivery_partner_name'] as String?,
+    deliveryPartnerPhone: json['delivery_partner_phone'] as String?,
+  );
 
-  bool get canCancel => status == OrderStatus.placed || status == OrderStatus.accepted;
+  bool get canCancel =>
+      status == OrderStatus.placed || status == OrderStatus.accepted;
 
   @override
   List<Object?> get props => [
-        id,
-        orderNumber,
-        restaurantId,
-        restaurantName,
-        restaurantImageUrl,
-        items,
-        deliveryAddressText,
-        status,
-        paymentStatus,
-        paymentMethod,
-        subtotal,
-        deliveryFee,
-        taxAmount,
-        discountAmount,
-        totalAmount,
-        notes,
-        createdAt,
-        estimatedDeliveryAt,
-        deliveryPartnerName,
-        deliveryPartnerPhone,
-      ];
+    id,
+    orderNumber,
+    restaurantId,
+    restaurantName,
+    restaurantImageUrl,
+    items,
+    deliveryAddressText,
+    status,
+    paymentStatus,
+    paymentMethod,
+    subtotal,
+    deliveryFee,
+    taxAmount,
+    discountAmount,
+    totalAmount,
+    notes,
+    createdAt,
+    estimatedDeliveryAt,
+    deliveryPartnerName,
+    deliveryPartnerPhone,
+  ];
 }

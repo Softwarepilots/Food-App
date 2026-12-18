@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/providers/core_providers.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../data/datasources/menu_remote_datasource.dart';
 import '../../data/models/food_model.dart';
 import '../../data/repositories/menu_repository_impl.dart';

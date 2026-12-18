@@ -1,0 +1,193 @@
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.deps import get_db, require_role
+from app.core.rate_limit import client_ip
+from app.core.responses import Page, ok, page_meta, page_params
+from app.modules.auth.models import User
+from app.modules.restaurants import service
+from app.modules.restaurants.schemas import (
+    BusinessHoursIn,
+    RestaurantCreateIn,
+    RestaurantRejectIn,
+    RestaurantStatusPatch,
+)
+
+router = APIRouter(tags=["restaurants"])
+owner_only = require_role("restaurant_owner")
+admin_only = require_role("admin")
+# C1: customer endpoints refuse other roles on the server, not just in the app.
+customer_only = require_role("customer")
+
+# Remaining endpoints added as each screen is wired:
+# #15 detail, #16 favorites list
+
+
+@router.get("/restaurants/mine/")
+async def my_restaurants(owner: User = Depends(owner_only), db: AsyncSession = Depends(get_db)):
+    """#31: the owner's restaurant as a list (0 or 1 items; the app uses item 0)."""
+    return ok(await service.list_mine(db, owner))
+
+
+@router.post("/restaurants/", status_code=201)
+async def create_restaurant(
+    body: RestaurantCreateIn, owner: User = Depends(owner_only), db: AsyncSession = Depends(get_db)
+):
+    """#32: Setup screen. Creates the owner's restaurant as pending admin approval."""
+    return ok(await service.create(db, owner, body))
+
+
+@router.get("/restaurants/{restaurant_id}/dashboard/")
+async def dashboard(
+    restaurant_id: UUID, owner: User = Depends(owner_only), db: AsyncSession = Depends(get_db)
+):
+    """#33: R6 Dashboard figures for today (Asia/Kolkata). Another owner's id gives 404."""
+    return ok(await service.dashboard(db, owner, restaurant_id))
+
+
+@router.patch("/restaurants/{restaurant_id}/status/")
+async def patch_status(
+    restaurant_id: UUID,
+    body: RestaurantStatusPatch,
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#34: Accepting-orders switch on R10 Settings and R6 Dashboard.
+    Only turns on for an approved, active restaurant; otherwise 409 conflict.
+    """
+    return ok(await service.set_status(db, owner, restaurant_id, body.is_accepting_orders))
+
+
+@router.get("/restaurants/{restaurant_id}/business-hours/")
+async def get_business_hours(
+    restaurant_id: UUID, owner: User = Depends(owner_only), db: AsyncSession = Depends(get_db)
+):
+    """#35: R11 weekly hours, Monday (0) first. Missing days mean closed."""
+    return ok(await service.get_business_hours(db, owner, restaurant_id))
+
+
+@router.put("/restaurants/{restaurant_id}/business-hours/")
+async def put_business_hours(
+    restaurant_id: UUID,
+    body: BusinessHoursIn,
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#36: R11 Save hours. Replaces the whole week (exactly 7 days) and returns it."""
+    return ok(await service.replace_business_hours(db, owner, restaurant_id, body))
+
+
+# ---------- admin: A5 approvals ----------
+@router.get("/restaurants/admin/all/")
+async def admin_all(
+    request: Request,
+    approval_status: Literal["pending", "approved", "rejected"] | None = None,
+    page: Page = Depends(page_params),
+    _: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#45: every restaurant, newest first, optionally filtered by approval status."""
+    rows, total = await service.admin_list(db, page, approval_status)
+    return ok(rows, page_meta(request, page, total))
+
+
+@router.post("/restaurants/{restaurant_id}/approve/")
+async def approve(
+    restaurant_id: UUID,
+    request: Request,
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#46: pending -> approved (else 409). The owner can then switch on ordering. Audited."""
+    return ok(await service.review(db, admin, restaurant_id, "approved", None, client_ip(request)))
+
+
+@router.post("/restaurants/{restaurant_id}/reject/")
+async def reject(
+    restaurant_id: UUID,
+    body: RestaurantRejectIn,
+    request: Request,
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#47: pending -> rejected with a reason (else 409). Audited."""
+    return ok(await service.review(db, admin, restaurant_id, "rejected", body.reason, client_ip(request)))
+
+
+# ---------- customer: C5 Home ----------
+@router.get("/restaurants/")
+async def browse(
+    request: Request,
+    search: str | None = Query(None, max_length=100),
+    category: str | None = Query(None, max_length=100),
+    cuisine: str | None = Query(None, max_length=100),
+    city: str | None = Query(None, max_length=100),
+    only_open: bool = False,
+    veg: Literal["veg", "non_veg"] | None = None,
+    lat: float | None = Query(None, ge=-90, le=90),
+    lng: float | None = Query(None, ge=-180, le=180),
+    page: Page = Depends(page_params),
+    customer: User = Depends(customer_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#13: approved, active restaurants, best rated first, with is_open_now and is_favorite."""
+    cards, total = await service.browse(
+        db,
+        customer,
+        page,
+        search=(search or "").strip() or None,
+        category=category or None,
+        cuisine=cuisine or None,
+        city=city or None,
+        only_open=only_open,
+        veg=veg,
+        lat=lat,
+        lng=lng,
+    )
+    return ok(cards, page_meta(request, page, total))
+
+
+@router.get("/restaurants/categories/")
+async def categories(_: User = Depends(customer_only), db: AsyncSession = Depends(get_db)):
+    """#14: category chips, in sort_order."""
+    return ok(await service.categories(db))
+
+
+@router.post("/restaurants/{restaurant_id}/favorite/")
+async def add_favorite(
+    restaurant_id: UUID, customer: User = Depends(customer_only), db: AsyncSession = Depends(get_db)
+):
+    """#17: save a restaurant (repeat calls are fine)."""
+    return ok(await service.set_favorite(db, customer, restaurant_id, True))
+
+
+@router.delete("/restaurants/{restaurant_id}/favorite/")
+async def remove_favorite(
+    restaurant_id: UUID, customer: User = Depends(customer_only), db: AsyncSession = Depends(get_db)
+):
+    """#18: unsave a restaurant (repeat calls are fine)."""
+    return ok(await service.set_favorite(db, customer, restaurant_id, False))
+
+
+@router.get("/restaurants/favorites/")
+async def favorites(
+    request: Request,
+    page: Page = Depends(page_params),
+    customer: User = Depends(customer_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#16: C17 Favorites, most recently saved first."""
+    cards, total = await service.favorites(db, customer, page)
+    return ok(cards, page_meta(request, page, total))
+
+
+# Declared after /restaurants/mine/, /categories/ and /favorites/: FastAPI matches in order.
+@router.get("/restaurants/{restaurant_id}/")
+async def restaurant_detail(
+    restaurant_id: UUID, customer: User = Depends(customer_only), db: AsyncSession = Depends(get_db)
+):
+    """#15: C10 Restaurant Detail header. Only approved, active restaurants (else 404)."""
+    return ok(await service.detail(db, customer, restaurant_id))

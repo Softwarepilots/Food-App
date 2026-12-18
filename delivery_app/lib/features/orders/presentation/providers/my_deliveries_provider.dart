@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../data/models/order_model.dart';
+import '../../../profile/presentation/providers/partner_provider.dart';
 import 'available_orders_provider.dart';
 
 class MyDeliveriesState extends Equatable {
@@ -46,10 +49,20 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
   }
 
   Future<void> markDelivered(String orderId) async {
-    final updated = await ref.read(deliveryOrderRemoteDataSourceProvider).markDelivered(orderId);
+    final OrderModel updated;
+    try {
+      updated = await ref.read(deliveryOrderRemoteDataSourceProvider).markDelivered(orderId);
+    } catch (_) {
+      // e.g. 409: an admin cancelled it meanwhile. Reload so the card shows the real status.
+      unawaited(refresh());
+      rethrow;
+    }
     state = state.copyWith(
       orders: [for (final order in state.orders) if (order.id == orderId) updated else order],
     );
+    // The server put the rider back online with one more delivery: the board resumes
+    // and the Profile switch unlocks.
+    unawaited(ref.read(myPartnerProfileProvider.notifier).refresh());
   }
 }
 

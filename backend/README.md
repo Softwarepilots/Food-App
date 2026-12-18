@@ -1,49 +1,50 @@
-# Food Delivery Platform — Backend
+# Garuda API
 
-Django REST API backend. Clean architecture: `models -> repositories -> services -> serializers -> views`.
-See `apps/` for the domain apps and `config/` for project-wide configuration.
+FastAPI modular monolith for the four Flutter apps. Contract: `../docs/api-db/README.md`.
+Database: Supabase Postgres, schema owned by `migrations/` (never by SQLAlchemy `create_all`).
 
-## Local setup
+## Local setup (uv)
 
-1. Create and activate a virtual environment (from this `backend/` folder):
+```bash
+uv sync                       # creates .venv from uv.lock (Python 3.13)
+cp .env.example .env
 
-   ```
-   python -m venv .venv
-   .venv\Scripts\activate      # Windows
-   source .venv/bin/activate   # macOS/Linux
-   ```
+# Option A: everything in Docker (Postgres 15 + Redis + migrate + API + worker)
+docker compose up --build     # API on http://localhost:8000, docs on /docs
 
-2. Install dependencies:
+# Option B: only Postgres/Redis in Docker, API on the host with reload
+docker compose up -d postgres redis
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
+uv run arq app.workers.worker.WorkerSettings   # second terminal
+```
 
-   ```
-   pip install -r requirements/dev.txt
-   ```
+In local mode the OTP is printed to the API log (`DEV OTP for ...`).
 
-3. Copy `.env.example` to `.env` and fill in real values (Supabase `DATABASE_URL`, `SECRET_KEY`, etc.):
+## Tests and lint
 
-   ```
-   copy .env.example .env    # Windows
-   cp .env.example .env      # macOS/Linux
-   ```
+```bash
+uv run pytest                 # unit tests always run; integration tests skip without a DB
+# integration: a migrated throwaway DB + Redis db 15
+TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/garuda_test uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
 
-4. Verify the project loads:
+## Production (Supabase)
 
-   ```
-   python manage.py check
-   ```
+1. `.env.prod`: `ENVIRONMENT=production`, `DATABASE_URL` = Supabase **transaction pooler** (port 6543),
+   `MIGRATION_DATABASE_URL` = **direct** connection (port 5432), a random `JWT_SECRET`, `CORS_ORIGINS`.
+2. In Supabase, enable RLS on all `public` tables with no policies. Only the backend (table owner) can read them, and the public anon key can't.
+3. `docker compose -f docker-compose.prod.yml run --rm api alembic upgrade head`
+4. `docker compose -f docker-compose.prod.yml up -d --build` (put TLS certs in `./certs`).
 
-5. Run the dev server:
+## Layout rules
 
-   ```
-   python manage.py runserver
-   ```
+- `app/core/`: shared plumbing only (config, DB, Redis, security, errors, rate limit).
+- `app/modules/<area>/`: `router.py` (HTTP) → `service.py` (business rules) → `repository.py` (SQL).
+- New schema change: `uv run alembic revision -m "..."` and write SQL in `upgrade()`.
 
-`manage.py` defaults to `config.settings.dev`. Production entrypoints (`wsgi.py`/`asgi.py`) default to `config.settings.prod`. Override either with the `DJANGO_SETTINGS_MODULE` env var.
+## Status
 
-## Project layout
-
-- `config/` — settings (`base`/`dev`/`staging`/`prod`), root URLconf, WSGI/ASGI entrypoints.
-- `apps/common/` — shared infrastructure: pagination, standard response envelope, global exception handler. No domain models.
-- `apps/{accounts,restaurants,menu,cart,orders,payments,delivery,notifications}/` — one Django app per domain. Currently scaffolded with no models — models land in later modules.
-- `requirements/` — split `base` / `dev` / `prod` dependency sets.
-- `logs/`, `media/`, `static/` — runtime output directories (git-ignored except `.gitkeep`).
+Done: auth (#1–8), addresses (#9–12), admin users (#48–49), WebSocket order channel, worker.
+Next: restaurants, menu, orders, riders, admin approvals. Each module's `router.py` lists its endpoints.

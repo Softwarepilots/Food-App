@@ -12,7 +12,8 @@ class AuthResultModel {
     required this.refreshToken,
   });
 
-  factory AuthResultModel.fromJson(Map<String, dynamic> json) => AuthResultModel(
+  factory AuthResultModel.fromJson(Map<String, dynamic> json) =>
+      AuthResultModel(
         user: UserModel.fromJson(json['user'] as Map<String, dynamic>),
         accessToken: json['access'] as String,
         refreshToken: json['refresh'] as String,

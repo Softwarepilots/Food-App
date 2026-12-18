@@ -1,12 +1,8 @@
-import 'dart:async';
-
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/error/app_exception.dart';
-import '../../../../core/notifications/push_notification_provider.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../../core/providers/core_providers.dart';
-import '../../../../core/providers/session_provider.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository_impl.dart';
@@ -33,7 +29,8 @@ class AuthState extends Equatable {
 
   const AuthState.unknown() : this(status: AuthStatus.unknown);
 
-  const AuthState.authenticated(UserModel user) : this(status: AuthStatus.authenticated, user: user);
+  const AuthState.authenticated(UserModel user)
+    : this(status: AuthStatus.authenticated, user: user);
 
   const AuthState.unauthenticated() : this(status: AuthStatus.unauthenticated);
 
@@ -46,11 +43,6 @@ class AuthState extends Equatable {
 class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() {
-    ref.listen(sessionExpiredProvider, (previous, next) {
-      if (previous != null && next != previous) {
-        state = const AuthState.unauthenticated();
-      }
-    });
     _restoreSession();
     return const AuthState.unknown();
   }
@@ -65,39 +57,42 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final user = await ref.read(authRepositoryProvider).getCurrentUser();
       if (!user.isAdmin) {
-        await ref.read(authRepositoryProvider).logout();
-        state = const AuthState.unauthenticated();
+        await logout();
         return;
       }
       state = AuthState.authenticated(user);
-      unawaited(ref.read(pushNotificationServiceProvider).registerDevice());
     } catch (_) {
       await storage.clear();
       state = const AuthState.unauthenticated();
     }
   }
 
-  /// Logs in, then enforces that only admin accounts may enter the shell —
-  /// admin accounts are provisioned directly in the database (there's no
-  /// self-registration), so any non-admin role reaching this point means the
-  /// wrong account was used. Tokens are cleared and the caller sees a
-  /// friendly [UnauthorizedException] rather than being routed past login.
+  /// The server refuses non-admin accounts with 403 before issuing tokens
+  /// (#4 with `role: admin`), so there is nothing to clean up here.
   Future<void> login({required String email, required String password}) async {
-    final result = await ref.read(authRepositoryProvider).login(email: email, password: password);
-    if (!result.user.isAdmin) {
-      await ref.read(authRepositoryProvider).logout();
-      state = const AuthState.unauthenticated();
-      throw const UnauthorizedException('This account does not have admin access.');
-    }
+    final result = await ref
+        .read(authRepositoryProvider)
+        .login(email: email, password: password);
     state = AuthState.authenticated(result.user);
-    unawaited(ref.read(pushNotificationServiceProvider).registerDevice());
   }
 
   Future<void> logout() async {
-    await ref.read(pushNotificationServiceProvider).unregisterDevice();
-    await ref.read(authRepositoryProvider).logout();
+    try {
+      await ref.read(authRepositoryProvider).logout();
+    } catch (_) {
+      // Storage is cleared either way; the refresh token expires on its own if the server never heard.
+    } finally {
+      state = const AuthState.unauthenticated();
+    }
+  }
+
+  /// Called by the auth interceptor when the refresh token is rejected (expired,
+  /// revoked or reused). Storage is already cleared; the router redirects to Login.
+  void sessionExpired() {
     state = const AuthState.unauthenticated();
   }
 }
 
-final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
+final authProvider = NotifierProvider<AuthNotifier, AuthState>(
+  AuthNotifier.new,
+);

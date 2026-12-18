@@ -23,6 +23,9 @@ class AppColors {
   static const Color chipBackground = Color(0xFFF6EEE1);
   static const Color ratingGold = Color(0xFFD4AF37);
 
+  /// Tinted shadow for cards/tiles — softer and more "on-brand" than flat black.
+  static Color shadow = primary.withValues(alpha: 0.08);
+
   static const Color vegGreen = Color(0xFF2E7D32);
   static const Color nonVegRed = Color(0xFFB3261E);
 }

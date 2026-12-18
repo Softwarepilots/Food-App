@@ -32,14 +32,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSubmitting = true);
     try {
-      await ref.read(authProvider.notifier).login(
+      await ref
+          .read(authProvider.notifier)
+          .login(
             email: _emailController.text.trim(),
             password: _passwordController.text,
           );
     } catch (e) {
       if (!mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failure.message)));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -62,25 +66,44 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 TextFormField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Email is required' : null,
-                  decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email_outlined, size: 20)),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Email is required'
+                      : null,
+                  decoration: const InputDecoration(
+                    labelText: 'Email',
+                    prefixIcon: Icon(Icons.email_outlined, size: 20),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _passwordController,
                   obscureText: true,
-                  validator: (v) => (v == null || v.isEmpty) ? 'Password is required' : null,
+                  validator: (v) =>
+                      (v == null || v.isEmpty) ? 'Password is required' : null,
                   onFieldSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(labelText: 'Password', prefixIcon: Icon(Icons.lock_outline, size: 20)),
+                  decoration: const InputDecoration(
+                    labelText: 'Password',
+                    prefixIcon: Icon(Icons.lock_outline, size: 20),
+                  ),
                 ),
                 const SizedBox(height: 24),
-                AppButton(label: 'Log in', onPressed: _submit, isLoading: _isSubmitting),
+                AppButton(
+                  label: 'Log in',
+                  onPressed: _submit,
+                  isLoading: _isSubmitting,
+                ),
                 const SizedBox(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text('New restaurant partner?', style: AppTextStyles.bodyMedium),
-                    TextButton(onPressed: () => context.push('/register'), child: const Text('Sign up')),
+                    Text(
+                      'New restaurant partner?',
+                      style: AppTextStyles.bodyMedium,
+                    ),
+                    TextButton(
+                      onPressed: () => context.push('/register'),
+                      child: const Text('Sign up'),
+                    ),
                   ],
                 ),
               ],

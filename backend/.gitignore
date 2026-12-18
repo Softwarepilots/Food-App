@@ -1,31 +1,11 @@
-# Environment
-.env
 .venv/
-venv/
-env/
-
-# Firebase service-account key (grants FCM send + admin access — never commit)
-firebase-service-account*.json
-
-# Python
+.env
+.env.*
+!.env.example
 __pycache__/
-*.py[cod]
-*.egg-info/
-.eggs/
-
-# Django
-*.sqlite3
-/media/*
-!/media/.gitkeep
-/staticfiles/
-/logs/*.log
-!/logs/.gitkeep
-
-# Testing
 .pytest_cache/
-.coverage
-htmlcov/
+.ruff_cache/
 
-# IDE
-.vscode/
-.idea/
+# Firebase Admin SDK service account key (secret, never committed).
+/secrets/
+/firebase-service-account.json

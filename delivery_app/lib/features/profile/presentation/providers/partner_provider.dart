@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/providers/core_providers.dart';
+import '../../../../core/error/app_exception.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/datasources/partner_remote_datasource.dart';
 import '../../data/models/partner_profile_model.dart';
@@ -20,35 +21,59 @@ class MyPartnerProfileNotifier extends AsyncNotifier<PartnerProfileModel?> {
     final authState = ref.watch(authProvider);
     if (!authState.isAuthenticated) return null;
 
-    return ref.watch(partnerRemoteDataSourceProvider).getProfile();
+    return _load();
+  }
+
+  Future<PartnerProfileModel?> _load() async =>
+      _withContact(await ref.read(partnerRemoteDataSourceProvider).getProfile());
+
+  PartnerProfileModel? _withContact(PartnerProfileModel? profile) {
+    final user = ref.read(authProvider).user;
+    if (profile == null || user == null) return profile;
+    return profile.withContact(fullName: user.fullName, phoneNumber: user.phoneNumber);
   }
 
   Future<void> refresh() async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() => ref.read(partnerRemoteDataSourceProvider).getProfile());
+    // Keep the old profile while reloading, so the router doesn't flash Splash (N2).
+    state = const AsyncLoading<PartnerProfileModel?>().copyWithPrevious(state);
+    state = await AsyncValue.guard(_load);
   }
 
+  /// Last step of Setup: the bank account (#60), then the profile (#38). The documents are
+  /// already uploaded by then, and the server refuses the profile while any are missing.
   Future<void> createProfile({
     required String vehicleType,
     required String vehicleNumber,
     required String licenseNumber,
+    required String accountNumber,
+    required String ifscCode,
   }) async {
-    final profile = await ref.read(partnerRemoteDataSourceProvider).createProfile(
-          vehicleType: vehicleType,
-          vehicleNumber: vehicleNumber,
-          licenseNumber: licenseNumber,
-        );
-    state = AsyncValue.data(profile);
+    final dataSource = ref.read(partnerRemoteDataSourceProvider);
+    await dataSource.saveBankAccount(accountNumber: accountNumber, ifscCode: ifscCode);
+    PartnerProfileModel? profile;
+    try {
+      profile = await dataSource.createProfile(
+        vehicleType: vehicleType,
+        vehicleNumber: vehicleNumber,
+        licenseNumber: licenseNumber,
+      );
+    } on ServerException catch (e) {
+      if (e.code != 'conflict') rethrow;
+      // An earlier attempt was saved but its reply never arrived (timeout): use that profile.
+      profile = await dataSource.getProfile();
+      if (profile == null) rethrow;
+    }
+    state = AsyncValue.data(_withContact(profile));
   }
 
   Future<void> goOnline() async {
     final profile = await ref.read(partnerRemoteDataSourceProvider).updateStatus('online');
-    state = AsyncValue.data(profile);
+    state = AsyncValue.data(_withContact(profile));
   }
 
   Future<void> goOffline() async {
     final profile = await ref.read(partnerRemoteDataSourceProvider).updateStatus('offline');
-    state = AsyncValue.data(profile);
+    state = AsyncValue.data(_withContact(profile));
   }
 }
 

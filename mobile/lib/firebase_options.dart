@@ -56,7 +56,6 @@ class DefaultFirebaseOptions {
     projectId: 'garuda-food-app-3bc01',
     storageBucket: 'garuda-food-app-3bc01.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyC9rACHw7EZ9LIRs8jCdePe7os9ZVxG488',
     appId: '1:851275274250:ios:90b58013e74ccac397a7f3',

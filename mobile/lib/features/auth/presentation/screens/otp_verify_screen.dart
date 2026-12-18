@@ -7,13 +7,18 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../data/models/auth_result_model.dart';
 import '../providers/auth_provider.dart';
 
 class OtpVerifyScreen extends ConsumerStatefulWidget {
   final String phoneNumber;
-  final bool isNewUser;
+  final String verificationId;
 
-  const OtpVerifyScreen({super.key, required this.phoneNumber, required this.isNewUser});
+  const OtpVerifyScreen({
+    super.key,
+    required this.phoneNumber,
+    required this.verificationId,
+  });
 
   @override
   ConsumerState<OtpVerifyScreen> createState() => _OtpVerifyScreenState();
@@ -23,6 +28,7 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
   final _formKey = GlobalKey<FormState>();
   final _otpController = TextEditingController();
   final _nameController = TextEditingController();
+  late String _verificationId = widget.verificationId;
   bool _isSubmitting = false;
   bool _isResending = false;
 
@@ -37,16 +43,22 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSubmitting = true);
     try {
-      await ref.read(authProvider.notifier).verifyOtp(
-            phoneNumber: widget.phoneNumber,
-            otp: _otpController.text.trim(),
-            fullName: widget.isNewUser ? _nameController.text.trim() : null,
+      final name = _nameController.text.trim();
+      await ref
+          .read(authProvider.notifier)
+          .verifyLoginCode(
+            verificationId: _verificationId,
+            smsCode: _otpController.text.trim(),
+            // Only matters for a brand-new account; an existing user's name is unchanged.
+            fullName: name.isEmpty ? null : name,
           );
       // Navigation to home is handled by the router's redirect logic.
     } catch (e) {
       if (!mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failure.message)));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -55,13 +67,27 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
   Future<void> _resend() async {
     setState(() => _isResending = true);
     try {
-      await ref.read(authProvider.notifier).requestOtp(widget.phoneNumber);
+      final verificationId = await ref
+          .read(authProvider.notifier)
+          .sendLoginCode(
+            phoneNumber: widget.phoneNumber,
+            onAutoVerified: (AuthResultModel result) async {
+              ref.read(authProvider.notifier).completeAutoVerifiedLogin(result);
+            },
+          );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A new OTP has been sent.')));
+      if (verificationId.isNotEmpty) {
+        setState(() => _verificationId = verificationId);
+      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('A new OTP has been sent.')));
     } catch (e) {
       if (!mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failure.message)));
     } finally {
       if (mounted) setState(() => _isResending = false);
     }
@@ -83,7 +109,9 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
                 const SizedBox(height: 8),
                 Text(
                   'Enter the ${AppConstants.otpLength}-digit code sent to ${widget.phoneNumber}',
-                  style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary),
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
                 const SizedBox(height: 32),
                 TextFormField(
@@ -92,9 +120,15 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
                   autofocus: true,
                   maxLength: AppConstants.otpLength,
                   textAlign: TextAlign.center,
-                  style: AppTextStyles.headlineSmall.copyWith(letterSpacing: 12),
-                  validator: (v) => Validators.otp(v, length: AppConstants.otpLength),
-                  decoration: const InputDecoration(counterText: '', hintText: '••••••'),
+                  style: AppTextStyles.headlineSmall.copyWith(
+                    letterSpacing: 12,
+                  ),
+                  validator: (v) =>
+                      Validators.otp(v, length: AppConstants.otpLength),
+                  decoration: const InputDecoration(
+                    counterText: '',
+                    hintText: '••••••',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Align(
@@ -104,23 +138,27 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
                     child: Text(_isResending ? 'Sending...' : 'Resend OTP'),
                   ),
                 ),
-                if (widget.isNewUser) ...[
-                  const SizedBox(height: 12),
-                  Text("What's your name?", style: AppTextStyles.titleMedium),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _nameController,
-                    textCapitalization: TextCapitalization.words,
-                    validator: (v) => Validators.required(v, fieldName: 'Full name'),
-                    onFieldSubmitted: (_) => _submit(),
-                    decoration: const InputDecoration(
-                      labelText: 'Full name',
-                      prefixIcon: Icon(Icons.person_outline, size: 20),
-                    ),
+                const SizedBox(height: 12),
+                Text(
+                  'New here? Tell us your name',
+                  style: AppTextStyles.titleMedium,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _nameController,
+                  textCapitalization: TextCapitalization.words,
+                  onFieldSubmitted: (_) => _submit(),
+                  decoration: const InputDecoration(
+                    labelText: 'Full name (optional)',
+                    prefixIcon: Icon(Icons.person_outline, size: 20),
                   ),
-                ],
+                ),
                 const SizedBox(height: 28),
-                AppButton(label: 'Verify & Continue', onPressed: _submit, isLoading: _isSubmitting),
+                AppButton(
+                  label: 'Verify & Continue',
+                  onPressed: _submit,
+                  isLoading: _isSubmitting,
+                ),
               ],
             ),
           ),

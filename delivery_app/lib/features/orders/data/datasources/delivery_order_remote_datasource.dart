@@ -1,53 +1,69 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/order_model.dart';
 
+/// Rider orders: #40-#43.
 class DeliveryOrderRemoteDataSource {
-  final Dio _dio;
-
   DeliveryOrderRemoteDataSource(this._dio);
 
-  /// Platform-wide list of `ready_for_pickup` orders not yet claimed by any
-  /// delivery partner. Not filtered by proximity — no live location yet.
-  Future<PaginatedResult<OrderModel>> getAvailableOrders() async {
-    try {
-      final response = await _dio.get(ApiConstants.availableOrders);
-      return PaginatedResult.fromJson(response.data as Map<String, dynamic>, (json) => OrderModel.fromJson(json));
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  final Dio _dio;
 
-  /// The current partner's own assigned orders, optionally filtered by
-  /// status (e.g. `out_for_delivery` or `delivered`).
-  Future<PaginatedResult<OrderModel>> getMyDeliveries({String? status}) async {
-    try {
-      final queryParameters = <String, dynamic>{};
-      if (status != null) queryParameters['status'] = status;
-      final response = await _dio.get(ApiConstants.myDeliveries, queryParameters: queryParameters);
-      return PaginatedResult.fromJson(response.data as Map<String, dynamic>, (json) => OrderModel.fromJson(json));
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #40 GET /delivery/orders/available/ → `ready_for_pickup` orders no rider has claimed,
+  /// oldest first, without customer details. Offline or unverified riders get a 403.
+  // ponytail: one page of 100 (the API max); page through if the board ever gets that long.
+  Future<PaginatedResult<OrderModel>> getAvailableOrders() => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.availableOrders,
+      queryParameters: {'page_size': 100},
+    );
+    return _page(res.data!);
+  });
 
-  Future<OrderModel> acceptOrder(String orderId) async {
-    try {
-      final response = await _dio.post(ApiConstants.acceptOrder(orderId));
-      return OrderModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #42 GET /delivery/orders/mine/ → the rider's own deliveries, newest first. [status]
+  /// is not a server filter: the Active/History tabs split the list on the phone.
+  // ponytail: one page of 100 (the API max); page through when a rider's history passes that.
+  Future<PaginatedResult<OrderModel>> getMyDeliveries({String? status}) =>
+      apiCall(() async {
+        final res = await _dio.get<Map<String, dynamic>>(
+          ApiEndpoints.myDeliveries,
+          queryParameters: {'page_size': 100},
+        );
+        return _page(res.data!);
+      });
 
-  Future<OrderModel> markDelivered(String orderId) async {
-    try {
-      final response = await _dio.post(ApiConstants.deliverOrder(orderId));
-      return OrderModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
+  /// #41 POST /delivery/orders/{id}/accept/ → the claimed order (now `out_for_delivery`,
+  /// with the customer's name and phone). Someone else took it first → 409.
+  Future<OrderModel> acceptOrder(String orderId) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.acceptOrder(orderId),
+    );
+    return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #43 POST /delivery/orders/{id}/deliver/ → the delivered order (COD becomes paid).
+  /// Not out for delivery any more (e.g. cancelled by an admin) → 409.
+  Future<OrderModel> markDelivered(String orderId) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.deliverOrder(orderId),
+    );
+    return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  static PaginatedResult<OrderModel> _page(Map<String, dynamic> body) {
+    final items = (body['data'] as List<dynamic>)
+        .map((json) => OrderModel.fromJson(json as Map<String, dynamic>))
+        .toList();
+    final meta = body['meta'] as Map<String, dynamic>?;
+    return PaginatedResult(
+      items: items,
+      meta: ApiMeta(
+        count: meta?['count'] as int? ?? items.length,
+        next: meta?['next'] as String?,
+        previous: meta?['previous'] as String?,
+      ),
+    );
   }
 }

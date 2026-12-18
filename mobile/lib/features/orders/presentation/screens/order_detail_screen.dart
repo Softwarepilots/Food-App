@@ -14,6 +14,7 @@ import '../widgets/delivery_partner_card.dart';
 import '../widgets/delivery_route_preview.dart';
 import '../widgets/order_review_card.dart';
 import '../widgets/order_status_timeline.dart';
+import '../widgets/payment_pending_card.dart';
 
 class OrderDetailScreen extends ConsumerWidget {
   final String orderId;
@@ -30,7 +31,8 @@ class OrderDetailScreen extends ConsumerWidget {
         loading: () => const LoadingIndicator(),
         error: (error, _) => ErrorView(
           failure: Failure.fromException(error),
-          onRetry: () => ref.read(orderDetailProvider(orderId).notifier).refresh(),
+          onRetry: () =>
+              ref.read(orderDetailProvider(orderId).notifier).refresh(),
         ),
         data: (order) => _OrderDetailBody(orderId: orderId, order: order),
       ),
@@ -51,8 +53,14 @@ class _OrderDetailBody extends ConsumerWidget {
         title: const Text('Cancel order?'),
         content: const Text('Are you sure you want to cancel this order?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('No')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Yes, cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Yes, cancel'),
+          ),
         ],
       ),
     );
@@ -61,12 +69,16 @@ class _OrderDetailBody extends ConsumerWidget {
     try {
       await ref.read(orderDetailProvider(orderId).notifier).cancelOrder();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order cancelled')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Order cancelled')));
       }
     } catch (e) {
       if (!context.mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failure.message)));
     }
   }
 
@@ -78,14 +90,34 @@ class _OrderDetailBody extends ConsumerWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Expanded(child: Text(order.restaurantName, style: AppTextStyles.headlineSmall)),
+            Expanded(
+              child: Text(
+                order.restaurantName,
+                style: AppTextStyles.headlineSmall,
+              ),
+            ),
             Text('#${order.orderNumber}', style: AppTextStyles.bodySmall),
           ],
         ),
         const SizedBox(height: 4),
-        Text(Formatters.dateTime(order.createdAt), style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary)),
+        Text(
+          Formatters.dateTime(order.createdAt),
+          style: AppTextStyles.bodySmall.copyWith(
+            color: AppColors.textSecondary,
+          ),
+        ),
         const SizedBox(height: 20),
-        if (order.status.isActive && order.status == OrderStatus.outForDelivery) ...[
+        if (order.paymentMethod == 'online' &&
+            order.paymentStatus != 'paid' &&
+            !order.status.isCancelled) ...[
+          PaymentPendingCard(
+            orderId: orderId,
+            failed: order.paymentStatus == 'failed',
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (order.status.isActive &&
+            order.status == OrderStatus.outForDelivery) ...[
           const DeliveryRoutePreview(),
           const SizedBox(height: 16),
         ],
@@ -94,12 +126,20 @@ class _OrderDetailBody extends ConsumerWidget {
         OrderStatusTimeline(order: order),
         if (order.deliveryPartnerName != null) ...[
           const SizedBox(height: 16),
-          DeliveryPartnerCard(name: order.deliveryPartnerName!, phone: order.deliveryPartnerPhone),
+          DeliveryPartnerCard(
+            name: order.deliveryPartnerName!,
+            phone: order.deliveryPartnerPhone,
+          ),
         ],
         const SizedBox(height: 20),
         Text('Delivery address', style: AppTextStyles.titleMedium),
         const SizedBox(height: 8),
-        Text(order.deliveryAddressText, style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary)),
+        Text(
+          order.deliveryAddressText,
+          style: AppTextStyles.bodyMedium.copyWith(
+            color: AppColors.textSecondary,
+          ),
+        ),
         const SizedBox(height: 20),
         Text('Items', style: AppTextStyles.titleMedium),
         const SizedBox(height: 8),
@@ -131,19 +171,31 @@ class _OrderDetailBody extends ConsumerWidget {
               _BillRow(label: 'Item total', value: order.subtotal),
               _BillRow(label: 'Delivery fee', value: order.deliveryFee),
               _BillRow(label: 'Taxes', value: order.taxAmount),
-              if (order.discountAmount > 0) _BillRow(label: 'Discount', value: -order.discountAmount),
+              if (order.discountAmount > 0)
+                _BillRow(label: 'Discount', value: -order.discountAmount),
               const Divider(color: AppColors.divider),
-              _BillRow(label: 'Total paid', value: order.totalAmount, isTotal: true),
+              _BillRow(
+                label: 'Total paid',
+                value: order.totalAmount,
+                isTotal: true,
+              ),
             ],
           ),
         ),
         if (order.canCancel) ...[
           const SizedBox(height: 24),
-          AppButton(label: 'Cancel order', variant: AppButtonVariant.outlined, onPressed: () => _cancel(context, ref)),
+          AppButton(
+            label: 'Cancel order',
+            variant: AppButtonVariant.outlined,
+            onPressed: () => _cancel(context, ref),
+          ),
         ],
         if (order.status == OrderStatus.delivered) ...[
           const SizedBox(height: 24),
-          OrderReviewCard(orderId: orderId, deliveryPartnerName: order.deliveryPartnerName),
+          OrderReviewCard(
+            orderId: orderId,
+            deliveryPartnerName: order.deliveryPartnerName,
+          ),
         ],
         const SizedBox(height: 24),
       ],
@@ -163,19 +215,32 @@ class _OrderItemRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('${item.quantity}x', style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary)),
+          Text(
+            '${item.quantity}x',
+            style: AppTextStyles.bodyMedium.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(item.foodName, style: AppTextStyles.bodyMedium),
-                if (item.variantName != null) Text(item.variantName!, style: AppTextStyles.caption),
-                if (item.addonNames.isNotEmpty) Text(item.addonNames.join(', '), style: AppTextStyles.caption),
+                if (item.variantName != null)
+                  Text(item.variantName!, style: AppTextStyles.caption),
+                if (item.addonNames.isNotEmpty)
+                  Text(
+                    item.addonNames.join(', '),
+                    style: AppTextStyles.caption,
+                  ),
               ],
             ),
           ),
-          Text(Formatters.currency(item.lineTotal), style: AppTextStyles.bodyMedium),
+          Text(
+            Formatters.currency(item.lineTotal),
+            style: AppTextStyles.bodyMedium,
+          ),
         ],
       ),
     );
@@ -187,11 +252,17 @@ class _BillRow extends StatelessWidget {
   final double value;
   final bool isTotal;
 
-  const _BillRow({required this.label, required this.value, this.isTotal = false});
+  const _BillRow({
+    required this.label,
+    required this.value,
+    this.isTotal = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final style = isTotal ? AppTextStyles.titleMedium : AppTextStyles.bodyMedium;
+    final style = isTotal
+        ? AppTextStyles.titleMedium
+        : AppTextStyles.bodyMedium;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(

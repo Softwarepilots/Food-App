@@ -1,59 +1,58 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
-import '../../../../core/network/api_response.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../models/address_model.dart';
 
+/// Addresses #9-#12. The server only ever touches the caller's own rows
+/// (another user's id gives 404).
 class AddressRemoteDataSource {
-  final Dio _dio;
-
   AddressRemoteDataSource(this._dio);
 
-  Future<List<AddressModel>> getAddresses() async {
-    try {
-      final response = await _dio.get(ApiConstants.addresses, queryParameters: {'page_size': 50});
-      final result = PaginatedResult.fromJson(
-        response.data as Map<String, dynamic>,
-        (json) => AddressModel.fromJson(json),
-      );
-      return result.items;
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  final Dio _dio;
 
-  Future<AddressModel> createAddress(AddressModel address) async {
-    try {
-      final response = await _dio.post(ApiConstants.addresses, data: address.toJson());
-      return AddressModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #9 GET /auth/addresses/ → the default first, then newest first.
+  Future<List<AddressModel>> getAddresses() => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.addresses);
+    return (res.data!['data'] as List<dynamic>)
+        .map((json) => AddressModel.fromJson(json as Map<String, dynamic>))
+        .toList();
+  });
 
-  Future<AddressModel> updateAddress(String id, AddressModel address) async {
-    try {
-      final response = await _dio.patch(ApiConstants.addressDetail(id), data: address.toJson());
-      return AddressModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #10 POST /auth/addresses/ → the new address. The user's first address becomes the default.
+  Future<AddressModel> createAddress(AddressModel address) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.addresses,
+      data: address.toJson(),
+    );
+    return _parse(res);
+  });
 
-  Future<void> deleteAddress(String id) async {
-    try {
-      await _dio.delete(ApiConstants.addressDetail(id));
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #11 PATCH /auth/addresses/{id}/ with the edited fields.
+  Future<AddressModel> updateAddress(String id, AddressModel address) =>
+      apiCall(() async {
+        final res = await _dio.patch<Map<String, dynamic>>(
+          ApiEndpoints.address(id),
+          data: address.toJson(),
+        );
+        return _parse(res);
+      });
 
-  Future<AddressModel> setDefault(String id) async {
-    try {
-      final response = await _dio.patch(ApiConstants.addressDetail(id), data: {'is_default': true});
-      return AddressModel.fromJson(unwrapData(response) as Map<String, dynamic>);
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  /// #12 DELETE /auth/addresses/{id}/. Past orders keep their copied address text.
+  Future<void> deleteAddress(String id) => apiCall(() async {
+    await _dio.delete<Map<String, dynamic>>(ApiEndpoints.address(id));
+  });
+
+  /// #11 PATCH /auth/addresses/{id}/ `{ is_default: true }`. The server clears the old
+  /// default in the same transaction (one default per user).
+  Future<AddressModel> setDefault(String id) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.address(id),
+      data: {'is_default': true},
+    );
+    return _parse(res);
+  });
+
+  static AddressModel _parse(Response<Map<String, dynamic>> res) =>
+      AddressModel.fromJson(res.data!['data'] as Map<String, dynamic>);
 }

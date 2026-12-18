@@ -95,17 +95,86 @@ class DeliveryStats extends Equatable {
   List<Object?> get props => [online, unverified, total];
 }
 
+class RevenueStats extends Equatable {
+  final double totalDelivered;
+  final double totalCommission;
+
+  const RevenueStats({required this.totalDelivered, required this.totalCommission});
+
+  factory RevenueStats.fromJson(Map<String, dynamic> json) => RevenueStats(
+        totalDelivered: _parseDecimal(json['total_delivered']),
+        totalCommission: _parseDecimal(json['total_commission']),
+      );
+
+  @override
+  List<Object?> get props => [totalDelivered, totalCommission];
+}
+
+/// A1 Dashboard "Top Performing Partners" table row.
+class TopRestaurantModel extends Equatable {
+  final String id;
+  final String name;
+  final String ownerPhone;
+  final List<String> cuisineTags;
+  final String city;
+  final double averageRating;
+  final double commissionRatePercent;
+  final int completedOrders;
+  final bool isActive;
+
+  const TopRestaurantModel({
+    required this.id,
+    required this.name,
+    required this.ownerPhone,
+    required this.cuisineTags,
+    required this.city,
+    required this.averageRating,
+    required this.commissionRatePercent,
+    required this.completedOrders,
+    required this.isActive,
+  });
+
+  factory TopRestaurantModel.fromJson(Map<String, dynamic> json) => TopRestaurantModel(
+        id: json['id'] as String,
+        name: json['name'] as String? ?? '',
+        ownerPhone: json['owner_phone'] as String? ?? '',
+        cuisineTags: (json['cuisine_tags'] as List<dynamic>?)?.cast<String>() ?? const [],
+        city: json['city'] as String? ?? '',
+        averageRating: _parseDecimal(json['average_rating']),
+        commissionRatePercent: _parseDecimal(json['commission_rate_percent']),
+        completedOrders: _parseInt(json['completed_orders']),
+        isActive: json['is_active'] as bool? ?? true,
+      );
+
+  @override
+  List<Object?> get props => [
+        id,
+        name,
+        ownerPhone,
+        cuisineTags,
+        city,
+        averageRating,
+        commissionRatePercent,
+        completedOrders,
+        isActive,
+      ];
+}
+
 class DashboardStatsModel extends Equatable {
   final UserStats users;
   final RestaurantStats restaurants;
   final OrderStats orders;
   final DeliveryStats delivery;
+  final RevenueStats revenue;
+  final List<TopRestaurantModel> topRestaurants;
 
   const DashboardStatsModel({
     required this.users,
     required this.restaurants,
     required this.orders,
     required this.delivery,
+    required this.revenue,
+    required this.topRestaurants,
   });
 
   factory DashboardStatsModel.fromJson(Map<String, dynamic> json) => DashboardStatsModel(
@@ -113,8 +182,13 @@ class DashboardStatsModel extends Equatable {
         restaurants: RestaurantStats.fromJson(json['restaurants'] as Map<String, dynamic>? ?? const {}),
         orders: OrderStats.fromJson(json['orders'] as Map<String, dynamic>? ?? const {}),
         delivery: DeliveryStats.fromJson(json['delivery'] as Map<String, dynamic>? ?? const {}),
+        revenue: RevenueStats.fromJson(json['revenue'] as Map<String, dynamic>? ?? const {}),
+        topRestaurants: (json['top_restaurants'] as List<dynamic>?)
+                ?.map((e) => TopRestaurantModel.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            const [],
       );
 
   @override
-  List<Object?> get props => [users, restaurants, orders, delivery];
+  List<Object?> get props => [users, restaurants, orders, delivery, revenue, topRestaurants];
 }

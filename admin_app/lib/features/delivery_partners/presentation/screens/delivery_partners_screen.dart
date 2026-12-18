@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/widgets/admin_page_header.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../data/models/delivery_partner_admin_model.dart';
 import '../providers/delivery_partner_admin_provider.dart';
+import '../widgets/rider_documents_dialog.dart';
 
 class DeliveryPartnersScreen extends ConsumerStatefulWidget {
   const DeliveryPartnersScreen({super.key});
@@ -38,41 +40,59 @@ class _DeliveryPartnersScreenState extends ConsumerState<DeliveryPartnersScreen>
     final state = ref.watch(deliveryPartnerAdminListProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Delivery Partners'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
-            onPressed: () => ref.read(deliveryPartnerAdminListProvider.notifier).refresh(),
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text('Verification:', style: AppTextStyles.bodyMedium),
-                const SizedBox(width: 12),
-                DropdownButton<DeliveryVerificationFilter>(
-                  value: state.filter,
-                  items: [
-                    for (final filter in DeliveryVerificationFilter.values)
-                      DropdownMenuItem(value: filter, child: Text(filter.label)),
-                  ],
-                  onChanged: (filter) {
-                    if (filter != null) ref.read(deliveryPartnerAdminListProvider.notifier).setFilter(filter);
-                  },
+      body: RefreshIndicator(
+        onRefresh: () => ref.read(deliveryPartnerAdminListProvider.notifier).refresh(),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AdminPageHeader(
+                title: 'Delivery Partners',
+                actions: [
+                  IconButton(
+                    tooltip: 'Refresh',
+                    icon: const Icon(Icons.refresh),
+                    onPressed: () => ref.read(deliveryPartnerAdminListProvider.notifier).refresh(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 14, offset: const Offset(0, 5))],
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Expanded(child: _buildBody(state)),
-          ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text('Verification:', style: AppTextStyles.bodyMedium),
+                        const SizedBox(width: 12),
+                        DropdownButton<DeliveryVerificationFilter>(
+                          value: state.filter,
+                          items: [
+                            for (final filter in DeliveryVerificationFilter.values)
+                              DropdownMenuItem(value: filter, child: Text(filter.label)),
+                          ],
+                          onChanged: (filter) {
+                            if (filter != null) ref.read(deliveryPartnerAdminListProvider.notifier).setFilter(filter);
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    _buildBody(state),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -92,12 +112,9 @@ class _DeliveryPartnersScreenState extends ConsumerState<DeliveryPartnersScreen>
         icon: Icons.two_wheeler_outlined,
       );
     }
-    return RefreshIndicator(
-      onRefresh: () => ref.read(deliveryPartnerAdminListProvider.notifier).refresh(),
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DataTable(
           columns: const [
             DataColumn(label: Text('Name')),
             DataColumn(label: Text('Phone')),
@@ -106,6 +123,7 @@ class _DeliveryPartnersScreenState extends ConsumerState<DeliveryPartnersScreen>
             DataColumn(label: Text('Verified')),
             DataColumn(label: Text('Deliveries')),
             DataColumn(label: Text('Rating')),
+            DataColumn(label: Text('Documents')),
             DataColumn(label: Text('Actions')),
           ],
           rows: [
@@ -123,6 +141,16 @@ class _DeliveryPartnersScreenState extends ConsumerState<DeliveryPartnersScreen>
                 DataCell(Text('${partner.totalDeliveries}')),
                 DataCell(Text(partner.ratingAvg.toStringAsFixed(1))),
                 DataCell(
+                  TextButton.icon(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => RiderDocumentsDialog(partner: partner),
+                    ),
+                    icon: const Icon(Icons.description_outlined, size: 18),
+                    label: const Text('View'),
+                  ),
+                ),
+                DataCell(
                   TextButton(
                     onPressed: _actingOnId == partner.id ? null : () => _toggleVerified(partner),
                     style: TextButton.styleFrom(foregroundColor: partner.isVerified ? AppColors.error : AppColors.success),
@@ -132,8 +160,7 @@ class _DeliveryPartnersScreenState extends ConsumerState<DeliveryPartnersScreen>
               ]),
           ],
         ),
-      ),
-    );
+      );
   }
 }
 

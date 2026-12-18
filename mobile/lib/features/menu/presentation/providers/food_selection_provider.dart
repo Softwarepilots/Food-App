@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../data/models/food_model.dart';
 
 /// Tracks the in-progress selection (variant, addons, quantity, notes) while
@@ -50,7 +51,7 @@ class FoodSelectionState extends Equatable {
 
   double get totalPrice => unitTotalPrice * quantity;
 
-  bool get canIncreaseQuantity => quantity < 20;
+  bool get canIncreaseQuantity => quantity < AppConstants.maxItemQuantity;
   bool get canDecreaseQuantity => quantity > 1;
 
   FoodSelectionState copyWith({

@@ -16,8 +16,6 @@ dependencies:
   # Navigation
   go_router: ^14.6.2
 
-  # Networking
-  dio: ^5.7.0
 
   # Secure token storage
   flutter_secure_storage: ^9.2.2
@@ -34,18 +32,22 @@ dependencies:
   # Brand typography (Poppins)
   google_fonts: ^6.2.1
 
-  # Connectivity awareness
-  connectivity_plus: ^6.1.1
 
   # Loading skeletons
   shimmer: ^3.0.0
 
   # Local cart line-item identifiers
   uuid: ^4.5.1
+  dio: ^5.11.1
 
   cupertino_icons: ^1.0.8
-  firebase_core: ^4.15.0
-  firebase_messaging: ^16.7.0
+  razorpay_flutter: ^1.4.7
+
+  # Firebase Phone Auth (customer login): SMS send+verify happens entirely client-side.
+  firebase_core: ^3.8.0
+  firebase_auth: ^5.3.3
+  sendotp_flutter_sdk: ^0.0.2
+  razorpay_flutter: ^1.4.7
 
 dev_dependencies:
   flutter_test:

@@ -32,41 +32,53 @@ class AddressModel extends Equatable {
   });
 
   factory AddressModel.fromJson(Map<String, dynamic> json) => AddressModel(
-        id: json['id'] as String,
-        label: json['label'] as String? ?? 'Home',
-        addressLine1: json['address_line1'] as String? ?? '',
-        addressLine2: json['address_line2'] as String?,
-        city: json['city'] as String? ?? '',
-        state: json['state'] as String? ?? '',
-        pincode: json['pincode'] as String? ?? '',
-        latitude: _parseDecimal(json['latitude']),
-        longitude: _parseDecimal(json['longitude']),
-        isDefault: json['is_default'] as bool? ?? false,
-      );
+    id: json['id'] as String,
+    label: json['label'] as String? ?? 'Home',
+    addressLine1: json['address_line1'] as String? ?? '',
+    addressLine2: json['address_line2'] as String?,
+    city: json['city'] as String? ?? '',
+    state: json['state'] as String? ?? '',
+    pincode: json['pincode'] as String? ?? '',
+    latitude: _parseDecimal(json['latitude']),
+    longitude: _parseDecimal(json['longitude']),
+    isDefault: json['is_default'] as bool? ?? false,
+  );
 
   Map<String, dynamic> toJson() => {
-        'label': label,
-        'address_line1': addressLine1,
-        if (addressLine2 != null && addressLine2!.isNotEmpty) 'address_line2': addressLine2,
-        'city': city,
-        'state': state,
-        'pincode': pincode,
-        'latitude': latitude,
-        'longitude': longitude,
-      };
+    'label': label,
+    'address_line1': addressLine1,
+    if (addressLine2 != null && addressLine2!.isNotEmpty)
+      'address_line2': addressLine2,
+    'city': city,
+    'state': state,
+    'pincode': pincode,
+    'latitude': latitude,
+    'longitude': longitude,
+  };
 
   /// Backend stores/returns [label] as a lowercase code (`home`/`work`/`other`) — capitalize for display.
-  String get displayLabel => label.isEmpty ? label : '${label[0].toUpperCase()}${label.substring(1)}';
+  String get displayLabel =>
+      label.isEmpty ? label : '${label[0].toUpperCase()}${label.substring(1)}';
 
   String get fullAddress => [
-        addressLine1,
-        if (addressLine2 != null && addressLine2!.isNotEmpty) addressLine2,
-        city,
-        state,
-        pincode,
-      ].join(', ');
+    addressLine1,
+    if (addressLine2 != null && addressLine2!.isNotEmpty) addressLine2,
+    city,
+    state,
+    pincode,
+  ].join(', ');
 
   @override
-  List<Object?> get props =>
-      [id, label, addressLine1, addressLine2, city, state, pincode, latitude, longitude, isDefault];
+  List<Object?> get props => [
+    id,
+    label,
+    addressLine1,
+    addressLine2,
+    city,
+    state,
+    pincode,
+    latitude,
+    longitude,
+    isDefault,
+  ];
 }

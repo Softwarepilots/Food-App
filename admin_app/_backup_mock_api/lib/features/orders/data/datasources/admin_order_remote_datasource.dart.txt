@@ -1,0 +1,12 @@
+import '../../../../core/mock/mock_db.dart';
+import '../../../../core/network/api_response.dart';
+import '../models/admin_order_model.dart';
+
+class AdminOrderRemoteDataSource {
+  Future<PaginatedResult<AdminOrderModel>> getOrders({String? status}) async {
+    await simulateLatency();
+    return PaginatedResult.single(
+      MockDb.orders.where((o) => status == null || o['status'] == status).map(AdminOrderModel.fromJson).toList(),
+    );
+  }
+}

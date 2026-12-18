@@ -1,0 +1,364 @@
+# CLAUDE.md: Garuda Food Delivery Platform
+
+Garuda is Karaikal's food delivery platform: four Flutter apps plus one FastAPI backend in a single repo.
+**Read this whole file before every task.** These rules are mandatory. If a request conflicts with a rule,
+stop and ask; never break a rule silently. If this file disagrees with the code, the code wins: say so and update this file.
+
+---
+
+## 1. Repository layout
+
+```
+Food-App/
+├── mobile/            Flutter: CUSTOMER app        (package: foodapp_customer)  phone + OTP login
+├── restaurant_app/    Flutter: RESTAURANT partner  (package: garuda_partner)    email + password
+├── delivery_app/      Flutter: RIDER app                                         email + password
+├── admin_app/         Flutter: ADMIN console (web-first)                         email + password
+├── backend/           FastAPI modular monolith ("Garuda API"), Postgres (Supabase) + Redis + arq worker
+├── docs/api-db/       API + DB contract: README.md (shared), 01_CUSTOMER … 04_ADMIN per-app screens
+├── *_SCREEN_FLOW.md   Per-app screen flow specs (root)
+├── RESTAURANT_APP_API_DB_FLOW.md
+├── DATABASE_SCHEMA_UPDATED.sql   Reference copy of the schema (source of truth = backend/migrations/sql)
+└── CLAUDE.md
+```
+
+**Sources of truth, in order:** the code, then `docs/api-db/README.md` (endpoint numbers #1–#52, envelope,
+error codes), then `backend/migrations/sql/0001_baseline.sql` (tables, enums, triggers), then the `*_SCREEN_FLOW.md` files.
+
+**Each app is independent.** Never import from one Flutter app into another (no `../../mobile/...`).
+The four apps share an identical `core/` skeleton by copy, not by package. If you change a shared
+`core/` file (e.g. `app_exception.dart`, `api_response.dart`, the network layer), apply the **same change
+to all four apps** in the same task, or ask first. Never create a shared Dart package without approval.
+
+---
+
+## 2. Pre-flight checklist (BEFORE writing any code)
+
+1. **Name the target folder and layer**, e.g. "This belongs in `delivery_app/lib/features/orders/presentation/providers/`".
+2. **Open 1–2 sibling files of the same kind** in that folder and mirror their structure, naming, imports and comment style.
+3. **Check dependencies** (`pubspec.yaml` / `backend/pyproject.toml`). Use what's there. **Never add a package without asking.**
+4. **Search before creating.** Look for an existing widget, model, provider, endpoint or helper. No duplicates.
+5. **Check the contract.** For any API work, find the endpoint in `docs/api-db/README.md` §2 (by number) and its
+   tables in §5. Use the exact paths, field names and enum strings listed there.
+6. **State the plan** in 2–5 lines: files to create/modify and why each is the right home. Then write code.
+
+After coding, run the post-flight checklist (§10).
+
+---
+
+## 3. Current state (Nov 2026): read before touching data code
+
+| Part | State |
+|---|---|
+| `backend/` | **Done:** auth (#1–8), addresses (#9–12), restaurants #31 (`GET /restaurants/mine/`) + #32 (`POST /restaurants/`) + #33 (`GET /restaurants/{id}/dashboard/`) + #34 (`PATCH /restaurants/{id}/status/`) + #35/#36 (`GET`/`PUT /restaurants/{id}/business-hours/`) + admin approvals #45–47 (`GET /restaurants/admin/all/`, `POST /restaurants/{id}/approve/`, `/reject/`) + customer browse #13/#14 (`GET /restaurants/`, `/restaurants/categories/`) + favourites #17/#18 (`POST`/`DELETE /restaurants/{id}/favorite/`) + detail #15 (`GET /restaurants/{id}/`) + favourites list #16 (`GET /restaurants/favorites/`), menu #19 (`GET /menu/restaurants/{id}/menu/`) + #20 (`GET /menu/foods/{id}/reviews/`) + #21/#22 (`GET`/`POST /menu/restaurants/{id}/foods/`) + #23 (`PATCH .../foods/{foodId}/availability/`), admin users (#48–49), admin dashboard #44 (`GET /dashboard/stats/`), riders #37/#38 (`GET`/`POST /delivery/partners/me/`) + #39 (`PATCH /delivery/partners/me/status/`) + #40/#41 (`GET /delivery/orders/available/`, `POST .../{id}/accept/`) + #42/#43 (`GET /delivery/orders/mine/`, `POST .../{id}/deliver/`) + #50/#51 (`GET /delivery/admin/partners/`, `POST .../{id}/verify/`), orders #24 (`POST /orders/`, server-priced, idempotent) + #25 (`GET /orders/`) + #26–28 (`GET /orders/{id}/`, `POST .../cancel/`, `POST .../review/`) + #29 (`GET /orders/restaurant-orders/`) + #30 (`PATCH /orders/{id}/status/`) + #52 (`GET /orders/admin/all/`), gigs P1–P4 (`GET /delivery/shifts/`, `/mine/`, `POST .../{id}/book/`, `/cancel/`), WebSocket order channel, arq worker. **Partial:** `restaurants`, `menu`, `orders`, `riders` (other endpoints still TODO). **Stubs:** `payments`, `reviews`, `notifications`. Each stub `router.py` lists its endpoints in a TODO comment. |
+| `restaurant_app/` | **Mock removed.** `core/mock/` deleted. Datasources call the API (see the HTTP client row); methods without an endpoint yet throw `ServerException('Not connected to the API yet.', code: 'not_implemented')`. Backups in `_backup_mock_api/*.dart.txt` (not compiled). Plan: `restaurant_app/API_DELETION_PLAN.md`. |
+| `admin_app/` | **Mock removed.** `core/mock/` deleted; backups in `_backup_mock_api/*.dart.txt`. Every datasource is real: Auth, Dashboard (#44), Users, Restaurants, Delivery partners (#50, #51) and Orders (#52). |
+| `mobile/` | **Mock removed.** `core/mock/` and `test/mock_datasources_test.dart` deleted; backups in `_backup_mock_api/*.dart.txt`. Auth, addresses and restaurant browse, detail and favourites (#13–18) and the menu with dish reviews (#19, #20) placing an order (#24), My Orders (#25) and Order Detail with cancel and rating (#26–28) are real; restaurant ratings and dish-review writing throw `not_implemented` until they exist. |
+| `delivery_app/` | **Mock removed.** `core/mock/` and `test/mock_datasources_test.dart` deleted; backups in `_backup_mock_api/*.dart.txt`. Auth (#3, #4, #6, #7) and the rider profile (#37 read, #38 Setup, #39 online switch) the job board (#40 list, #41 accept) deliveries (#42 list, #43 deliver) and gigs (P1–P4) are real; nothing is `not_implemented` any more. |
+| HTTP client | **`restaurant_app` has it** (§5.4 layer in `core/network/`, `dio` ^5.11). `AuthRemoteDataSource.login` (#4), `.register` (#3) and `.logout` (#6), `RestaurantRemoteDataSource.getMyRestaurants` (#31), `.createRestaurant` (#32), `.updateStatus` (#34), `.getBusinessHours` (#35) and `.updateBusinessHours` (#36), `DashboardRemoteDataSource.getDashboard` (#33), `MenuRemoteDataSource.getFoods` (#21), `.createFood` (#22) and `.setAvailability` (#23), `OrderRemoteDataSource.getRestaurantOrders` (#29) and `.updateStatus` (#30) are real; its other methods are still `not_implemented` shells. **`admin_app` has it too** (same §5.4 files): `AuthRemoteDataSource.login` (#4), `.getCurrentUser` (#7) and `.logout` (#6), `AdminUsersRemoteDataSource.getUsers` (#48) and `.setActive` (#49), `RestaurantAdminRemoteDataSource.getRestaurants` (#45), `.approve` (#46) and `.reject` (#47), `DeliveryPartnerAdminRemoteDataSource.getPartners` (#50) and `.setVerified` (#51), `DashboardRemoteDataSource.getStats` (#44) and `AdminOrderRemoteDataSource.getOrders` (#52) are real; none are `not_implemented` any more. **`mobile/` has it too** (same §5.4 files): `AuthRemoteDataSource` is fully real (#1, #2, #6, #7, #8), `AddressRemoteDataSource` too (#9–12), and `RestaurantRemoteDataSource.getRestaurants` (#13), `.getCategories` (#14), `.getRestaurantDetail` (#15), `.getFavorites` (#16), `.setFavorite` (#17/#18), and `MenuRemoteDataSource.getRestaurantMenu` (#19), `.getFoodReviews` (#20), and `OrderRemoteDataSource` is fully real (#24–28); the rest are `not_implemented` shells. Local dev: the OTP is logged as `DEV OTP for <phone>: <code>` in the API terminal; needs Redis (OTP routes fail closed). **`delivery_app` has it too** (same §5.4 files): `AuthRemoteDataSource` is fully real (#3, #4, #6, #7) and `PartnerRemoteDataSource.getProfile` (#37), `.createProfile` (#38), `.updateStatus` (#39), `DeliveryOrderRemoteDataSource` (#40–43) and `ShiftRemoteDataSource` (P1–P4) are fully real; no `not_implemented` shells remain. |
+
+**Mock-removal rules**
+- Do **not** add new mock data, new `MockDb` fields, or mock fallbacks. When an endpoint isn't built, the datasource
+  throws the `not_implemented` `ServerException` (copy the restaurant_app pattern).
+- When replacing mocks, **keep the datasource file path, class name and method signatures unchanged**, so repositories,
+  providers and screens don't change. Only method bodies change.
+- Before deleting mock files, back them up to `<app>/_backup_mock_api/` as `.dart.txt` (some are untracked in git) and ask.
+
+---
+
+## 4. Backend standards (`backend/`)
+
+**Stack:** Python 3.13, FastAPI, SQLAlchemy 2 async + asyncpg, Pydantic v2 + pydantic-settings, Alembic, Redis,
+arq (worker), argon2 + PyJWT. Package manager: **uv** (`uv.lock`). No `requirements.txt`.
+
+### 4.1 Structure
+
+```
+backend/app/
+├── main.py              create_app(): middleware, exception handlers, router registration, /health. Nothing else.
+├── core/                shared plumbing ONLY
+│   ├── config.py        Settings (env only), `settings` singleton
+│   ├── database.py      engine, SessionLocal, Base, get_session, set_actor()
+│   ├── deps.py          get_db, get_redis, get_current_user, require_role(): routers import deps from HERE
+│   ├── exceptions.py    AppError hierarchy + handlers → error envelope
+│   ├── responses.py     ok(), Page, page_params, page_meta
+│   ├── security.py      argon2 passwords, OTP hashing, JWT access tokens, refresh token hashing
+│   ├── rate_limit.py    hit(), limit_by_ip(), client_ip()
+│   ├── redis.py         redis_client, get_redis
+│   └── logging.py       JSON logs + request_id contextvar
+├── middleware/          request_id.py, security_headers.py
+├── modules/<area>/      one folder per domain area (see 4.2)
+├── realtime/ws.py       /ws/orders/{id} + publish_order_event()
+└── workers/             worker.py (WorkerSettings), tasks.py (arq jobs)
+backend/migrations/      Alembic. versions/*.py + sql/*.sql
+backend/tests/           pytest (conftest, unit + integration)
+```
+
+### 4.2 Module layout: follow `modules/auth/` exactly
+
+```
+modules/<area>/
+├── router.py      HTTP only: parse input, Depends(auth/role/db), call service, return ok(Schema)
+├── service.py     business rules, ownership checks, transactions, commit
+├── repository.py  SQL/queries only (select/update helpers), no commit, no rules
+├── schemas.py     Pydantic In/Out models (XxxIn, XxxOut, XxxPatch)
+└── models.py      SQLAlchemy mappings of EXISTING tables (no create_all, create_type=False on enums)
+```
+
+| You are writing… | It goes in… |
+|---|---|
+| A new endpoint | `modules/<area>/router.py` (thin) |
+| A business rule, ownership check, transaction | `modules/<area>/service.py` |
+| A reusable query | `modules/<area>/repository.py` |
+| Request/response shape | `modules/<area>/schemas.py` |
+| Table mapping | `modules/<area>/models.py` |
+| A cross-cutting helper (auth, errors, paging) | `core/` (ask first) |
+| Background job / cron | `workers/tasks.py` + register in `workers/worker.py` |
+| Live push to apps | `realtime/ws.py` → `publish_order_event()` |
+| Table, column, index, trigger, enum value | a **new Alembic migration** (§4.5) |
+
+Module areas map to the API doc: `auth` (2.1), `users` (addresses, 2.2), `restaurants` (2.3, 2.6, admin approvals),
+`menu` (2.4), `orders` (2.5), `riders` (2.7 delivery), `gigs` (rider shifts), `payments`, `reviews`, `notifications`, `admin` (2.8).
+Note: `users/` and `admin/` currently query directly in `service.py`. New modules should use `repository.py` like `auth/`.
+
+### 4.3 API rules
+
+- **Prefix** `/api/v1` (from `settings.api_prefix`, added in `main.py`; never hard-code it in routers).
+- **Paths match `docs/api-db/README.md` exactly, with a trailing slash**: `/auth/otp/request/`, `/orders/{id}/status/`.
+- **Every response uses the envelope**: `return ok(data)` / `ok(list, page_meta(request, page, total))`.
+  ```json
+  { "success": true, "data": {...}, "meta": {"count": 42, "next": "...?page=2", "previous": null} }
+  { "success": false, "error": { "code": "validation_error", "message": "...", "details": {"field": ["msg"]} } }
+  ```
+- **Errors**: raise `AppError` subclasses from `core/exceptions.py` (`ValidationFailed`, `NotAuthenticated`, `TokenExpired`,
+  `PermissionDenied`, `NotFound`, `Conflict`, `Throttled`). Never raise `HTTPException` in services; never build error JSON by hand.
+  Error codes are lowercase snake_case. `ValidationFailed(msg, {"field": ["..."]})` gives the apps field errors.
+- **Pagination**: `page: Page = Depends(page_params)` (`page`, `page_size` ≤100) + `page_meta()`.
+- **Auth**: `Depends(get_current_user)` or `Depends(require_role("customer"|"restaurant_owner"|"delivery_partner"|"admin"))`.
+  Roles are exactly these four strings (`user_role` enum).
+- **Ownership**: check in the service by filtering on the owner (`... WHERE user_id = :me`). If not owned, return **404**
+  (never 403), so existence doesn't leak. See `users/service._owned()`.
+- **Rate limits**: auth-like and money-costing routes add `dependencies=[Depends(limit_by_ip(name, n, window))]`;
+  per-phone/email limits use `hit(...)` in the service. SMS/OTP uses `fail_open=False`.
+- **Admin actions** must write an `AdminAuditLog` row (old/new values, `client_ip(request)`) in the same transaction.
+- Customers log in by **phone + OTP** only; partners/admins by **email + password**. Admins are never self-registered.
+
+### 4.4 Orders, money, realtime (non-negotiable)
+
+- **Prices and totals are computed on the server from DB rows.** Never trust amounts, totals or statuses sent by an app.
+- **Order status** values: `placed → accepted → preparing → ready_for_pickup → out_for_delivery → delivered`, and
+  `cancelled` from any non-final state. The DB trigger `orders_status_change` enforces the order of steps, stamps
+  timestamps and writes `order_status_history`. **The API decides WHO may make each change.** Invalid transitions raise
+  `P0001` → mapped to 409 `conflict` automatically.
+- **Every write to `orders.status`**: call `await set_actor(session, user.id)` **in the same transaction**, commit,
+  **then** `publish_order_event(order_id, {...})`. Never publish before commit.
+- Claiming an order (rider accept) and anything touching payments: `SELECT … FOR UPDATE` (`with_for_update=True`).
+- **Money is `numeric(10,2)` INR → `Decimal` in Python.** Never `float` for money in the backend.
+- **Payments**: verify the gateway signature on the raw body **before** parsing; dedupe via `payment_webhook_events`;
+  never mark paid from an app callback.
+- `POST /orders/` should accept an idempotency key and return the existing order on retry (schema supports it).
+
+### 4.5 Database & migrations
+
+- Schema is owned by **`migrations/`**, never by SQLAlchemy. **Never call `create_all()`.** Models only map tables.
+- New change: `uv run alembic revision -m "..."`, then write raw SQL in `upgrade()`. **Never edit an applied migration**
+  (including `0001_baseline` and `sql/0001_baseline.sql`).
+- Conventions (match the baseline): tables plural `snake_case`; UUID PK `gen_random_uuid()` (log/history tables use
+  `Identity` bigints); `created_at timestamptz default now()`; mutable tables get `updated_at` + the `*_updated_at` trigger;
+  statuses are Postgres ENUMs whose values are the exact strings the apps send; constraints (`CHECK`, `UNIQUE`, FKs) are the final guard.
+- Keep Pydantic validation in sync with DB `CHECK`s (e.g. `Phone` regex = `users.phone_number` CHECK) so apps get field errors, not 400 "Invalid or duplicate value".
+- Supabase: app uses the **pooler** URL (6543); migrations use the **direct** URL (5432) via `MIGRATION_DATABASE_URL`.
+  RLS is enabled with **no policies**: only the backend can read tables. Flutter apps **never** talk to Supabase directly.
+- Never run migrations against production, drop tables, or delete data without explicit approval.
+
+### 4.6 Code style
+
+- Fully async: `AsyncSession`, `redis.asyncio`, no blocking I/O in request paths.
+- Type hints everywhere; Python 3.13 syntax (`X | None`, `list[str]`). Ruff: line length 110, rules `E,F,I,B,UP,S`.
+- Short comments explain **why** (see existing code). `# ponytail:` marks known shortcuts/TODOs to revisit; keep using it.
+- `logging.getLogger(__name__)`, **never `print`**. Never log tokens, OTPs (except the local-only DEV OTP line), passwords or secrets.
+- Config only via `core/config.py` (env vars). No secrets in code; `.env` is never committed. Add new settings to `.env.example`.
+- Tests: `tests/`, pytest-asyncio (auto mode). Unit tests always run; integration tests skip without `TEST_DATABASE_URL`.
+  Add tests for every service rule and every new endpoint's auth/ownership.
+
+**Commands** (from `backend/`):
+```bash
+uv sync && cp .env.example .env
+docker compose up -d postgres redis && uv run alembic upgrade head
+uv run uvicorn app.main:app --reload            # API :8000, docs /docs (non-prod only)
+uv run arq app.workers.worker.WorkerSettings     # worker
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+---
+
+## 5. Flutter standards (all four apps)
+
+**Stack (identical in every app):** Dart SDK ^3.10.8, `flutter_riverpod` ^2.6 (Notifier/AsyncNotifier, **no codegen**),
+`go_router` ^14, `flutter_secure_storage`, `equatable`, `intl`, `cached_network_image`, `shimmer`, `google_fonts`,
+`flutter_lints` ^6. Extras: `mobile` has `uuid`; `delivery_app` has `url_launcher`.
+Riverpod is the only state management. **No Bloc, Provider, GetX, freezed, json_serializable, or build_runner** unless approved.
+
+### 5.1 Folder structure (`lib/`): the real one; do not invent `app/` or `core/config/`
+
+```
+lib/
+├── main.dart                  WidgetsFlutterBinding + runApp(ProviderScope(child: <App>())). Nothing else.
+├── app.dart                   MaterialApp.router (theme, goRouterProvider)
+├── core/
+│   ├── constants/             app_constants.dart (AppConstants), storage_keys.dart
+│   ├── error/                 app_exception.dart (data layer), failure.dart (UI layer)
+│   ├── network/               api_response.dart (ApiMeta, PaginatedResult) + future HTTP layer (5.4)
+│   ├── providers/             core_providers.dart (secureStorageServiceProvider)
+│   ├── router/                app_router.dart (goRouterProvider), route_paths.dart (RoutePaths), main_shell.dart
+│   ├── storage/               secure_storage_service.dart (tokens + cached user)
+│   ├── theme/                 app_colors.dart, app_text_styles.dart, app_theme.dart
+│   ├── utils/                 formatters.dart, validators.dart, debouncer.dart: pure functions only
+│   ├── widgets/               AppButton, AppTextField, AppNetworkImage, ErrorView, EmptyView, LoadingIndicator, LogoBadge
+│   └── mock/                  being removed (§3). Don't add to it.
+└── features/<feature>/
+    ├── data/
+    │   ├── datasources/       <x>_remote_datasource.dart: the ONLY place that does I/O
+    │   ├── models/            <x>_model.dart: fromJson / toJson, snake_case JSON keys
+    │   └── repositories/      <x>_repository_impl.dart (where a domain contract exists)
+    ├── domain/repositories/   abstract <X>Repository (where used)
+    └── presentation/
+        ├── providers/         <x>_provider.dart: Notifier/AsyncNotifier + state classes + DI providers
+        ├── screens/           <x>_screen.dart: full pages
+        └── widgets/           widgets used only by this feature
+```
+
+**Layering per app.** Match the feature you're in; don't add or remove layers on the side.
+- `mobile/`: full clean layering for data features (datasource → repository impl ↔ domain repository → provider).
+  Datasource/repository DI providers live in `presentation/providers/<x>_repository_provider.dart` or at the top of the feature's provider file.
+- `restaurant_app/`, `delivery_app/`, `admin_app/`: only `auth` has domain/repository. Other features: **provider → datasource directly**.
+  The datasource provider is declared at the top of the feature's provider file.
+
+### 5.2 Feature map per app (put code in the existing feature)
+
+| App | Features | Scope |
+|---|---|---|
+| `mobile/` | auth, splash, home, restaurants, menu, cart, checkout, orders, profile | Customer only: browse, favourites, cart (single-restaurant), checkout, addresses, orders, reviews, profile |
+| `restaurant_app/` | auth, splash, dashboard, menu, orders, restaurant | Owner: register/login, restaurant setup gate, order queue + status, menu + availability, open/close, business hours |
+| `delivery_app/` | auth, splash, gigs, orders, profile | Rider: partner-profile gate, online/offline, available orders, accept, my deliveries, deliver, shifts |
+| `admin_app/` | auth, splash, dashboard, restaurants, users, delivery_partners, orders | Admin: stats, restaurant approvals, users, rider verification, all orders |
+
+Never put customer logic in partner apps or vice versa. Admin-only calls go to admin endpoints only.
+
+### 5.3 Where code goes
+
+| You are writing… | It goes in… |
+|---|---|
+| A full page | `features/<f>/presentation/screens/<name>_screen.dart` |
+| A widget used by one feature | `features/<f>/presentation/widgets/` |
+| A widget used by 2+ features in the same app | `core/widgets/` (check the existing ones first) |
+| UI state + actions | `features/<f>/presentation/providers/<name>_provider.dart` |
+| JSON model | `features/<f>/data/models/<name>_model.dart` |
+| Any network call | `features/<f>/data/datasources/<name>_remote_datasource.dart` |
+| A route | path constant in `core/router/route_paths.dart` + `GoRoute` in `core/router/app_router.dart` |
+| Colors / text styles / theme | `core/theme/` (`AppColors`, `AppTextStyles`, `AppTheme`) |
+| Magic numbers (poll intervals, page size, currency) | `core/constants/app_constants.dart` |
+| Formatting money/dates | `core/utils/formatters.dart` (`Formatters.currency`, `.dateTime`, `.relative`) |
+| Form validation | `core/utils/validators.dart` |
+
+### 5.4 Network layer (planned; build it this way when asked)
+
+Agreed in `restaurant_app/API_DELETION_PLAN.md`. Same files in each app when its turn comes:
+
+| File | Purpose |
+|---|---|
+| `core/network/api_endpoints.dart` | Every path in one place; base URL from `--dart-define=API_URL=...` (emulator `http://10.0.2.2:8000/api/v1`, web `http://localhost:8000/api/v1`) |
+| `core/network/dio_client.dart` | One shared `Dio` (timeouts: connect 15 s, send/receive 20 s; JSON) + its Riverpod provider |
+| `core/network/auth_interceptor.dart` | Adds `Authorization: Bearer <access>`. On 401: **one** shared `POST /auth/token/refresh/` `{refresh}`, save the new tokens, retry once; if refresh fails, clear storage → logged out |
+| `core/network/api_error.dart` | `DioException`/envelope error → existing `AppException` types (`ValidationException` with `details`, `UnauthorizedException`, `NetworkException`, `TimeoutAppException`, `ServerException(code:)`) |
+
+- Adding `dio` to `pubspec.yaml` is pre-approved **only** as part of building this layer. Every other package needs approval.
+- Datasources receive `Dio` via constructor from their provider; they unwrap `data`/`meta` and return models / `PaginatedResult<T>`.
+- Datasources throw `AppException`s. Providers convert with `Failure.fromException(e)`. Widgets only see `Failure`.
+- Refresh tokens rotate (each works once). Always persist **both** new tokens after a refresh.
+- Live order updates: WebSocket `/api/v1/ws/orders/{id}`, first message `{"token": "<access>"}` within 5 s (never put the token in the URL).
+  Polling (`AppConstants.*PollInterval`) is the current fallback; timers must be cancelled in `ref.onDispose`.
+
+### 5.5 State & UI rules
+
+- State classes: immutable, `extends Equatable`, `copyWith(...)` with a `clearFailure` flag, fields `isLoading`, `failure`, data.
+  Copy the pattern from `order_list_provider.dart` / `address_provider.dart`.
+- Use `Notifier`/`AsyncNotifier` + `NotifierProvider`/`AsyncNotifierProvider`; `FutureProvider` for simple read-only fetches.
+  Initial load via `Future.microtask(load)` in `build()`. Use `ref.watch` in `build`, `ref.read` in methods.
+- **No API calls, business logic or JSON parsing inside widgets.** Widgets watch providers and call notifier methods.
+- Every async screen handles **loading** (`LoadingIndicator`), **error** (`ErrorView(failure:, onRetry:)` when no data,
+  SnackBar when data is cached), **empty** (`EmptyView`), and **success**. Lists have pull-to-refresh and keep old data during refresh.
+- `AppButton` shows a spinner and is disabled while its request runs.
+- Navigation: GoRouter only. Use `RoutePaths` constants/helpers, never raw strings for new code. The auth redirect and
+  setup gates (restaurant setup, rider profile) live in `app_router.dart`'s `redirect`.
+- Styling: **no hard-coded `Color(0x…)`, font sizes or `TextStyle(...)` in features.** Use `AppColors`, `AppTextStyles`, theme.
+  Brand: maroon `#800020` / gold `#D4AF37`, Poppins via google_fonts.
+- Money: parse with the model's `_parseDecimal` (API may send strings), display with `Formatters.currency`. Never compute
+  authoritative totals client-side; the cart subtotal is display-only.
+- JSON: snake_case keys matching the API doc; enum values are the exact backend strings (`'cod'`, `'ready_for_pickup'`,
+  `'restaurant_owner'`). Map them in the model, not in widgets.
+- Tokens only via `SecureStorageService`. **No secrets, keys or base URLs hard-coded in Dart.**
+- Naming: files `snake_case.dart`; classes `PascalCase`; providers `camelCaseProvider`; notifiers `XxxNotifier`; states `XxxState`;
+  models `XxxModel`; private `_prefixed`. Prefer `const` constructors. Split widget files over ~300 lines into `widgets/`.
+- Doc comments (`///`) explain **why**, as the existing code does.
+- No `print` / `debugPrint` left in code.
+
+**Commands** (inside each app folder): `flutter pub get`, `dart format .`, `flutter analyze` (zero new issues), `flutter test`.
+
+---
+
+## 6. Cross-app contract changes
+
+When an endpoint's path, request or response changes:
+1. Update `docs/api-db/README.md` (and the per-app doc) in the same task.
+2. Update the backend schema **and** the model + datasource in **every app that calls it** (App column in the API doc).
+3. List every touched file in the summary.
+
+Enum strings are shared across DB ↔ backend ↔ all apps. Never rename one in only one place.
+
+---
+
+## 7. Security rules (all folders)
+
+- Never commit `.env`, `.env.prod`, keystores, `google-services.json`/`GoogleService-Info.plist` with secrets, or certs.
+- Server enforces role + ownership + approval/verification on every endpoint. Never rely on the app to hide a button.
+- Customer phone numbers are visible only to the restaurant, the assigned rider and admins.
+- Don't weaken existing protections (rate limits, refresh-token reuse detection, timing-safe login, security headers, CORS allowlist).
+
+---
+
+## 8. Git & scope
+
+- Keep changes scoped to the task. No drive-by refactors, renames or reformatting of unrelated files.
+- Don't delete files, drop tables or run destructive commands without explicit approval.
+- Commit format: `type(scope): summary`. Types: `feat, fix, refactor, docs, test, chore`.
+  Scopes: `mobile`, `restaurant`, `delivery`, `admin`, `backend`, `db`, `docs`.
+  e.g. `feat(backend): add GET /restaurants/mine/ (#31)`, `fix(delivery): cancel poll timer on logout`.
+
+---
+
+## 9. Known gaps (don't "fix" silently; ask or note them)
+
+- Polling timers don't stop after logout in three apps (API doc P2).
+- Role check at login (P3): restaurant, admin and rider apps send `role` to #4, so the server refuses other roles with 403.
+- "Pay Online" has no payment flow yet (P6). SMS provider and FCM push are not wired (`# ponytail:` in `sms.py`, `tasks.py`).
+- `POST /orders/` (#24) refuses `payment_method: "online"` (400) until payments exist; the delivery fee is a flat `DELIVERY_FEE` setting.
+
+---
+
+## 10. Post-flight checklist (verify before saying "done")
+
+- [ ] Code is in the correct app, feature and layer per §4.2 / §5.3, and matches sibling files' patterns.
+- [ ] No new package (except `dio` for the §5.4 layer). No new mock data.
+- [ ] Backend: router thin, rules in service, SQL in repository, `ok()` envelope, `AppError`s, role + ownership checks, trailing-slash path from the API doc.
+- [ ] Order status writes use `set_actor` in-transaction and publish after commit. Money is `Decimal`. No client-trusted totals.
+- [ ] Schema change = new migration (never edited old ones). Pydantic rules match DB checks.
+- [ ] Flutter: loading / error / empty / success handled; no logic or I/O in widgets; theme + constants used.
+- [ ] Shared `core/` changes applied to all four apps (or explicitly scoped and stated).
+- [ ] API change reflected in docs + every calling app.
+- [ ] `ruff check` + `ruff format --check` + `pytest` / `flutter analyze` + `flutter test` pass, with tests added for new rules.
+- [ ] No secrets, `print`s or debug leftovers.
+
+**Final response format:** every file created/modified with its path, one line on why it lives there, which checks were
+run, and any rule you couldn't follow (with the reason).

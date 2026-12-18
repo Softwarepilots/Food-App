@@ -23,7 +23,13 @@ class DashboardScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Dashboard')),
       body: RefreshIndicator(
-        onRefresh: () => ref.read(dashboardProvider.notifier).refresh(),
+        onRefresh: () async {
+          // Also refresh myRestaurantProvider: approval_status/display_status come from
+          // there, and it only fetches once at login otherwise, so an owner already signed
+          // in when admin approves their restaurant would never see the change update.
+          await ref.read(myRestaurantProvider.notifier).refresh();
+          await ref.read(dashboardProvider.notifier).refresh();
+        },
         child: dashboardAsync.when(
           loading: () => const LoadingIndicator(),
           error: (error, _) => ListView(
@@ -64,7 +70,9 @@ class DashboardScreen extends ConsumerWidget {
                     ),
                     _StatCard(
                       label: "Today's Sales",
-                      value: dashboard.todaySales != null ? Formatters.currency(dashboard.todaySales!) : '—',
+                      value: dashboard.todaySales != null
+                          ? Formatters.currency(dashboard.todaySales!)
+                          : '—',
                       icon: Icons.payments_outlined,
                       color: AppColors.secondaryDark,
                     ),
@@ -94,19 +102,28 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                   child: Column(
                     children: [
-                      _PerformanceRow(label: 'Orders', value: '${dashboard.todayOrdersCount}'),
+                      _PerformanceRow(
+                        label: 'Orders',
+                        value: '${dashboard.todayOrdersCount}',
+                      ),
                       const Divider(height: 20, color: AppColors.divider),
                       _PerformanceRow(
                         label: 'Average order value',
-                        value: dashboard.averageOrderValue != null ? Formatters.currency(dashboard.averageOrderValue!) : '—',
+                        value: dashboard.averageOrderValue != null
+                            ? Formatters.currency(dashboard.averageOrderValue!)
+                            : '—',
                       ),
                       const Divider(height: 20, color: AppColors.divider),
                       _PerformanceRow(
                         label: 'Cancellation',
-                        value: '${dashboard.cancellationRatePercent.toStringAsFixed(1)}%',
+                        value:
+                            '${dashboard.cancellationRatePercent.toStringAsFixed(1)}%',
                       ),
                       const Divider(height: 20, color: AppColors.divider),
-                      _PerformanceRow(label: 'Rating', value: '${dashboard.rating.toStringAsFixed(1)} ⭐'),
+                      _PerformanceRow(
+                        label: 'Rating',
+                        value: '${dashboard.rating.toStringAsFixed(1)} ⭐',
+                      ),
                     ],
                   ),
                 ),
@@ -125,6 +142,23 @@ class _StatusCard extends ConsumerWidget {
 
   const _StatusCard({required this.dashboard, required this.restaurant});
 
+  /// #34. The switch keeps its old position on failure, so the SnackBar is the only signal.
+  /// On success myRestaurantProvider changes, which makes dashboardProvider refetch #33.
+  Future<void> _setAcceptingOrders(
+    BuildContext context,
+    WidgetRef ref,
+    bool value,
+  ) async {
+    try {
+      await ref.read(myRestaurantProvider.notifier).setAcceptingOrders(value);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(Failure.fromException(e).message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accepting = restaurant.isAcceptingOrders;
@@ -140,7 +174,10 @@ class _StatusCard extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(dashboard.restaurantName, style: AppTextStyles.titleLarge.copyWith(color: Colors.white)),
+                Text(
+                  dashboard.restaurantName,
+                  style: AppTextStyles.titleLarge.copyWith(color: Colors.white),
+                ),
                 const SizedBox(height: 4),
                 Row(
                   children: [
@@ -154,8 +191,14 @@ class _StatusCard extends ConsumerWidget {
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      accepting ? 'Accepting Orders' : 'Restaurant is currently offline',
-                      style: AppTextStyles.bodySmall.copyWith(color: Colors.white70),
+                      !restaurant.isApproved
+                          ? 'Pending admin approval'
+                          : accepting
+                          ? 'Accepting Orders'
+                          : 'Restaurant is currently offline',
+                      style: AppTextStyles.bodySmall.copyWith(
+                        color: Colors.white70,
+                      ),
                     ),
                   ],
                 ),
@@ -165,7 +208,10 @@ class _StatusCard extends ConsumerWidget {
           Switch(
             value: accepting,
             activeTrackColor: AppColors.success,
-            onChanged: (value) => ref.read(myRestaurantProvider.notifier).setAcceptingOrders(value),
+            // Disabled before approval (the server refuses it with 409 anyway).
+            onChanged: restaurant.isApproved
+                ? (value) => _setAcceptingOrders(context, ref, value)
+                : null,
           ),
         ],
       ),
@@ -179,7 +225,12 @@ class _StatCard extends StatelessWidget {
   final IconData icon;
   final Color color;
 
-  const _StatCard({required this.label, required this.value, required this.icon, required this.color});
+  const _StatCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -197,7 +248,12 @@ class _StatCard extends StatelessWidget {
           Icon(icon, color: color, size: 22),
           const SizedBox(height: 8),
           Text(value, style: AppTextStyles.titleLarge),
-          Text(label, style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary)),
+          Text(
+            label,
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
         ],
       ),
     );
@@ -215,7 +271,12 @@ class _PerformanceRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary)),
+        Text(
+          label,
+          style: AppTextStyles.bodyMedium.copyWith(
+            color: AppColors.textSecondary,
+          ),
+        ),
         Text(value, style: AppTextStyles.titleMedium),
       ],
     );

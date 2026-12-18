@@ -1,46 +1,30 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../constants/api_constants.dart';
-import '../storage/secure_storage_service.dart';
+import '../../features/auth/presentation/providers/auth_provider.dart';
+import '../providers/core_providers.dart';
+import 'api_endpoints.dart';
 import 'auth_interceptor.dart';
 
-BaseOptions _baseOptions() => BaseOptions(
-      baseUrl: ApiConstants.baseUrl,
-      connectTimeout: ApiConstants.connectTimeout,
-      receiveTimeout: ApiConstants.receiveTimeout,
-      sendTimeout: ApiConstants.sendTimeout,
-      contentType: 'application/json',
-      headers: const {'Accept': 'application/json'},
-    );
-
-/// Builds the app's primary [Dio] client: base options + auth interceptor
-/// (token attach/refresh) + request logging in debug builds.
-///
-/// [onSessionExpired] is invoked when a token refresh fails (refresh token
-/// missing/expired) — wire this to clear auth state and route to login.
-Dio createDioClient({
-  required SecureStorageService storageService,
-  required Future<void> Function() onSessionExpired,
-}) {
-  // Separate, interceptor-free client used only for the refresh call and for
-  // retrying a failed request — prevents recursive 401 handling.
-  final refreshDio = Dio(_baseOptions());
-
-  final dio = Dio(_baseOptions());
-  dio.interceptors.add(
-    AuthInterceptor(
-      storageService: storageService,
-      refreshDio: refreshDio,
-      onSessionExpired: onSessionExpired,
+/// The one HTTP client for the whole app. Datasources receive it through their constructor.
+final dioProvider = Provider<Dio>((ref) {
+  final dio = Dio(
+    BaseOptions(
+      baseUrl: ApiEndpoints.baseUrl,
+      connectTimeout: const Duration(seconds: 15),
+      sendTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 20),
+      contentType: Headers.jsonContentType,
+      responseType: ResponseType.json,
     ),
   );
-
-  if (kDebugMode) {
-    dio.interceptors.add(
-      LogInterceptor(requestBody: true, responseBody: true, error: true, logPrint: (obj) => debugPrint(obj.toString())),
-    );
-  }
-
+  dio.interceptors.add(
+    AuthInterceptor(
+      dio: dio,
+      storage: ref.watch(secureStorageServiceProvider),
+      // Read lazily: authProvider itself depends on this client.
+      onSessionExpired: () => ref.read(authProvider.notifier).sessionExpired(),
+    ),
+  );
   return dio;
-}
+});

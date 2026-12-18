@@ -53,7 +53,9 @@ class _AddAddressScreenState extends ConsumerState<AddAddressScreen> {
         id: '',
         label: _label,
         addressLine1: _line1Controller.text.trim(),
-        addressLine2: _line2Controller.text.trim().isEmpty ? null : _line2Controller.text.trim(),
+        addressLine2: _line2Controller.text.trim().isEmpty
+            ? null
+            : _line2Controller.text.trim(),
         city: _cityController.text.trim(),
         state: _stateController.text.trim(),
         pincode: _pincodeController.text.trim(),
@@ -66,7 +68,9 @@ class _AddAddressScreenState extends ConsumerState<AddAddressScreen> {
     } catch (e) {
       if (!mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(failure.message)));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -100,21 +104,27 @@ class _AddAddressScreenState extends ConsumerState<AddAddressScreen> {
               AppTextField(
                 controller: _line1Controller,
                 label: 'Address line 1',
-                validator: (value) => Validators.required(value, fieldName: 'Address line 1'),
+                validator: (value) =>
+                    Validators.required(value, fieldName: 'Address line 1'),
               ),
               const SizedBox(height: 16),
-              AppTextField(controller: _line2Controller, label: 'Address line 2 (optional)'),
+              AppTextField(
+                controller: _line2Controller,
+                label: 'Address line 2 (optional)',
+              ),
               const SizedBox(height: 16),
               AppTextField(
                 controller: _cityController,
                 label: 'City',
-                validator: (value) => Validators.required(value, fieldName: 'City'),
+                validator: (value) =>
+                    Validators.required(value, fieldName: 'City'),
               ),
               const SizedBox(height: 16),
               AppTextField(
                 controller: _stateController,
                 label: 'State',
-                validator: (value) => Validators.required(value, fieldName: 'State'),
+                validator: (value) =>
+                    Validators.required(value, fieldName: 'State'),
               ),
               const SizedBox(height: 16),
               AppTextField(
@@ -124,7 +134,11 @@ class _AddAddressScreenState extends ConsumerState<AddAddressScreen> {
                 validator: (value) => Validators.pincode(value),
               ),
               const SizedBox(height: 32),
-              AppButton(label: 'Save address', isLoading: _isSaving, onPressed: _save),
+              AppButton(
+                label: 'Save address',
+                isLoading: _isSaving,
+                onPressed: _save,
+              ),
             ],
           ),
         ),

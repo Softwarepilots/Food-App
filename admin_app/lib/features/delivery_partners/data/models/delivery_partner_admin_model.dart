@@ -41,7 +41,8 @@ class DeliveryPartnerAdminModel extends Equatable {
   });
 
   factory DeliveryPartnerAdminModel.fromJson(Map<String, dynamic> json) => DeliveryPartnerAdminModel(
-        id: json['id'] as String,
+        // #50/#51 send `user_id` (the rider's user id is the profile's key).
+        id: (json['id'] ?? json['user_id']) as String,
         fullName: json['full_name'] as String? ?? '',
         phoneNumber: json['phone_number'] as String? ?? '',
         vehicleType: json['vehicle_type'] as String? ?? '',

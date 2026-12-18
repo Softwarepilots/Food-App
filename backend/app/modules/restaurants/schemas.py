@@ -1,0 +1,253 @@
+from datetime import date, datetime, time
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
+
+
+def _upper_or_none(v: object) -> object:
+    # The app sends "" for an empty optional GST field; the DB CHECK would reject "".
+    if isinstance(v, str):
+        v = v.strip().upper()
+        return v or None
+    return v
+
+
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+# Same patterns as the restaurants CHECK constraints, so the app gets field errors, not a generic 400.
+Pan = Annotated[str, BeforeValidator(_upper_or_none), StringConstraints(pattern=r"^[A-Z]{5}[0-9]{4}[A-Z]$")]
+Fssai = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{14}$")]
+Gst = Annotated[
+    Annotated[str, StringConstraints(pattern=r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9]Z[A-Z0-9]$")] | None,
+    BeforeValidator(_upper_or_none),
+]
+
+DisplayStatus = Literal["pending", "rejected", "open", "closed"]
+
+
+class RestaurantCreateIn(BaseModel):
+    name: Text
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+    address_line: Text
+    city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    # Extra decimals are fine: the numeric(9,6) column rounds to 6 places (~0.1 m).
+    latitude: Annotated[Decimal, Field(ge=-90, le=90)]
+    longitude: Annotated[Decimal, Field(ge=-180, le=180)]
+    pan_number: Pan
+    fssai_number: Fssai
+    shop_license_number: Text
+    gst_number: Gst = None
+
+
+class OwnerRestaurantOut(BaseModel):
+    """OwnerRestaurant in docs/api-db/README.md section 2.6."""
+
+    id: UUID
+    name: str
+    cover_image_url: str | None
+    address_line: str
+    city: str
+    average_rating: Decimal
+    total_reviews: int
+    is_active: bool
+    is_accepting_orders: bool
+    approval_status: str
+    display_status: DisplayStatus
+
+
+class RestaurantStatusPatch(BaseModel):
+    """#34 request body: the only field the owner may flip from this endpoint."""
+
+    is_accepting_orders: bool
+
+
+class DashboardOut(BaseModel):
+    """#33 response: today's figures from the restaurant_today_stats view ("today" = Asia/Kolkata)."""
+
+    restaurant_name: str
+    display_status: DisplayStatus
+    today_orders_count: int
+    pending_orders_count: int
+    completed_orders_count: int
+    cancellation_rate_percent: Decimal
+    rating: Decimal
+    today_sales: Decimal
+    average_order_value: Decimal
+
+
+class BusinessHoursEntry(BaseModel):
+    """One weekday row of business_hours (#35 response item, #36 request item)."""
+
+    day_of_week: Annotated[int, Field(ge=0, le=6)]  # 0 = Monday, same as Python's date.weekday()
+    opening_time: time
+    closing_time: time
+    is_closed: bool = False
+
+    @model_validator(mode="after")
+    def _open_day_needs_a_span(self) -> "BusinessHoursEntry":
+        # Mirrors the business_hours_order CHECK so the app gets a field error, not a vague 400.
+        # Overnight hours (18:00 -> 02:00) are allowed; only equal times are invalid.
+        if not self.is_closed and self.opening_time == self.closing_time:
+            raise ValueError("Opening and closing time can't be the same.")
+        return self
+
+
+class BusinessHoursIn(BaseModel):
+    """#36 request: the whole week, replaced at once."""
+
+    entries: Annotated[list[BusinessHoursEntry], Field(min_length=7, max_length=7)]
+
+    @field_validator("entries")
+    @classmethod
+    def _each_day_once(cls, v: list[BusinessHoursEntry]) -> list[BusinessHoursEntry]:
+        if sorted(e.day_of_week for e in v) != list(range(7)):
+            raise ValueError("Send each weekday (0-6) exactly once.")
+        return v
+
+
+ApprovalStatus = Literal["pending", "approved", "rejected"]
+
+
+class AdminRestaurantOut(BaseModel):
+    """#45-#47 A5 table row."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    city: str
+    approval_status: ApprovalStatus
+    is_active: bool
+    is_accepting_orders: bool
+    rejection_reason: str | None
+    commission_rate_percent: Decimal
+    created_at: datetime
+
+
+class RestaurantRejectIn(BaseModel):
+    # Mirrors restaurants_rejection_has_reason (non-blank), so the app gets a field error.
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class CommissionPatchIn(BaseModel):
+    """Admin: A9 Restaurants table "Commission %" edit."""
+
+    commission_rate_percent: Annotated[Decimal, Field(ge=0, le=100)]
+
+
+class TopRestaurantOut(BaseModel):
+    """A1 Dashboard "Top Performing Partners" table row."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    owner_phone: str
+    cuisine_tags: list[str]
+    city: str
+    average_rating: Decimal
+    commission_rate_percent: Decimal
+    completed_orders: int
+    is_active: bool
+
+
+# ---------- customer browse (C5): #13, #14, #17, #18 ----------
+class CategoryOut(BaseModel):
+    """#14 row, and the `categories[]` of a card."""
+
+    id: UUID
+    slug: str
+    name: str
+    icon_url: str | None
+
+
+class RestaurantImageOut(BaseModel):
+    id: UUID
+    image_url: str
+    is_primary: bool
+
+
+class RestaurantCardOut(BaseModel):
+    """RestaurantCard in docs/api-db/README.md section 2.3."""
+
+    id: UUID
+    name: str
+    cover_image_url: str | None
+    primary_image_url: str | None
+    images: list[RestaurantImageOut]
+    cuisine_tags: list[str]
+    categories: list[CategoryOut]
+    address_line: str
+    city: str
+    avg_prep_time_minutes: int
+    average_rating: Decimal
+    total_reviews: int
+    display_status: DisplayStatus
+    is_open_now: bool
+    distance_km: Decimal | None
+    is_favorite: bool
+
+
+class RestaurantDetailOut(RestaurantCardOut):
+    """#15: the card plus what the detail page adds. Days with no business_hours row are closed."""
+
+    description: str | None
+    delivery_radius_km: Decimal
+    business_hours: list[BusinessHoursEntry]
+
+
+class FavoriteOut(BaseModel):
+    is_favorite: bool
+
+
+# ---------- restaurant documents (FSSAI / PAN / GSTIN) ----------
+DocumentType = Literal["fssai_license", "pan_card", "gstin_certificate"]
+
+# Validators per type, the same patterns as restaurant_documents_number_format (and restaurants' columns).
+DOCUMENT_NUMBER: dict[str, TypeAdapter] = {
+    "fssai_license": TypeAdapter(Fssai),
+    "pan_card": TypeAdapter(Pan),
+    "gstin_certificate": TypeAdapter(Gst),
+}
+
+
+class DocumentApproveIn(BaseModel):
+    """#56. `updated_at` is the value the admin's screen showed, so a file that was replaced
+    in the meantime can't be approved unseen."""
+
+    updated_at: AwareDatetime
+
+
+class DocumentRejectIn(DocumentApproveIn, RestaurantRejectIn):
+    """#57: the same plus the required reason (restaurant_documents_rejection_has_reason)."""
+
+
+class RestaurantDocumentOut(BaseModel):
+    """RestaurantDocument in docs/api-db/README.md section 2.6. `file_url` is a signed link that
+    expires after SIGNED_URL_SECONDS (null if Storage couldn't sign it); never store it."""
+
+    id: UUID
+    document_type: DocumentType
+    document_number: str
+    original_filename: str | None
+    content_type: str
+    file_size_bytes: int
+    expiry_date: date | None
+    verification_status: Literal["pending", "approved", "rejected"]
+    rejection_reason: str | None
+    reviewed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+    file_url: str | None
+    download_url: str | None  # same link, but the browser saves the file instead of showing it

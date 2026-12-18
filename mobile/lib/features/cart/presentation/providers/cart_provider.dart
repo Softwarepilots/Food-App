@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../data/models/cart_item_model.dart';
 
 /// Thrown when trying to add an item from a different restaurant than what's
@@ -41,7 +42,10 @@ class CartNotifier extends Notifier<CartState> {
     if (existingIndex != -1) {
       final existing = state.items[existingIndex];
       final updated = [...state.items];
-      updated[existingIndex] = existing.copyWith(quantity: existing.quantity + item.quantity);
+      // Adding the same selection again merges, but never past the per-line cap.
+      updated[existingIndex] = existing.copyWith(
+        quantity: (existing.quantity + item.quantity).clamp(1, AppConstants.maxItemQuantity),
+      );
       state = state.copyWith(items: updated);
       return;
     }
@@ -57,7 +61,10 @@ class CartNotifier extends Notifier<CartState> {
     state = state.copyWith(
       items: [
         for (final item in state.items)
-          if (item.lineId == lineId) item.copyWith(quantity: quantity) else item,
+          if (item.lineId == lineId)
+            item.copyWith(quantity: quantity.clamp(1, AppConstants.maxItemQuantity))
+          else
+            item,
       ],
     );
   }

@@ -4,10 +4,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_text_styles.dart';
+import '../widgets/logo_badge.dart';
 
-/// Desktop-web dashboard chrome: a persistent left [NavigationRail] rather
-/// than restaurant_app's bottom [NavigationBar] — this app is viewed in a
-/// wide browser window, not a phone.
+/// Desktop-web dashboard chrome: a persistent dark left sidebar, grouped by
+/// area, rather than restaurant_app's bottom `NavigationBar` — this app is
+/// viewed in a wide browser window, not a phone.
 class MainShell extends ConsumerWidget {
   final StatefulNavigationShell navigationShell;
 
@@ -18,56 +20,163 @@ class MainShell extends ConsumerWidget {
     return Scaffold(
       body: Row(
         children: [
-          NavigationRail(
+          _Sidebar(
             selectedIndex: navigationShell.currentIndex,
-            onDestinationSelected: (index) => navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex),
-            backgroundColor: AppColors.surface,
-            labelType: NavigationRailLabelType.all,
-            leading: const SizedBox(height: 12),
-            trailing: Expanded(
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: IconButton(
-                    tooltip: 'Log out',
-                    icon: const Icon(Icons.logout, color: AppColors.textSecondary),
-                    onPressed: () => ref.read(authProvider.notifier).logout(),
-                  ),
-                ),
-              ),
-            ),
-            destinations: const [
-              NavigationRailDestination(
-                icon: Icon(Icons.dashboard_outlined),
-                selectedIcon: Icon(Icons.dashboard),
-                label: Text('Dashboard'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.storefront_outlined),
-                selectedIcon: Icon(Icons.storefront),
-                label: Text('Restaurants'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.people_outline),
-                selectedIcon: Icon(Icons.people),
-                label: Text('Users'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.two_wheeler_outlined),
-                selectedIcon: Icon(Icons.two_wheeler),
-                label: Text('Delivery'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.receipt_long_outlined),
-                selectedIcon: Icon(Icons.receipt_long),
-                label: Text('Orders'),
-              ),
-            ],
+            onSelect: (index) => navigationShell.goBranch(index, initialLocation: index == navigationShell.currentIndex),
+            onLogout: () => ref.read(authProvider.notifier).logout(),
           ),
-          const VerticalDivider(width: 1, color: AppColors.divider),
           Expanded(child: navigationShell),
         ],
+      ),
+    );
+  }
+}
+
+class _NavEntry {
+  final int branchIndex;
+  final IconData icon;
+  final IconData selectedIcon;
+  final String label;
+
+  const _NavEntry(this.branchIndex, this.icon, this.selectedIcon, this.label);
+}
+
+class _Sidebar extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onLogout;
+
+  const _Sidebar({required this.selectedIndex, required this.onSelect, required this.onLogout});
+
+  // Branch indices match the StatefulShellRoute order in app_router.dart exactly;
+  // display order/grouping here is purely visual.
+  static const _sections = <(String, List<_NavEntry>)>[
+    ('MAIN', [_NavEntry(0, Icons.dashboard_outlined, Icons.dashboard, 'Dashboard')]),
+    (
+      'MANAGEMENT',
+      [
+        _NavEntry(4, Icons.receipt_long_outlined, Icons.receipt_long, 'Orders'),
+        _NavEntry(1, Icons.storefront_outlined, Icons.storefront, 'Restaurants'),
+      ],
+    ),
+    (
+      'USERS & FLEET',
+      [
+        _NavEntry(3, Icons.two_wheeler_outlined, Icons.two_wheeler, 'Delivery Partners'),
+        _NavEntry(2, Icons.people_outline, Icons.people, 'Customers'),
+      ],
+    ),
+    (
+      'MARKETING & CONFIG',
+      [
+        _NavEntry(5, Icons.local_offer_outlined, Icons.local_offer, 'Coupons & Offers'),
+        _NavEntry(6, Icons.view_carousel_outlined, Icons.view_carousel, 'Banners'),
+      ],
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 260,
+      color: AppColors.sidebarBackground,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+            child: Row(
+              children: [
+                const LogoBadge(width: 44, height: 44),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Garuda Admin',
+                    style: AppTextStyles.titleMedium.copyWith(color: AppColors.sidebarText, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (final (label, entries) in _sections) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
+                    child: Text(
+                      label,
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.sidebarSectionLabel,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                  for (final entry in entries)
+                    _SidebarItem(
+                      entry: entry,
+                      selected: entry.branchIndex == selectedIndex,
+                      onTap: () => onSelect(entry.branchIndex),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: AppColors.sidebarDivider),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: _SidebarItem(
+              entry: const _NavEntry(-1, Icons.logout_outlined, Icons.logout, 'Log out'),
+              selected: false,
+              onTap: onLogout,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SidebarItem extends StatelessWidget {
+  final _NavEntry entry;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SidebarItem({required this.entry, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        color: selected ? AppColors.sidebarActive : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: Row(
+              children: [
+                Icon(
+                  selected ? entry.selectedIcon : entry.icon,
+                  size: 20,
+                  color: selected ? Colors.white : AppColors.sidebarTextMuted,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  entry.label,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: selected ? Colors.white : AppColors.sidebarText,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -1,0 +1,50 @@
+import '../../../../core/mock/mock_db.dart';
+import '../../../../core/network/api_response.dart';
+import '../models/order_model.dart';
+
+class OrderRemoteDataSource {
+  Future<OrderModel> createOrder({
+    required String restaurantId,
+    required String addressId,
+    required List<Map<String, dynamic>> items,
+    required String paymentMethod,
+    String? notes,
+  }) async {
+    await simulateLatency();
+    return OrderModel.fromJson(MockDb.createOrder(
+      restaurantId: restaurantId,
+      addressId: addressId,
+      items: items,
+      paymentMethod: paymentMethod,
+      notes: notes,
+    ));
+  }
+
+  Future<PaginatedResult<OrderModel>> getOrders({int page = 1}) async {
+    await simulateLatency();
+    return PaginatedResult.single(MockDb.orders.map(OrderModel.fromJson).toList());
+  }
+
+  Future<OrderModel> getOrderDetail(String id) async {
+    await simulateLatency();
+    return OrderModel.fromJson(_find(id));
+  }
+
+  Future<OrderModel> cancelOrder(String id, {String? reason}) async {
+    await simulateLatency();
+    final json = _find(id)
+      ..['status'] = 'cancelled'
+      ..['payment_status'] = 'refunded';
+    return OrderModel.fromJson(json);
+  }
+
+  Future<void> submitReview(
+    String orderId, {
+    required int rating,
+    String? comment,
+    int? deliveryRating,
+  }) =>
+      simulateLatency();
+
+  Map<String, dynamic> _find(String id) => MockDb.orders.firstWhere((o) => o['id'] == id);
+}

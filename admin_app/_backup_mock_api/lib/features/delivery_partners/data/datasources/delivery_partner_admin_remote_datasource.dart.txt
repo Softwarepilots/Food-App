@@ -1,0 +1,21 @@
+import '../../../../core/mock/mock_db.dart';
+import '../../../../core/network/api_response.dart';
+import '../models/delivery_partner_admin_model.dart';
+
+class DeliveryPartnerAdminRemoteDataSource {
+  Future<PaginatedResult<DeliveryPartnerAdminModel>> getPartners({bool? isVerified}) async {
+    await simulateLatency();
+    return PaginatedResult.single(
+      MockDb.partners
+          .where((p) => isVerified == null || p['is_verified'] == isVerified)
+          .map(DeliveryPartnerAdminModel.fromJson)
+          .toList(),
+    );
+  }
+
+  Future<DeliveryPartnerAdminModel> setVerified(String partnerId, bool isVerified) async {
+    await simulateLatency();
+    final json = MockDb.partners.firstWhere((p) => p['id'] == partnerId)..['is_verified'] = isVerified;
+    return DeliveryPartnerAdminModel.fromJson(json);
+  }
+}

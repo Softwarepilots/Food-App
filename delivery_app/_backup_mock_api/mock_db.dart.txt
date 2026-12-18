@@ -1,0 +1,211 @@
+/// In-memory stand-in for the backend. Every datasource reads and writes the
+/// JSON-shaped records below and parses them through the existing models'
+/// `fromJson`, so swapping in a real API later only touches the datasources.
+///
+/// State lives for the lifetime of the app process — a restart reseeds it.
+library;
+
+/// Short artificial latency so loading states still render briefly.
+const Duration mockLatency = Duration(milliseconds: 250);
+
+Future<void> simulateLatency() => Future<void>.delayed(mockLatency);
+
+String newMockId(String prefix) => '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+
+String _img(String photoId) => 'https://images.unsplash.com/$photoId?w=800&q=80';
+
+String _ago({int days = 0, int hours = 0, int minutes = 0}) =>
+    DateTime.now().subtract(Duration(days: days, hours: hours, minutes: minutes)).toIso8601String();
+
+class MockDb {
+  MockDb._();
+
+  // ---------------------------------------------------------------- user
+
+  static final Map<String, dynamic> user = {
+    'id': 'user-karthik',
+    'email': 'karthik.raja@example.com',
+    'phone_number': '+919840012345',
+    'full_name': 'Karthik Raja',
+    'role': 'delivery_partner',
+  };
+
+  static Map<String, dynamic>? profile = {
+    'id': 'dp-karthik',
+    'full_name': 'Karthik Raja',
+    'phone_number': '+919840012345',
+    'vehicle_type': 'motorcycle',
+    'vehicle_number': 'TN 09 AB 4521',
+    'license_number': 'TN0920190012345',
+    'status': 'online',
+    'is_verified': true,
+    'rating_avg': 4.8,
+    'total_deliveries': 342,
+    'created_at': _ago(days: 400),
+  };
+
+  // -------------------------------------------------------------- shifts
+
+  /// (start hour, end hour, min rate, max rate, peak, capacity, booked)
+  static const List<(int, int, int, int, bool, int, int)> _dailySlots = [
+    (11, 13, 90, 120, false, 12, 7),
+    (13, 15, 100, 140, true, 15, 15),
+    (15, 17, 70, 95, false, 10, 3),
+    (17, 19, 80, 110, false, 10, 6),
+    (19, 21, 120, 160, true, 20, 14),
+    (21, 23, 110, 150, true, 15, 9),
+  ];
+
+  static final List<Map<String, dynamic>> shifts = () {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final today = DateTime.now();
+    final result = <Map<String, dynamic>>[];
+    for (var dayOffset = 0; dayOffset < 3; dayOffset++) {
+      final date = DateTime(today.year, today.month, today.day + dayOffset);
+      final dateStr = '${date.year}-${two(date.month)}-${two(date.day)}';
+      for (final (index, (start, end, min, max, peak, capacity, booked)) in _dailySlots.indexed) {
+        // Skip slots that already ended today.
+        if (dayOffset == 0 && end <= today.hour) continue;
+        final mine = dayOffset == 1 && (index == 0 || index == 4);
+        result.add({
+          'id': 'shift-$dateStr-$start',
+          'date': dateStr,
+          'start_time': '${two(start)}:00:00',
+          'end_time': '${two(end)}:00:00',
+          'rate_min_per_hour': min,
+          'rate_max_per_hour': max,
+          'is_peak': peak,
+          'capacity': capacity,
+          'booked_count': booked,
+          'is_full': booked >= capacity,
+          'is_booked_by_me': mine,
+        });
+      }
+    }
+    return result;
+  }();
+
+  // -------------------------------------------------------------- orders
+
+  static Map<String, dynamic> _item(String food, int qty, num unit, {String? variant, List<String> addons = const []}) =>
+      {'food_name': food, 'variant_name': variant, 'addon_names': addons, 'quantity': qty, 'unit_price': unit, 'line_total': unit * qty};
+
+  static Map<String, dynamic> _order({
+    required String number,
+    required String restaurantId,
+    required String restaurantName,
+    required String restaurantImage,
+    required String customer,
+    required String phone,
+    required String address,
+    required List<Map<String, dynamic>> items,
+    required String status,
+    required String createdAt,
+    String paymentMethod = 'online',
+    bool assignedToMe = false,
+  }) {
+    final subtotal = items.fold<num>(0, (sum, i) => sum + (i['line_total'] as num));
+    final tax = (subtotal * 0.05).roundToDouble();
+    return {
+      'id': 'order-${number.split('-').last}',
+      'order_number': number,
+      'restaurant_id': restaurantId,
+      'restaurant_name': restaurantName,
+      'restaurant_image_url': restaurantImage,
+      'items': items,
+      'customer_name': customer,
+      'customer_phone': phone,
+      'delivery_address_text': address,
+      'status': status,
+      'payment_status': paymentMethod == 'cod' && status != 'delivered' ? 'pending' : 'paid',
+      'payment_method': paymentMethod,
+      'subtotal': subtotal,
+      'delivery_fee': 30,
+      'tax_amount': tax,
+      'discount_amount': 0,
+      'total_amount': subtotal + 30 + tax,
+      'created_at': createdAt,
+      'estimated_delivery_at': status == 'delivered' ? null : DateTime.now().add(const Duration(minutes: 15)).toIso8601String(),
+      'delivery_partner_name': assignedToMe ? user['full_name'] : null,
+      'delivery_partner_phone': assignedToMe ? user['phone_number'] : null,
+    };
+  }
+
+  static final List<Map<String, dynamic>> orders = [
+    _order(
+      number: 'GRD-1040',
+      restaurantId: 'rest-spice-garden',
+      restaurantName: 'Spice Garden',
+      restaurantImage: _img('photo-1563379091339-03b21ab4a4f8'),
+      customer: 'Ananya Pillai',
+      phone: '+919500123456',
+      address: '18 Kotturpuram Main Rd, Chennai 600085',
+      items: [_item('Veg Dum Biryani', 1, 200), _item('Butter Naan', 2, 50)],
+      status: 'ready_for_pickup',
+      createdAt: _ago(minutes: 32),
+    ),
+    _order(
+      number: 'GRD-1039',
+      restaurantId: 'rest-burger-barn',
+      restaurantName: 'Burger Barn',
+      restaurantImage: _img('photo-1568901346375-23c9450c58cd'),
+      customer: 'Nikhil Varma',
+      phone: '+919677788990',
+      address: '14 3rd Main Rd, Anna Nagar West, Chennai 600040',
+      items: [
+        _item('Classic Smash Burger', 2, 279, addons: ['Extra Cheese Slice']),
+        _item('Peri Peri Fries', 1, 129),
+      ],
+      status: 'ready_for_pickup',
+      createdAt: _ago(minutes: 24),
+      paymentMethod: 'cod',
+    ),
+    _order(
+      number: 'GRD-1042',
+      restaurantId: 'rest-spice-garden',
+      restaurantName: 'Spice Garden',
+      restaurantImage: _img('photo-1563379091339-03b21ab4a4f8'),
+      customer: 'Priya Sharma',
+      phone: '+919876543210',
+      address: 'Flat 4B, Lotus Apartments, 18 Harrington Rd, Chetpet, Chennai, 600031',
+      items: [
+        _item('Chicken Dum Biryani', 1, 490, variant: 'Full', addons: ['Extra Raita']),
+        _item('Butter Naan', 2, 50),
+      ],
+      status: 'out_for_delivery',
+      createdAt: _ago(minutes: 28),
+      assignedToMe: true,
+    ),
+    _order(
+      number: 'GRD-1038',
+      restaurantId: 'rest-pizza-piazza',
+      restaurantName: 'Pizza Piazza',
+      restaurantImage: _img('photo-1513104890138-7c749659a591'),
+      customer: 'Priya Sharma',
+      phone: '+919876543210',
+      address: 'Flat 4B, Lotus Apartments, 18 Harrington Rd, Chetpet, Chennai, 600031',
+      items: [
+        _item('Margherita', 1, 559, variant: 'Large 12"', addons: ['Extra Cheese']),
+        _item('Penne Arrabbiata', 1, 279),
+      ],
+      status: 'delivered',
+      createdAt: _ago(days: 1, hours: 3),
+      assignedToMe: true,
+    ),
+    _order(
+      number: 'GRD-1036',
+      restaurantId: 'rest-spice-garden',
+      restaurantName: 'Spice Garden',
+      restaurantImage: _img('photo-1563379091339-03b21ab4a4f8'),
+      customer: 'Suresh Menon',
+      phone: '+919962233445',
+      address: '9 Greenways Rd, Chennai 600028',
+      items: [_item('Butter Chicken', 2, 320), _item('Butter Naan', 4, 50)],
+      status: 'delivered',
+      createdAt: _ago(hours: 3),
+      assignedToMe: true,
+    ),
+  ];
+
+  static Map<String, dynamic> orderById(String id) => orders.firstWhere((o) => o['id'] == id);
+}

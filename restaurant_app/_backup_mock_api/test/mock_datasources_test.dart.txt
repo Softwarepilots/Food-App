@@ -1,0 +1,50 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:garuda_partner/features/auth/data/datasources/auth_remote_datasource.dart';
+import 'package:garuda_partner/features/dashboard/data/datasources/dashboard_remote_datasource.dart';
+import 'package:garuda_partner/features/menu/data/datasources/menu_remote_datasource.dart';
+import 'package:garuda_partner/features/orders/data/datasources/order_remote_datasource.dart';
+import 'package:garuda_partner/features/orders/data/models/order_model.dart';
+import 'package:garuda_partner/features/restaurant/data/datasources/restaurant_remote_datasource.dart';
+
+/// Exercises every mock datasource call so seed data that no longer parses
+/// through the models' `fromJson` fails here instead of on a screen.
+void main() {
+  test('partner flows parse and mutate', () async {
+    expect((await AuthRemoteDataSource().login(email: 'a@b.c', password: 'x')).user.isRestaurantOwner, isTrue);
+
+    final restaurants = RestaurantRemoteDataSource();
+    final mine = await restaurants.getMyRestaurants();
+    final id = mine.single.id;
+    expect((await restaurants.updateStatus(restaurantId: id, isAcceptingOrders: false)).isAcceptingOrders, isFalse);
+    final hours = await restaurants.getBusinessHours(id);
+    expect(hours, hasLength(7));
+    final updated = await restaurants.updateBusinessHours(id, [hours.first.copyWith(isClosed: true), ...hours.skip(1)]);
+    expect(updated.first.isClosed, isTrue);
+
+    final menu = MenuRemoteDataSource();
+    final food = await menu.createFood(restaurantId: id, name: 'Lassi', basePrice: 60, foodType: 'veg');
+    expect((await menu.setAvailability(restaurantId: id, foodId: food.id, isAvailable: false)).isAvailable, isFalse);
+    expect(await menu.getFoods(id), hasLength(8));
+
+    final orders = OrderRemoteDataSource();
+    final placed = (await orders.getRestaurantOrders(status: 'placed')).items.single;
+    expect(placed.acceptDeadline, isNotNull);
+    expect((await orders.updateStatus(placed.id, OrderStatus.accepted, prepTimeMinutes: 15)).estimatedPrepMinutes, 15);
+
+    final dashboard = await DashboardRemoteDataSource().getDashboard(id);
+    expect(dashboard.todayOrdersCount, greaterThan(0));
+
+    await restaurants.createRestaurant(
+      name: 'New Place',
+      description: '',
+      addressLine: '1 St',
+      city: 'Chennai',
+      latitude: 13,
+      longitude: 80,
+      panNumber: 'P',
+      fssaiNumber: 'F',
+      shopLicenseNumber: 'S',
+    );
+    expect((await restaurants.getMyRestaurants()).last.isApproved, isFalse);
+  });
+}

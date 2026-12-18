@@ -1,0 +1,34 @@
+import '../../../../core/mock/mock_db.dart';
+import '../models/user_model.dart';
+
+/// Mock auth: any email/password signs in as the seeded owner.
+class AuthRemoteDataSource {
+  Future<AuthResultModel> login({required String email, required String password}) async {
+    await simulateLatency();
+    return _result();
+  }
+
+  Future<AuthResultModel> register({
+    required String email,
+    required String phoneNumber,
+    required String fullName,
+    required String password,
+  }) async {
+    await simulateLatency();
+    MockDb.user
+      ..['email'] = email
+      ..['phone_number'] = phoneNumber
+      ..['full_name'] = fullName;
+    return _result();
+  }
+
+  Future<void> logout(String refreshToken) => simulateLatency();
+
+  Future<UserModel> getCurrentUser() async {
+    await simulateLatency();
+    return UserModel.fromJson(MockDb.user);
+  }
+
+  AuthResultModel _result() =>
+      AuthResultModel.fromJson({'user': MockDb.user, 'access': 'mock-access', 'refresh': 'mock-refresh'});
+}

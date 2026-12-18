@@ -8,6 +8,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
+import '../../../profile/data/models/partner_profile_model.dart';
 import '../../../profile/presentation/providers/partner_provider.dart';
 import '../providers/available_orders_provider.dart';
 import '../widgets/delivery_order_card.dart';
@@ -57,11 +58,26 @@ class _AvailableOrdersScreenState extends ConsumerState<AvailableOrdersScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Available orders')),
-      body: !state.isOnline ? _buildOfflineState() : _buildOrdersList(state),
+      body: !state.isOnline ? _buildOfflineState(ref.watch(myPartnerProfileProvider).valueOrNull) : _buildOrdersList(state),
     );
   }
 
-  Widget _buildOfflineState() {
+  Widget _buildOfflineState(PartnerProfileModel? profile) {
+    // N12: on a delivery the board is paused; N4: unverified riders can't go online.
+    if (profile?.status == PartnerStatus.onDelivery) {
+      return const EmptyView(
+        title: "You're on a delivery",
+        message: 'Finish it in the Deliveries tab to see new orders.',
+        icon: Icons.delivery_dining_outlined,
+      );
+    }
+    if (profile != null && !profile.isVerified) {
+      return const EmptyView(
+        title: 'Waiting for verification',
+        message: 'An admin must verify your profile before you can go online.',
+        icon: Icons.hourglass_top_rounded,
+      );
+    }
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),

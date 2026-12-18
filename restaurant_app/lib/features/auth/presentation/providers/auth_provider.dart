@@ -1,11 +1,8 @@
-import 'dart:async';
-
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/notifications/push_notification_provider.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../../core/providers/core_providers.dart';
-import '../../../../core/providers/session_provider.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository_impl.dart';
@@ -45,11 +42,6 @@ class AuthState extends Equatable {
 class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() {
-    ref.listen(sessionExpiredProvider, (previous, next) {
-      if (previous != null && next != previous) {
-        state = const AuthState.unauthenticated();
-      }
-    });
     _restoreSession();
     return const AuthState.unknown();
   }
@@ -64,7 +56,6 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final user = await ref.read(authRepositoryProvider).getCurrentUser();
       state = AuthState.authenticated(user);
-      unawaited(ref.read(pushNotificationServiceProvider).registerDevice());
     } catch (_) {
       await storage.clear();
       state = const AuthState.unauthenticated();
@@ -74,7 +65,6 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> login({required String email, required String password}) async {
     final result = await ref.read(authRepositoryProvider).login(email: email, password: password);
     state = AuthState.authenticated(result.user);
-    unawaited(ref.read(pushNotificationServiceProvider).registerDevice());
   }
 
   Future<void> register({
@@ -90,12 +80,23 @@ class AuthNotifier extends Notifier<AuthState> {
           password: password,
         );
     state = AuthState.authenticated(result.user);
-    unawaited(ref.read(pushNotificationServiceProvider).registerDevice());
   }
 
+  /// Always ends up logged out: the repository clears storage even when the server
+  /// call fails (offline, 5xx), so the UI must follow it rather than stay "signed in".
   Future<void> logout() async {
-    await ref.read(pushNotificationServiceProvider).unregisterDevice();
-    await ref.read(authRepositoryProvider).logout();
+    try {
+      await ref.read(authRepositoryProvider).logout();
+    } catch (_) {
+      // The refresh token just expires on its own if the server never heard about it.
+    } finally {
+      state = const AuthState.unauthenticated();
+    }
+  }
+
+  /// Called by the auth interceptor when the refresh token is rejected (expired,
+  /// revoked or reused). Storage is already cleared; the router redirects to Login.
+  void sessionExpired() {
     state = const AuthState.unauthenticated();
   }
 }

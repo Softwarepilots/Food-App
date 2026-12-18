@@ -1,0 +1,68 @@
+import '../../../../core/mock/mock_db.dart';
+import '../../../../core/network/api_response.dart';
+import '../models/restaurant_model.dart';
+
+class RestaurantRemoteDataSource {
+  Future<PaginatedResult<RestaurantModel>> getRestaurants({
+    int page = 1,
+    String? city,
+    String? category,
+    String? cuisine,
+    String? search,
+    double? lat,
+    double? lng,
+    bool onlyOpen = false,
+    String? vegFilter,
+  }) async {
+    await simulateLatency();
+    final query = search?.trim().toLowerCase() ?? '';
+    final results = MockDb.restaurants.where((r) {
+      final cuisines = (r['cuisine_tags'] as List).cast<String>();
+      if (category != null && category.isNotEmpty && !(r['categories'] as List).any((c) => c['slug'] == category)) {
+        return false;
+      }
+      if (cuisine != null && cuisine.isNotEmpty && !cuisines.any((c) => c.toLowerCase() == cuisine.toLowerCase())) {
+        return false;
+      }
+      if (city != null && city.isNotEmpty && (r['city'] as String).toLowerCase() != city.toLowerCase()) return false;
+      if (onlyOpen && r['display_status'] != 'open') return false;
+      if (vegFilter == 'veg' && !MockDb.restaurantServes(r['id'] as String, veg: true)) return false;
+      if (vegFilter == 'non_veg' && !MockDb.restaurantServes(r['id'] as String, veg: false)) return false;
+      if (query.isNotEmpty &&
+          !(r['name'] as String).toLowerCase().contains(query) &&
+          !cuisines.any((c) => c.toLowerCase().contains(query))) {
+        return false;
+      }
+      return true;
+    });
+    return PaginatedResult.single(results.map(RestaurantModel.fromJson).toList());
+  }
+
+  Future<RestaurantModel> getRestaurantDetail(String id) async {
+    await simulateLatency();
+    return RestaurantModel.fromJson(MockDb.restaurantById(id)!);
+  }
+
+  Future<RatingBreakdownModel> getRestaurantRatings(String id) async {
+    await simulateLatency();
+    return RatingBreakdownModel.fromJson(MockDb.ratingBreakdown(id));
+  }
+
+  Future<List<RestaurantCategoryModel>> getCategories() async {
+    await simulateLatency();
+    return MockDb.categories.map(RestaurantCategoryModel.fromJson).toList();
+  }
+
+  Future<PaginatedResult<RestaurantModel>> getFavorites({int page = 1}) async {
+    await simulateLatency();
+    return PaginatedResult.single(
+      MockDb.restaurants.where((r) => r['is_favorite'] == true).map(RestaurantModel.fromJson).toList(),
+    );
+  }
+
+  Future<bool> setFavorite(String restaurantId, bool isFavorite) async {
+    await simulateLatency();
+    MockDb.restaurantById(restaurantId)!['is_favorite'] = isFavorite;
+    return isFavorite;
+  }
+}

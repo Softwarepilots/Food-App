@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
-import '../../../../core/providers/core_providers.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../data/datasources/order_remote_datasource.dart';
 import '../../data/models/order_model.dart';
 
@@ -71,9 +71,17 @@ class OrderListNotifier extends Notifier<OrderListState> {
   }
 
   Future<void> advanceStatus(String orderId, OrderStatus newStatus, {int? prepTimeMinutes}) async {
-    final updated = await ref
-        .read(orderRemoteDataSourceProvider)
-        .updateStatus(orderId, newStatus, prepTimeMinutes: prepTimeMinutes);
+    final OrderModel updated;
+    try {
+      updated = await ref
+          .read(orderRemoteDataSourceProvider)
+          .updateStatus(orderId, newStatus, prepTimeMinutes: prepTimeMinutes);
+    } catch (_) {
+      // e.g. 409: the customer cancelled first. Reload so the card shows the real status;
+      // the screen still shows the error in a SnackBar.
+      unawaited(refresh());
+      rethrow;
+    }
     state = state.copyWith(
       orders: [for (final order in state.orders) if (order.id == orderId) updated else order],
     );

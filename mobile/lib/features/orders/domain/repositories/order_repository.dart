@@ -8,6 +8,7 @@ abstract class OrderRepository {
     required List<Map<String, dynamic>> items,
     required String paymentMethod,
     String? notes,
+    String? idempotencyKey,
   });
 
   Future<PaginatedResult<OrderModel>> getOrders({int page = 1});
@@ -16,5 +17,10 @@ abstract class OrderRepository {
 
   Future<OrderModel> cancelOrder(String id, {String? reason});
 
-  Future<void> submitReview(String orderId, {required int rating, String? comment, int? deliveryRating});
+  Future<void> submitReview(
+    String orderId, {
+    required int rating,
+    String? comment,
+    int? deliveryRating,
+  });
 }

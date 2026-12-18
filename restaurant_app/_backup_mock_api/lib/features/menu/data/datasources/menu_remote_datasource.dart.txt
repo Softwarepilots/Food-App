@@ -1,0 +1,39 @@
+import '../../../../core/mock/mock_db.dart';
+import '../models/food_model.dart';
+
+class MenuRemoteDataSource {
+  Future<List<FoodModel>> getFoods(String restaurantId) async {
+    await simulateLatency();
+    return MockDb.foodsFor(restaurantId).map(FoodModel.fromJson).toList();
+  }
+
+  Future<FoodModel> createFood({
+    required String restaurantId,
+    required String name,
+    required double basePrice,
+    required String foodType,
+    String description = '',
+  }) async {
+    await simulateLatency();
+    final json = {
+      'id': newMockId('food'),
+      'name': name,
+      'description': description,
+      'image_url': '',
+      'base_price': basePrice,
+      'food_type': foodType,
+      'is_available': true,
+      'is_bestseller': false,
+      'average_rating': 0,
+      'total_reviews': 0,
+    };
+    MockDb.foodsFor(restaurantId).add(json);
+    return FoodModel.fromJson(json);
+  }
+
+  Future<FoodModel> setAvailability({required String restaurantId, required String foodId, required bool isAvailable}) async {
+    await simulateLatency();
+    final json = MockDb.foodsFor(restaurantId).firstWhere((f) => f['id'] == foodId)..['is_available'] = isAvailable;
+    return FoodModel.fromJson(json);
+  }
+}

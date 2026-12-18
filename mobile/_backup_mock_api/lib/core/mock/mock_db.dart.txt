@@ -1,0 +1,738 @@
+/// In-memory stand-in for the backend. Every datasource reads and writes the
+/// JSON-shaped records below and parses them through the existing models'
+/// `fromJson`, so swapping in a real API later only touches the datasources.
+///
+/// State lives for the lifetime of the app process — a restart reseeds it.
+library;
+
+/// Short artificial latency so loading states still render briefly.
+const Duration mockLatency = Duration(milliseconds: 250);
+
+Future<void> simulateLatency() => Future<void>.delayed(mockLatency);
+
+String newMockId(String prefix) => '$prefix-${DateTime.now().microsecondsSinceEpoch}';
+
+String _img(String photoId) => 'https://images.unsplash.com/$photoId?w=800&q=80';
+
+String _ago({int days = 0, int hours = 0, int minutes = 0}) =>
+    DateTime.now().subtract(Duration(days: days, hours: hours, minutes: minutes)).toIso8601String();
+
+String _fromNow({int minutes = 0}) => DateTime.now().add(Duration(minutes: minutes)).toIso8601String();
+
+class MockDb {
+  MockDb._();
+
+  // ---------------------------------------------------------------- user
+
+  static const String knownPhone = '+919876543210';
+
+  static final Map<String, dynamic> user = {
+    'id': 'user-priya',
+    'email': 'priya.sharma@example.com',
+    'phone_number': knownPhone,
+    'full_name': 'Priya Sharma',
+    'role': 'customer',
+    'profile_image_url': '',
+    'is_email_verified': true,
+    'is_phone_verified': true,
+    'is_active': true,
+    'created_at': _ago(days: 210),
+  };
+
+  // ---------------------------------------------------------- categories
+
+  static final List<Map<String, dynamic>> categories = [
+    {'id': 'cat-biryani', 'slug': 'biryani', 'name': 'Biryani', 'icon_url': ''},
+    {'id': 'cat-north-indian', 'slug': 'north-indian', 'name': 'North Indian', 'icon_url': ''},
+    {'id': 'cat-south-indian', 'slug': 'south-indian', 'name': 'South Indian', 'icon_url': ''},
+    {'id': 'cat-pizza', 'slug': 'pizza', 'name': 'Pizza', 'icon_url': ''},
+    {'id': 'cat-chinese', 'slug': 'chinese', 'name': 'Chinese', 'icon_url': ''},
+    {'id': 'cat-burgers', 'slug': 'burgers', 'name': 'Burgers', 'icon_url': ''},
+    {'id': 'cat-desserts', 'slug': 'desserts', 'name': 'Desserts', 'icon_url': ''},
+  ];
+
+  static Map<String, dynamic> _category(String slug) => categories.firstWhere((c) => c['slug'] == slug);
+
+  // --------------------------------------------------------- restaurants
+
+  static List<Map<String, dynamic>> _hours({String open = '10:00:00', String close = '23:00:00'}) => [
+        for (var day = 0; day < 7; day++)
+          {'day_of_week': day, 'opening_time': open, 'closing_time': close, 'is_closed': false},
+      ];
+
+  static Map<String, dynamic> _restaurant({
+    required String id,
+    required String name,
+    required String description,
+    required String image,
+    required List<String> cuisines,
+    required List<String> categorySlugs,
+    required String address,
+    required double lat,
+    required double lng,
+    required double distance,
+    required int prep,
+    required double rating,
+    required int reviews,
+    String status = 'open',
+    bool favorite = false,
+  }) =>
+      {
+        'id': id,
+        'name': name,
+        'slug': id.replaceFirst('rest-', ''),
+        'description': description,
+        'cover_image_url': image,
+        'primary_image_url': image,
+        'cuisine_tags': cuisines,
+        'categories': categorySlugs.map(_category).toList(),
+        'address_line': address,
+        'city': 'Chennai',
+        'latitude': lat,
+        'longitude': lng,
+        'delivery_radius_km': 7,
+        'avg_prep_time_minutes': prep,
+        'average_rating': rating,
+        'total_reviews': reviews,
+        'display_status': status,
+        'is_open_now': status == 'open',
+        'distance_km': distance,
+        'images': [
+          {'id': '$id-img', 'image_url': image, 'is_primary': true},
+        ],
+        'business_hours': _hours(),
+        'is_favorite': favorite,
+      };
+
+  static final List<Map<String, dynamic>> restaurants = [
+    _restaurant(
+      id: 'rest-spice-garden',
+      name: 'Spice Garden',
+      description: 'Slow-cooked dum biryanis and rich Mughlai curries since 2012.',
+      image: _img('photo-1563379091339-03b21ab4a4f8'),
+      cuisines: ['Biryani', 'North Indian', 'Mughlai'],
+      categorySlugs: ['biryani', 'north-indian'],
+      address: '12 Khader Nawaz Khan Rd, Nungambakkam',
+      lat: 13.0604,
+      lng: 80.2496,
+      distance: 1.8,
+      prep: 25,
+      rating: 4.5,
+      reviews: 1284,
+      favorite: true,
+    ),
+    _restaurant(
+      id: 'rest-dosa-corner',
+      name: 'Dosa Corner',
+      description: 'Crisp dosas, fluffy idlis and filter coffee — pure vegetarian.',
+      image: _img('photo-1630383249896-424e482df921'),
+      cuisines: ['South Indian', 'Breakfast'],
+      categorySlugs: ['south-indian'],
+      address: '45 South Mada St, Mylapore',
+      lat: 13.0336,
+      lng: 80.2687,
+      distance: 3.2,
+      prep: 15,
+      rating: 4.6,
+      reviews: 2310,
+    ),
+    _restaurant(
+      id: 'rest-pizza-piazza',
+      name: 'Pizza Piazza',
+      description: 'Wood-fired Neapolitan pizzas and fresh pasta.',
+      image: _img('photo-1513104890138-7c749659a591'),
+      cuisines: ['Pizza', 'Italian'],
+      categorySlugs: ['pizza'],
+      address: '8 Besant Ave, Adyar',
+      lat: 13.0012,
+      lng: 80.2565,
+      distance: 4.5,
+      prep: 30,
+      rating: 4.3,
+      reviews: 876,
+      favorite: true,
+    ),
+    _restaurant(
+      id: 'rest-dragon-wok',
+      name: 'Dragon Wok',
+      description: 'Indo-Chinese favourites tossed hot in the wok.',
+      image: _img('photo-1585032226651-759b368d7246'),
+      cuisines: ['Chinese', 'Asian'],
+      categorySlugs: ['chinese'],
+      address: '101 Anna Salai, Teynampet',
+      lat: 13.0418,
+      lng: 80.2503,
+      distance: 2.6,
+      prep: 20,
+      rating: 4.1,
+      reviews: 643,
+    ),
+    _restaurant(
+      id: 'rest-burger-barn',
+      name: 'Burger Barn',
+      description: 'Smash burgers, loaded fries and thick shakes.',
+      image: _img('photo-1568901346375-23c9450c58cd'),
+      cuisines: ['Burgers', 'American', 'Fast Food'],
+      categorySlugs: ['burgers'],
+      address: '22 2nd Ave, Anna Nagar',
+      lat: 13.0850,
+      lng: 80.2101,
+      distance: 6.1,
+      prep: 18,
+      rating: 4.2,
+      reviews: 958,
+    ),
+    _restaurant(
+      id: 'rest-sweet-tooth',
+      name: 'Sweet Tooth',
+      description: 'Cakes, brownies and hand-churned ice creams.',
+      image: _img('photo-1551024601-bec78aea704b'),
+      cuisines: ['Desserts', 'Bakery'],
+      categorySlugs: ['desserts'],
+      address: '5 Cathedral Rd, Gopalapuram',
+      lat: 13.0489,
+      lng: 80.2584,
+      distance: 2.2,
+      prep: 12,
+      rating: 4.7,
+      reviews: 512,
+      status: 'closed',
+    ),
+  ];
+
+  static Map<String, dynamic>? restaurantById(String id) {
+    for (final r in restaurants) {
+      if (r['id'] == id) return r;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- menu
+
+  static Map<String, dynamic> _food(
+    String id,
+    String categoryId,
+    String name,
+    num price, {
+    String type = 'veg',
+    String description = '',
+    String image = '',
+    bool bestseller = false,
+    num discount = 0,
+    num rating = 4.2,
+    int reviews = 40,
+    int prep = 20,
+    int? calories,
+    List<Map<String, dynamic>> variants = const [],
+    List<Map<String, dynamic>> addons = const [],
+  }) {
+    const gstRate = 5;
+    final afterDiscount = price - discount;
+    final gst = afterDiscount * gstRate / 100;
+    return {
+      'id': id,
+      'category': categoryId,
+      'name': name,
+      'description': description,
+      'image_url': image,
+      'primary_image_url': image,
+      'food_type': type,
+      'base_price': price,
+      'gst_rate': gstRate,
+      'pricing': {
+        'unit_price': price,
+        'discount_amount': discount,
+        'price_after_discount': afterDiscount,
+        'gst_rate': gstRate,
+        'gst_amount': gst,
+        'final_price': afterDiscount + gst,
+      },
+      'is_available': true,
+      'is_bestseller': bestseller,
+      'is_in_stock': true,
+      'is_orderable': true,
+      'calories': calories,
+      'preparation_time_minutes': prep,
+      'average_rating': rating,
+      'total_reviews': reviews,
+      'variants': variants,
+      'addons': addons,
+    };
+  }
+
+  static Map<String, dynamic> _variant(String id, String name, num price, {bool isDefault = false}) =>
+      {'id': id, 'name': name, 'price': price, 'is_default': isDefault};
+
+  static Map<String, dynamic> _addon(String id, String name, num price, {int max = 2}) =>
+      {'id': id, 'name': name, 'price': price, 'max_quantity': max};
+
+  static Map<String, dynamic> _menuCategory(String id, String name, int order, List<Map<String, dynamic>> foods) =>
+      {'id': id, 'name': name, 'sort_order': order, 'foods': foods};
+
+  static final Map<String, Map<String, dynamic>> menus = {
+    'rest-spice-garden': {
+      'restaurant_id': 'rest-spice-garden',
+      'categories': [
+        _menuCategory('mc-sg-biryani', 'Biryani', 1, [
+          _food('food-sg-chicken-biryani', 'mc-sg-biryani', 'Chicken Dum Biryani', 280,
+              type: 'non_veg',
+              description: 'Basmati rice and tender chicken slow-cooked on dum with saffron.',
+              image: _img('photo-1563379091339-03b21ab4a4f8'),
+              bestseller: true,
+              rating: 4.6,
+              reviews: 812,
+              prep: 25,
+              calories: 720,
+              variants: [
+                _variant('var-sg-cb-half', 'Half', 280, isDefault: true),
+                _variant('var-sg-cb-full', 'Full', 460),
+              ],
+              addons: [
+                _addon('add-sg-raita', 'Extra Raita', 30),
+                _addon('add-sg-egg', 'Boiled Egg', 20, max: 3),
+              ]),
+          _food('food-sg-mutton-biryani', 'mc-sg-biryani', 'Mutton Biryani', 360,
+              type: 'non_veg',
+              description: 'Hyderabadi-style biryani with succulent mutton pieces.',
+              image: _img('photo-1589302168068-964664d93dc0'),
+              rating: 4.5,
+              reviews: 402,
+              prep: 30,
+              addons: [_addon('add-sg-raita2', 'Extra Raita', 30)]),
+          _food('food-sg-veg-biryani', 'mc-sg-biryani', 'Veg Dum Biryani', 220,
+              description: 'Seasonal vegetables and paneer layered with fragrant rice.',
+              image: _img('photo-1642821373181-696a54913e93'),
+              discount: 20,
+              rating: 4.1,
+              reviews: 156),
+        ]),
+        _menuCategory('mc-sg-curries', 'Curries', 2, [
+          _food('food-sg-butter-chicken', 'mc-sg-curries', 'Butter Chicken', 320,
+              type: 'non_veg',
+              description: 'Tandoori chicken simmered in a velvety tomato-butter gravy.',
+              image: _img('photo-1603894584373-5ac82b2ae398'),
+              bestseller: true,
+              rating: 4.7,
+              reviews: 640),
+          _food('food-sg-paneer-tikka', 'mc-sg-curries', 'Paneer Tikka Masala', 260,
+              description: 'Char-grilled paneer in a smoky onion-tomato masala.',
+              image: _img('photo-1565557623262-b51c2513a641'),
+              rating: 4.3,
+              reviews: 298),
+          _food('food-sg-butter-naan', 'mc-sg-curries', 'Butter Naan', 50,
+              description: 'Soft tandoor-baked naan brushed with butter.', rating: 4.4, reviews: 520, prep: 10),
+        ]),
+      ],
+      'uncategorized': <Map<String, dynamic>>[],
+    },
+    'rest-dosa-corner': {
+      'restaurant_id': 'rest-dosa-corner',
+      'categories': [
+        _menuCategory('mc-dc-dosa', 'Dosas', 1, [
+          _food('food-dc-masala-dosa', 'mc-dc-dosa', 'Masala Dosa', 110,
+              description: 'Golden crisp dosa with spiced potato filling, sambar and chutneys.',
+              image: _img('photo-1668236543090-82eba5ee5976'),
+              bestseller: true,
+              rating: 4.8,
+              reviews: 1420,
+              prep: 12,
+              addons: [_addon('add-dc-ghee', 'Ghee Roast Upgrade', 30, max: 1)]),
+          _food('food-dc-rava-dosa', 'mc-dc-dosa', 'Onion Rava Dosa', 120,
+              description: 'Lacy semolina dosa with onions and green chillies.', rating: 4.5, reviews: 610, prep: 15),
+        ]),
+        _menuCategory('mc-dc-tiffin', 'Tiffin & Coffee', 2, [
+          _food('food-dc-idli', 'mc-dc-tiffin', 'Idli Vada Combo', 90,
+              description: 'Two idlis and one medu vada with sambar.',
+              image: _img('photo-1589301760014-d929f3979dbc'),
+              rating: 4.6,
+              reviews: 880,
+              prep: 10),
+          _food('food-dc-pongal', 'mc-dc-tiffin', 'Ven Pongal', 95,
+              description: 'Peppery rice-and-lentil pongal with cashews.', rating: 4.4, reviews: 330, prep: 10),
+          _food('food-dc-filter-coffee', 'mc-dc-tiffin', 'Filter Coffee', 40,
+              description: 'Strong decoction with frothy milk.', bestseller: true, rating: 4.9, reviews: 1980, prep: 5),
+        ]),
+      ],
+      'uncategorized': <Map<String, dynamic>>[],
+    },
+    'rest-pizza-piazza': {
+      'restaurant_id': 'rest-pizza-piazza',
+      'categories': [
+        _menuCategory('mc-pp-pizza', 'Wood-fired Pizzas', 1, [
+          _food('food-pp-margherita', 'mc-pp-pizza', 'Margherita', 299,
+              description: 'San Marzano tomatoes, fresh mozzarella and basil.',
+              image: _img('photo-1574071318508-1cdbab80d002'),
+              bestseller: true,
+              rating: 4.5,
+              reviews: 402,
+              prep: 20,
+              variants: [
+                _variant('var-pp-m-reg', 'Regular 8"', 299, isDefault: true),
+                _variant('var-pp-m-lg', 'Large 12"', 499),
+              ],
+              addons: [
+                _addon('add-pp-cheese', 'Extra Cheese', 60),
+                _addon('add-pp-jalapeno', 'Jalapeños', 40),
+              ]),
+          _food('food-pp-pepperoni', 'mc-pp-pizza', 'Chicken Pepperoni', 399,
+              type: 'non_veg',
+              description: 'Spicy chicken pepperoni with mozzarella.',
+              image: _img('photo-1628840042765-356cda07504e'),
+              rating: 4.4,
+              reviews: 288,
+              prep: 22,
+              variants: [
+                _variant('var-pp-p-reg', 'Regular 8"', 399, isDefault: true),
+                _variant('var-pp-p-lg', 'Large 12"', 649),
+              ]),
+        ]),
+        _menuCategory('mc-pp-pasta', 'Pasta', 2, [
+          _food('food-pp-arrabbiata', 'mc-pp-pasta', 'Penne Arrabbiata', 279,
+              description: 'Penne in a fiery garlic-chilli tomato sauce.',
+              image: _img('photo-1621996346565-e3dbc646d9a9'),
+              rating: 4.2,
+              reviews: 140),
+        ]),
+      ],
+      'uncategorized': <Map<String, dynamic>>[],
+    },
+    'rest-dragon-wok': {
+      'restaurant_id': 'rest-dragon-wok',
+      'categories': [
+        _menuCategory('mc-dw-mains', 'Noodles & Rice', 1, [
+          _food('food-dw-hakka', 'mc-dw-mains', 'Veg Hakka Noodles', 180,
+              description: 'Wok-tossed noodles with crunchy vegetables.',
+              image: _img('photo-1585032226651-759b368d7246'),
+              bestseller: true,
+              rating: 4.3,
+              reviews: 350),
+          _food('food-dw-fried-rice', 'mc-dw-mains', 'Chicken Fried Rice', 210,
+              type: 'non_veg',
+              description: 'Smoky fried rice with chicken and spring onions.',
+              image: _img('photo-1603133872878-684f208fb84b'),
+              rating: 4.2,
+              reviews: 270),
+        ]),
+        _menuCategory('mc-dw-starters', 'Starters', 2, [
+          _food('food-dw-manchurian', 'mc-dw-starters', 'Gobi Manchurian', 170,
+              description: 'Crispy cauliflower in a tangy soy-garlic glaze.', rating: 4.1, reviews: 190),
+          _food('food-dw-momos', 'mc-dw-starters', 'Chicken Momos', 160,
+              type: 'non_veg',
+              description: 'Steamed dumplings with spicy red chutney.',
+              image: _img('photo-1496116218417-1a781b1c416c'),
+              rating: 4.4,
+              reviews: 230,
+              variants: [
+                _variant('var-dw-m-6', '6 pcs', 160, isDefault: true),
+                _variant('var-dw-m-10', '10 pcs', 240),
+              ]),
+        ]),
+      ],
+      'uncategorized': <Map<String, dynamic>>[],
+    },
+    'rest-burger-barn': {
+      'restaurant_id': 'rest-burger-barn',
+      'categories': [
+        _menuCategory('mc-bb-burgers', 'Burgers', 1, [
+          _food('food-bb-classic', 'mc-bb-burgers', 'Classic Smash Burger', 249,
+              type: 'non_veg',
+              description: 'Double smashed chicken patty, cheddar, pickles and house sauce.',
+              image: _img('photo-1568901346375-23c9450c58cd'),
+              bestseller: true,
+              rating: 4.5,
+              reviews: 420,
+              addons: [
+                _addon('add-bb-cheese', 'Extra Cheese Slice', 30),
+                _addon('add-bb-bacon', 'Chicken Bacon', 60),
+              ]),
+          _food('food-bb-veggie', 'mc-bb-burgers', 'Crispy Veggie Burger', 199,
+              description: 'Crunchy veg patty with lettuce and chipotle mayo.', rating: 4.0, reviews: 180),
+        ]),
+        _menuCategory('mc-bb-sides', 'Sides & Shakes', 2, [
+          _food('food-bb-fries', 'mc-bb-sides', 'Peri Peri Fries', 129,
+              description: 'Skin-on fries dusted with peri peri.',
+              image: _img('photo-1573080496219-bb080dd4f877'),
+              rating: 4.3,
+              reviews: 260,
+              prep: 10),
+          _food('food-bb-shake', 'mc-bb-sides', 'Oreo Thick Shake', 169,
+              description: 'Blended with vanilla ice cream and Oreo crumbs.', rating: 4.6, reviews: 310, prep: 8),
+        ]),
+      ],
+      'uncategorized': <Map<String, dynamic>>[],
+    },
+    'rest-sweet-tooth': {
+      'restaurant_id': 'rest-sweet-tooth',
+      'categories': [
+        _menuCategory('mc-st-cakes', 'Cakes & Brownies', 1, [
+          _food('food-st-truffle', 'mc-st-cakes', 'Chocolate Truffle Slice', 149,
+              description: 'Dark chocolate ganache layered sponge.',
+              image: _img('photo-1578985545062-69928b1d9587'),
+              bestseller: true,
+              rating: 4.8,
+              reviews: 210,
+              prep: 5),
+          _food('food-st-brownie', 'mc-st-cakes', 'Walnut Brownie', 119,
+              description: 'Fudgy brownie loaded with walnuts.', rating: 4.6, reviews: 150, prep: 5),
+        ]),
+        _menuCategory('mc-st-icecream', 'Ice Creams', 2, [
+          _food('food-st-icecream', 'mc-st-icecream', 'Tender Coconut Ice Cream', 129,
+              description: 'Hand-churned with real tender coconut.',
+              image: _img('photo-1563805042-7684c019e1cb'),
+              rating: 4.7,
+              reviews: 95,
+              prep: 5),
+        ]),
+      ],
+      'uncategorized': <Map<String, dynamic>>[],
+    },
+  };
+
+  static Iterable<Map<String, dynamic>> _foodsOf(String restaurantId) sync* {
+    final menu = menus[restaurantId];
+    if (menu == null) return;
+    for (final c in menu['categories'] as List) {
+      yield* (c['foods'] as List).cast<Map<String, dynamic>>();
+    }
+    yield* (menu['uncategorized'] as List).cast<Map<String, dynamic>>();
+  }
+
+  static bool restaurantServes(String restaurantId, {required bool veg}) =>
+      _foodsOf(restaurantId).any((f) => (f['food_type'] == 'veg' || f['food_type'] == 'vegan') == veg);
+
+  static Map<String, dynamic>? foodById(String restaurantId, String foodId) {
+    for (final f in _foodsOf(restaurantId)) {
+      if (f['id'] == foodId) return f;
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------- reviews
+
+  static const List<(String, int, String)> _sampleReviews = [
+    ('Rahul K.', 5, 'Absolutely loved it — will order again!'),
+    ('Meera S.', 4, 'Tasty and well packed. Arrived hot.'),
+    ('Vikram R.', 4, 'Good portion size for the price.'),
+    ('Ananya P.', 5, 'Best in the area, hands down.'),
+    ('Suresh M.', 3, 'Decent, but a little too spicy for me.'),
+  ];
+
+  static final Map<String, List<Map<String, dynamic>>> _foodReviews = {};
+
+  static List<Map<String, dynamic>> foodReviews(String foodId) {
+    return _foodReviews.putIfAbsent(foodId, () {
+      final start = foodId.hashCode.abs() % _sampleReviews.length;
+      return [
+        for (var i = 0; i < 3; i++)
+          () {
+            final (name, rating, comment) = _sampleReviews[(start + i) % _sampleReviews.length];
+            return {
+              'id': '$foodId-rev-$i',
+              'user_name': name,
+              'rating': rating,
+              'comment': comment,
+              'created_at': _ago(days: 2 + i * 5),
+            };
+          }(),
+      ];
+    });
+  }
+
+  static Map<String, dynamic> ratingBreakdown(String restaurantId) {
+    final r = restaurantById(restaurantId)!;
+    final total = r['total_reviews'] as int;
+    final shares = {'5': 0.58, '4': 0.26, '3': 0.09, '2': 0.04, '1': 0.03};
+    return {
+      'average_rating': r['average_rating'],
+      'total_reviews': total,
+      'breakdown': shares.map((k, v) => MapEntry(k, (total * v).round())),
+    };
+  }
+
+  // ----------------------------------------------------------- addresses
+
+  static final List<Map<String, dynamic>> addresses = [
+    {
+      'id': 'addr-home',
+      'label': 'home',
+      'address_line1': 'Flat 4B, Lotus Apartments, 18 Harrington Rd',
+      'address_line2': 'Chetpet',
+      'city': 'Chennai',
+      'state': 'Tamil Nadu',
+      'pincode': '600031',
+      'latitude': 13.0732,
+      'longitude': 80.2425,
+      'is_default': true,
+    },
+    {
+      'id': 'addr-work',
+      'label': 'work',
+      'address_line1': 'Tidel Park, 4 Rajiv Gandhi Salai',
+      'address_line2': '6th Floor, Block A',
+      'city': 'Chennai',
+      'state': 'Tamil Nadu',
+      'pincode': '600113',
+      'latitude': 12.9894,
+      'longitude': 80.2486,
+      'is_default': false,
+    },
+  ];
+
+  static String addressText(String addressId) {
+    final a = addresses.firstWhere((a) => a['id'] == addressId, orElse: () => addresses.first);
+    return [a['address_line1'], a['address_line2'], a['city'], a['pincode']]
+        .where((p) => p != null && p.toString().isNotEmpty)
+        .join(', ');
+  }
+
+  // -------------------------------------------------------------- orders
+
+  static int _nextOrderNumber = 1046;
+
+  static String nextOrderNumber() => 'GRD-${_nextOrderNumber++}';
+
+  static Map<String, dynamic> _item(String id, String food, int qty, num unit, {String? variant, List<String> addons = const []}) =>
+      {
+        'id': id,
+        'food_name': food,
+        'variant_name': variant,
+        'addon_names': addons,
+        'quantity': qty,
+        'unit_price': unit,
+        'line_total': unit * qty,
+      };
+
+  static Map<String, dynamic> _order({
+    required String id,
+    required String number,
+    required String restaurantId,
+    required List<Map<String, dynamic>> items,
+    required String status,
+    required String createdAt,
+    String paymentMethod = 'online',
+    String? partnerName,
+    String? partnerPhone,
+    String? eta,
+    num discount = 0,
+  }) {
+    final restaurant = restaurantById(restaurantId)!;
+    final subtotal = items.fold<num>(0, (sum, i) => sum + (i['line_total'] as num));
+    final tax = (subtotal * 0.05).roundToDouble();
+    const deliveryFee = 30;
+    return {
+      'id': id,
+      'order_number': number,
+      'restaurant_id': restaurantId,
+      'restaurant_name': restaurant['name'],
+      'restaurant_image_url': restaurant['cover_image_url'],
+      'items': items,
+      'delivery_address_text': addressText('addr-home'),
+      'status': status,
+      'payment_status': status == 'cancelled' ? 'refunded' : (paymentMethod == 'cod' && status != 'delivered' ? 'pending' : 'paid'),
+      'payment_method': paymentMethod,
+      'subtotal': subtotal,
+      'delivery_fee': deliveryFee,
+      'tax_amount': tax,
+      'discount_amount': discount,
+      'total_amount': subtotal + deliveryFee + tax - discount,
+      'created_at': createdAt,
+      'estimated_delivery_at': eta,
+      'delivery_partner_name': partnerName,
+      'delivery_partner_phone': partnerPhone,
+    };
+  }
+
+  static final List<Map<String, dynamic>> orders = [
+    _order(
+      id: 'order-1042',
+      number: 'GRD-1042',
+      restaurantId: 'rest-spice-garden',
+      items: [
+        _item('oi-1042-1', 'Chicken Dum Biryani', 1, 490, variant: 'Full', addons: ['Extra Raita']),
+        _item('oi-1042-2', 'Butter Naan', 2, 50),
+      ],
+      status: 'out_for_delivery',
+      createdAt: _ago(minutes: 28),
+      partnerName: 'Karthik Raja',
+      partnerPhone: '+919840012345',
+      eta: _fromNow(minutes: 12),
+    ),
+    _order(
+      id: 'order-1038',
+      number: 'GRD-1038',
+      restaurantId: 'rest-pizza-piazza',
+      items: [
+        _item('oi-1038-1', 'Margherita', 1, 559, variant: 'Large 12"', addons: ['Extra Cheese']),
+        _item('oi-1038-2', 'Penne Arrabbiata', 1, 279),
+      ],
+      status: 'delivered',
+      createdAt: _ago(days: 1, hours: 3),
+      partnerName: 'Karthik Raja',
+      partnerPhone: '+919840012345',
+      discount: 50,
+    ),
+    _order(
+      id: 'order-1031',
+      number: 'GRD-1031',
+      restaurantId: 'rest-dosa-corner',
+      items: [
+        _item('oi-1031-1', 'Masala Dosa', 2, 110),
+        _item('oi-1031-2', 'Filter Coffee', 2, 40),
+      ],
+      status: 'delivered',
+      createdAt: _ago(days: 3, hours: 10),
+      paymentMethod: 'cod',
+      partnerName: 'Sanjay Kumar',
+      partnerPhone: '+919840098765',
+    ),
+    _order(
+      id: 'order-1027',
+      number: 'GRD-1027',
+      restaurantId: 'rest-dragon-wok',
+      items: [_item('oi-1027-1', 'Veg Hakka Noodles', 1, 180)],
+      status: 'cancelled',
+      createdAt: _ago(days: 6, hours: 2),
+    ),
+  ];
+
+  static Map<String, dynamic> createOrder({
+    required String restaurantId,
+    required String addressId,
+    required List<Map<String, dynamic>> items,
+    required String paymentMethod,
+    String? notes,
+  }) {
+    final number = nextOrderNumber();
+    final lines = <Map<String, dynamic>>[];
+    for (final (index, line) in items.indexed) {
+      final food = foodById(restaurantId, line['food_id'] as String)!;
+      final variant = (food['variants'] as List)
+          .cast<Map<String, dynamic>>()
+          .where((v) => v['id'] == line['variant_id'])
+          .firstOrNull;
+      final addonQty = (line['addon_quantities'] as Map? ?? const {}).cast<String, int>();
+      final addons = (food['addons'] as List).cast<Map<String, dynamic>>().where((a) => (addonQty[a['id']] ?? 0) > 0);
+      final addonsTotal = addons.fold<num>(0, (sum, a) => sum + (a['price'] as num) * addonQty[a['id']]!);
+      final base = variant?['price'] as num? ?? (food['pricing'] as Map)['price_after_discount'] as num;
+      lines.add({
+        ..._item('$number-$index', food['name'] as String, line['quantity'] as int, base + addonsTotal,
+            variant: variant?['name'] as String?, addons: addons.map((a) => a['name'] as String).toList()),
+        'notes': line['notes'],
+      });
+    }
+    final order = _order(
+      id: newMockId('order'),
+      number: number,
+      restaurantId: restaurantId,
+      items: lines,
+      status: 'placed',
+      createdAt: DateTime.now().toIso8601String(),
+      paymentMethod: paymentMethod,
+      eta: _fromNow(minutes: 40),
+    )
+      ..['delivery_address_text'] = addressText(addressId)
+      ..['notes'] = notes;
+    orders.insert(0, order);
+    return order;
+  }
+}

@@ -1,12 +1,20 @@
-import 'dart:async';
-
 import 'package:equatable/equatable.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/notifications/push_notification_provider.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../../core/providers/core_providers.dart';
-import '../../../../core/providers/session_provider.dart';
+import '../../../cart/presentation/providers/cart_provider.dart';
+import '../../../checkout/presentation/providers/address_provider.dart';
+import '../../../checkout/presentation/providers/checkout_provider.dart';
+import '../../../orders/presentation/providers/order_detail_provider.dart';
+import '../../../orders/presentation/providers/order_list_provider.dart';
+import '../../../restaurants/presentation/providers/restaurant_detail_provider.dart';
+import '../../../restaurants/presentation/providers/restaurant_list_provider.dart';
+import '../../../restaurants/presentation/providers/restaurant_repository_provider.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
+import '../../data/datasources/firebase_phone_auth_datasource.dart';
+import '../../data/models/auth_result_model.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -15,9 +23,15 @@ final authRemoteDataSourceProvider = Provider<AuthRemoteDataSource>((ref) {
   return AuthRemoteDataSource(ref.watch(dioProvider));
 });
 
+final firebasePhoneAuthDataSourceProvider =
+    Provider<FirebasePhoneAuthDataSource>((ref) {
+      return FirebasePhoneAuthDataSource(FirebaseAuth.instance);
+    });
+
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepositoryImpl(
     remoteDataSource: ref.watch(authRemoteDataSourceProvider),
+    firebaseDataSource: ref.watch(firebasePhoneAuthDataSourceProvider),
     storageService: ref.watch(secureStorageServiceProvider),
   );
 });
@@ -32,7 +46,8 @@ class AuthState extends Equatable {
 
   const AuthState.unknown() : this(status: AuthStatus.unknown);
 
-  const AuthState.authenticated(UserModel user) : this(status: AuthStatus.authenticated, user: user);
+  const AuthState.authenticated(UserModel user)
+    : this(status: AuthStatus.authenticated, user: user);
 
   const AuthState.unauthenticated() : this(status: AuthStatus.unauthenticated);
 
@@ -45,13 +60,6 @@ class AuthState extends Equatable {
 class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() {
-    // Core's network layer signals here (via a decoupled provider) when a
-    // token refresh fails — react by dropping back to unauthenticated.
-    ref.listen(sessionExpiredProvider, (previous, next) {
-      if (previous != null && next != previous) {
-        state = const AuthState.unauthenticated();
-      }
-    });
     _restoreSession();
     return const AuthState.unknown();
   }
@@ -66,31 +74,85 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final user = await ref.read(authRepositoryProvider).getCurrentUser();
       state = AuthState.authenticated(user);
-      unawaited(ref.read(pushNotificationServiceProvider).registerDevice());
     } catch (_) {
       await storage.clear();
       state = const AuthState.unauthenticated();
     }
   }
 
-  /// Sends a login/registration OTP to [phoneNumber]. Returns whether this
-  /// number has no name on file yet.
-  Future<bool> requestOtp(String phoneNumber) => ref.read(authRepositoryProvider).requestOtp(phoneNumber);
+  /// Starts Firebase phone verification for [phoneNumber]. Resolves with a verification ID
+  /// once the SMS has been sent, to pass to [verifyLoginCode]. On some Android devices
+  /// Firebase can auto-verify without user input, completing the login immediately and
+  /// calling [onAutoVerified] instead.
+  Future<String> sendLoginCode({
+    required String phoneNumber,
+    required Future<void> Function(AuthResultModel result) onAutoVerified,
+  }) => ref
+      .read(authRepositoryProvider)
+      .sendLoginCode(phoneNumber: phoneNumber, onAutoVerified: onAutoVerified);
 
-  Future<void> verifyOtp({required String phoneNumber, required String otp, String? fullName}) async {
-    final result = await ref.read(authRepositoryProvider).verifyOtp(
-          phoneNumber: phoneNumber,
-          otp: otp,
+  /// #1: sends an OTP to a *new* number for the Edit Profile phone-change flow (#8).
+  /// Returns whether this number has no name on file yet.
+  Future<bool> requestOtp(String phoneNumber) =>
+      ref.read(authRepositoryProvider).requestOtp(phoneNumber);
+
+  Future<void> verifyLoginCode({
+    required String verificationId,
+    required String smsCode,
+    String? fullName,
+  }) async {
+    final result = await ref
+        .read(authRepositoryProvider)
+        .verifyLoginCode(
+          verificationId: verificationId,
+          smsCode: smsCode,
           fullName: fullName,
         );
+    // Also covers a session that expired on its own: nothing from the last user survives a new login.
+    _resetUserState();
     state = AuthState.authenticated(result.user);
-    unawaited(ref.read(pushNotificationServiceProvider).registerDevice());
   }
 
+  /// C8. Always ends logged out: the repository clears storage even when the server
+  /// call fails (offline, 5xx), and the refresh token then just expires on its own.
   Future<void> logout() async {
-    await ref.read(pushNotificationServiceProvider).unregisterDevice();
-    await ref.read(authRepositoryProvider).logout();
+    try {
+      await ref.read(authRepositoryProvider).logout();
+    } catch (_) {
+      // Logged out locally either way (C8 row 18).
+    } finally {
+      state = const AuthState.unauthenticated();
+      _resetUserState();
+    }
+  }
+
+  /// N20: drops everything tied to the signed-in customer, so the next person on this
+  /// phone never sees the last one's cart, addresses, orders or favourites. Invalidated
+  /// providers rebuild lazily, only when a screen reads them again.
+  void _resetUserState() {
+    ref
+      ..invalidate(cartProvider)
+      ..invalidate(checkoutProvider)
+      ..invalidate(addressListProvider)
+      ..invalidate(orderListProvider)
+      ..invalidate(orderDetailProvider)
+      ..invalidate(favoritesProvider)
+      ..invalidate(restaurantListProvider)
+      ..invalidate(restaurantDetailProvider);
+  }
+
+  /// Called by the auth interceptor when the refresh token is rejected (expired,
+  /// revoked or reused). Storage is already cleared; the router redirects to Phone Entry.
+  void sessionExpired() {
     state = const AuthState.unauthenticated();
+  }
+
+  /// Firebase auto-verified the phone number before the user entered any code: tokens are
+  /// already exchanged and saved, so this just syncs the auth state. Navigation to home
+  /// follows automatically via the router's redirect logic.
+  void completeAutoVerifiedLogin(AuthResultModel result) {
+    _resetUserState();
+    state = AuthState.authenticated(result.user);
   }
 
   Future<void> refreshCurrentUser() async {
@@ -99,10 +161,18 @@ class AuthNotifier extends Notifier<AuthState> {
     state = AuthState.authenticated(user);
   }
 
-  Future<void> updateProfile({required String fullName, required String phoneNumber}) async {
-    final user = await ref.read(authRepositoryProvider).updateProfile(fullName: fullName, phoneNumber: phoneNumber);
+  Future<void> updateProfile({
+    required String fullName,
+    required String phoneNumber,
+    String? otp,
+  }) async {
+    final user = await ref
+        .read(authRepositoryProvider)
+        .updateProfile(fullName: fullName, phoneNumber: phoneNumber, otp: otp);
     state = AuthState.authenticated(user);
   }
 }
 
-final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
+final authProvider = NotifierProvider<AuthNotifier, AuthState>(
+  AuthNotifier.new,
+);

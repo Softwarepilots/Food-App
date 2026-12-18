@@ -2,18 +2,34 @@ import '../../data/models/auth_result_model.dart';
 import '../../data/models/user_model.dart';
 
 abstract class AuthRepository {
-  /// Returns true if [phoneNumber] has no name on file yet (new account).
-  Future<bool> requestOtp(String phoneNumber);
-
-  Future<AuthResultModel> verifyOtp({
+  /// Starts Firebase phone verification for [phoneNumber]. Resolves with a verification ID
+  /// once the SMS has been sent. On some Android devices Firebase can auto-verify without
+  /// user input, completing the login immediately and calling [onAutoVerified] instead.
+  Future<String> sendLoginCode({
     required String phoneNumber,
-    required String otp,
+    required Future<void> Function(AuthResultModel result) onAutoVerified,
+  });
+
+  /// Confirms the user-entered SMS code with Firebase, then exchanges the resulting ID
+  /// token for Garuda's own tokens.
+  Future<AuthResultModel> verifyLoginCode({
+    required String verificationId,
+    required String smsCode,
     String? fullName,
   });
+
+  /// #1: sends an OTP to a *new* number for the Edit Profile phone-change flow (#8).
+  /// Returns true if that number has no name on file yet (new account).
+  Future<bool> requestOtp(String phoneNumber);
 
   Future<void> logout();
 
   Future<UserModel> getCurrentUser();
 
-  Future<UserModel> updateProfile({required String fullName, required String phoneNumber});
+  /// [otp] is needed only when [phoneNumber] changes: the code #1 sent to the new number.
+  Future<UserModel> updateProfile({
+    required String fullName,
+    required String phoneNumber,
+    String? otp,
+  });
 }

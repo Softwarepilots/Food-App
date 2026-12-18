@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../providers/auth_provider.dart';
 
@@ -40,11 +41,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   Future<void> _submit() async {
+    // Clear the last server errors first: the validators show them, so leaving them in
+    // would fail validate() and block every retry, even with corrected values.
+    _fieldErrors = const {};
     if (!_formKey.currentState!.validate()) return;
-    setState(() {
-      _isSubmitting = true;
-      _fieldErrors = const {};
-    });
+    setState(() => _isSubmitting = true);
     try {
       await ref.read(authProvider.notifier).register(
             email: _emailController.text.trim(),
@@ -56,6 +57,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       if (!mounted) return;
       final failure = Failure.fromException(e);
       setState(() => _fieldErrors = failure.fieldErrors);
+      // Re-run the validators so the server's field errors (e.g. "email already registered")
+      // show under their fields, not only in the SnackBar.
+      _formKey.currentState!.validate();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -83,7 +87,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 const SizedBox(height: 28),
                 TextFormField(
                   controller: _fullNameController,
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Full name is required' : null,
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Full name is required' : _serverError('full_name'),
                   decoration: const InputDecoration(labelText: 'Your full name', prefixIcon: Icon(Icons.person_outline, size: 20)),
                 ),
                 const SizedBox(height: 16),
@@ -97,14 +101,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 TextFormField(
                   controller: _phoneController,
                   keyboardType: TextInputType.phone,
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Phone number is required' : _serverError('phone_number'),
+                  validator: (v) => Validators.phone(v) ?? _serverError('phone_number'),
                   decoration: const InputDecoration(labelText: 'Phone number', hintText: '+919876543210', prefixIcon: Icon(Icons.phone_outlined, size: 20)),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _passwordController,
                   obscureText: true,
-                  validator: (v) => (v == null || v.length < 8) ? 'Password must be at least 8 characters' : null,
+                  validator: (v) => (v == null || v.length < 8) ? 'Password must be at least 8 characters' : _serverError('password'),
                   onFieldSubmitted: (_) => _submit(),
                   decoration: const InputDecoration(labelText: 'Password', prefixIcon: Icon(Icons.lock_outline, size: 20)),
                 ),

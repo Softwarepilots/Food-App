@@ -1,7 +1,10 @@
 import '../../data/models/user_model.dart';
 
 abstract class AuthRepository {
-  Future<AuthResultModel> login({required String email, required String password});
+  Future<AuthResultModel> login({
+    required String email,
+    required String password,
+  });
 
   Future<AuthResultModel> register({
     required String email,

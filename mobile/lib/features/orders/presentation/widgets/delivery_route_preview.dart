@@ -28,7 +28,10 @@ class DeliveryRoutePreview extends StatelessWidget {
           const Positioned(
             right: 24,
             top: 20,
-            child: _RoutePin(color: AppColors.secondaryDark, icon: Icons.location_on),
+            child: _RoutePin(
+              color: AppColors.secondaryDark,
+              icon: Icons.location_on,
+            ),
           ),
         ],
       ),
@@ -50,7 +53,13 @@ class _RoutePin extends StatelessWidget {
         color: color,
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: 2),
-        boxShadow: [BoxShadow(color: color.withValues(alpha: 0.4), blurRadius: 6, offset: const Offset(0, 2))],
+        boxShadow: [
+          BoxShadow(
+            color: color.withValues(alpha: 0.4),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Icon(icon, color: Colors.white, size: 16),
     );
@@ -69,14 +78,20 @@ class _RoutePainter extends CustomPainter {
     final path = Path()
       ..moveTo(size.width * 0.16, size.height * 0.78)
       ..cubicTo(
-        size.width * 0.30, size.height * 0.55,
-        size.width * 0.35, size.height * 0.85,
-        size.width * 0.52, size.height * 0.60,
+        size.width * 0.30,
+        size.height * 0.55,
+        size.width * 0.35,
+        size.height * 0.85,
+        size.width * 0.52,
+        size.height * 0.60,
       )
       ..cubicTo(
-        size.width * 0.68, size.height * 0.38,
-        size.width * 0.72, size.height * 0.55,
-        size.width * 0.84, size.height * 0.22,
+        size.width * 0.68,
+        size.height * 0.38,
+        size.width * 0.72,
+        size.height * 0.55,
+        size.width * 0.84,
+        size.height * 0.22,
       );
 
     _drawDashedPath(canvas, path, paint);
@@ -89,7 +104,10 @@ class _RoutePainter extends CustomPainter {
       var distance = 0.0;
       while (distance < metric.length) {
         final next = distance + dashWidth;
-        canvas.drawPath(metric.extractPath(distance, next.clamp(0, metric.length)), paint);
+        canvas.drawPath(
+          metric.extractPath(distance, next.clamp(0, metric.length)),
+          paint,
+        );
         distance = next + dashSpace;
       }
     }

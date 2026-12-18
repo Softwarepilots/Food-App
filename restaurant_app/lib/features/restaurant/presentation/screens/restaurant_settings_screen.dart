@@ -30,6 +30,17 @@ class RestaurantSettingsScreen extends ConsumerWidget {
     }
   }
 
+  /// The switch keeps its old position on failure (state only changes on success),
+  /// so a SnackBar is the only signal the owner gets that it didn't save.
+  Future<void> _setAcceptingOrders(BuildContext context, WidgetRef ref, bool value) async {
+    try {
+      await ref.read(myRestaurantProvider.notifier).setAcceptingOrders(value);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Failure.fromException(e).message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final restaurantAsync = ref.watch(myRestaurantProvider);
@@ -84,9 +95,14 @@ class RestaurantSettingsScreen extends ConsumerWidget {
                       contentPadding: EdgeInsets.zero,
                       activeThumbColor: AppColors.primary,
                       title: const Text('Accepting orders'),
-                      subtitle: const Text('Turn off to pause new incoming orders temporarily.'),
+                      subtitle: Text(
+                        restaurant.isApproved
+                            ? 'Turn off to pause new incoming orders temporarily.'
+                            : 'Available once an admin approves your restaurant.',
+                      ),
                       value: restaurant.isAcceptingOrders,
-                      onChanged: (value) => ref.read(myRestaurantProvider.notifier).setAcceptingOrders(value),
+                      // Disabled before approval (the server refuses it with 409 anyway).
+                      onChanged: restaurant.isApproved ? (value) => _setAcceptingOrders(context, ref, value) : null,
                     ),
                     const Divider(height: 1, color: AppColors.divider),
                     ListTile(

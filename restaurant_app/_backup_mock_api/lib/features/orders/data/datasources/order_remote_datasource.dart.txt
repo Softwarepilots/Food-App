@@ -1,0 +1,19 @@
+import '../../../../core/mock/mock_db.dart';
+import '../../../../core/network/api_response.dart';
+import '../models/order_model.dart';
+
+class OrderRemoteDataSource {
+  Future<PaginatedResult<OrderModel>> getRestaurantOrders({int page = 1, String? status}) async {
+    await simulateLatency();
+    final orders = MockDb.orders.where((o) => status == null || o['status'] == status);
+    return PaginatedResult.single(orders.map(OrderModel.fromJson).toList());
+  }
+
+  Future<OrderModel> updateStatus(String orderId, OrderStatus status, {int? prepTimeMinutes}) async {
+    await simulateLatency();
+    final json = MockDb.orders.firstWhere((o) => o['id'] == orderId)..['status'] = status.apiValue;
+    if (prepTimeMinutes != null) json['estimated_prep_minutes'] = prepTimeMinutes;
+    if (status == OrderStatus.cancelled) json['payment_status'] = 'refunded';
+    return OrderModel.fromJson(json);
+  }
+}
