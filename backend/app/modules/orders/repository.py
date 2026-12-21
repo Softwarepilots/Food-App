@@ -82,11 +82,15 @@ _ORDER_SELECT = (
     " o.discount_amount, cp.code AS coupon_code, o.total_amount, o.notes, o.created_at,"
     " o.accept_deadline, o.estimated_prep_minutes, o.estimated_delivery_at,"
     " dp.full_name AS delivery_partner_name, dp.phone_number AS delivery_partner_phone,"
-    " c.full_name AS customer_name, c.phone_number AS customer_phone"
+    " c.full_name AS customer_name, c.phone_number AS customer_phone,"
+    # The customer's review (one per order, #28), so C14 shows it instead of the form again.
+    " rv.rating AS review_rating, rv.delivery_rating AS review_delivery_rating,"
+    " rv.comment AS review_comment, rv.updated_at AS review_updated_at"
     " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
     " JOIN users c ON c.id = o.customer_id"
     " LEFT JOIN users dp ON dp.id = o.delivery_partner_id"
     " LEFT JOIN coupons cp ON cp.id = o.coupon_id"
+    " LEFT JOIN order_reviews rv ON rv.order_id = o.id"
 )
 
 
@@ -349,3 +353,25 @@ async def refresh_ratings(db: AsyncSession, order_id: UUID) -> None:
         ),
         {"o": order_id},
     )
+
+
+_TRACKING_SELECT = (
+    "SELECT o.id AS order_id, o.status::text AS status,"
+    " r.latitude AS restaurant_latitude, r.longitude AS restaurant_longitude,"
+    " o.delivery_latitude, o.delivery_longitude,"
+    " l.latitude AS rider_latitude, l.longitude AS rider_longitude,"
+    " l.heading AS rider_heading, l.recorded_at AS rider_recorded_at"
+    " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
+    " LEFT JOIN delivery_partner_locations l"
+    "   ON l.partner_id = o.delivery_partner_id AND o.status = 'out_for_delivery'"
+)
+_TRACKING_BY_CUSTOMER = _TRACKING_SELECT + " WHERE o.id = :o AND o.customer_id = :u"
+_TRACKING_BY_RIDER = _TRACKING_SELECT + " WHERE o.id = :o AND o.delivery_partner_id = :u"
+
+
+async def tracking_row(db: AsyncSession, order_id: UUID, user_id: UUID, role: str) -> dict | None:
+    """Ownership in the WHERE: the order's customer or its assigned rider, else no row (404).
+    The rider's point joins only while out for delivery, so a finished order stops showing it."""
+    sql = _TRACKING_BY_CUSTOMER if role == "customer" else _TRACKING_BY_RIDER
+    m = (await db.execute(text(sql), {"o": order_id, "u": user_id})).mappings().first()
+    return dict(m) if m else None

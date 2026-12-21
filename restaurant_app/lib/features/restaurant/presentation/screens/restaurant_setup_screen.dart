@@ -6,9 +6,11 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../data/models/place_address_model.dart';
 import '../../data/models/restaurant_document_model.dart';
 import '../providers/restaurant_provider.dart';
 import '../widgets/document_picker_field.dart';
+import '../widgets/location_field.dart';
 
 /// Shown when the logged-in owner has no restaurant yet — a minimal form to
 /// register one. Approval (`approval_status`) is admin-gated on the backend;
@@ -28,8 +30,7 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
   final _descriptionController = TextEditingController();
   final _addressController = TextEditingController();
   final _cityController = TextEditingController();
-  final _latController = TextEditingController();
-  final _lngController = TextEditingController();
+  PickedLocation? _pin;
   final _panController = TextEditingController();
   final _fssaiController = TextEditingController();
   final _gstController = TextEditingController();
@@ -51,8 +52,6 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
     _descriptionController.dispose();
     _addressController.dispose();
     _cityController.dispose();
-    _latController.dispose();
-    _lngController.dispose();
     _panController.dispose();
     _fssaiController.dispose();
     _gstController.dispose();
@@ -63,9 +62,13 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
 
   String? _required(String? v) => (v == null || v.trim().isEmpty) ? 'Required' : null;
 
-  String? _decimal(String? v) {
-    if (v == null || v.trim().isEmpty) return 'Required';
-    return double.tryParse(v.trim()) == null ? 'Enter a valid number' : null;
+  /// The map pin pre-fills Address and City (the owner can still edit both).
+  void _onPicked(PickedLocation picked) {
+    _pin = picked;
+    final place = picked.place;
+    if (place == null) return;
+    if (place.addressLine.isNotEmpty) _addressController.text = place.addressLine;
+    if (place.city.isNotEmpty) _cityController.text = place.city;
   }
 
   String? _pan(String? v) {
@@ -142,8 +145,9 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
             description: _descriptionController.text.trim(),
             addressLine: _addressController.text.trim(),
             city: _cityController.text.trim(),
-            latitude: double.parse(_latController.text.trim()),
-            longitude: double.parse(_lngController.text.trim()),
+            // Validated by LocationField: the form can't submit without a pin.
+            latitude: double.parse(_pin!.latitude.toStringAsFixed(6)),
+            longitude: double.parse(_pin!.longitude.toStringAsFixed(6)),
             panNumber: _panController.text.trim().toUpperCase(),
             fssaiNumber: _fssaiController.text.trim(),
             shopLicenseNumber: _shopLicenseController.text.trim(),
@@ -198,39 +202,21 @@ class _RestaurantSetupScreenState extends ConsumerState<RestaurantSetupScreen> {
                   maxLines: 3,
                   decoration: const InputDecoration(labelText: 'Description (optional)'),
                 ),
+                const SizedBox(height: 20),
+                Text('Restaurant location', style: AppTextStyles.titleMedium),
+                const SizedBox(height: 8),
+                LocationField(onPicked: _onPicked),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _addressController,
                   validator: _required,
-                  decoration: const InputDecoration(labelText: 'Address'),
+                  decoration: const InputDecoration(labelText: 'Address (shop no., street, area)'),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _cityController,
                   validator: _required,
                   decoration: const InputDecoration(labelText: 'City'),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _latController,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                        validator: _decimal,
-                        decoration: const InputDecoration(labelText: 'Latitude'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _lngController,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                        validator: _decimal,
-                        decoration: const InputDecoration(labelText: 'Longitude'),
-                      ),
-                    ),
-                  ],
                 ),
                 const SizedBox(height: 28),
                 Text('Business compliance', style: AppTextStyles.titleMedium),

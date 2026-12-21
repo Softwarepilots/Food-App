@@ -112,6 +112,26 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
         .updateStatus(restaurantId: current.id, isAcceptingOrders: isAcceptingOrders);
     state = AsyncValue.data(updated);
   }
+
+  /// #72 from Settings → Restaurant location. Throws on failure (the screen shows it);
+  /// state only changes once the server has saved the new pin.
+  Future<void> updateLocation({
+    required String addressLine,
+    required String city,
+    required double latitude,
+    required double longitude,
+  }) async {
+    final current = state.value;
+    if (current == null) return;
+    final updated = await ref.read(restaurantRemoteDataSourceProvider).updateLocation(
+          restaurantId: current.id,
+          addressLine: addressLine,
+          city: city,
+          latitude: latitude,
+          longitude: longitude,
+        );
+    state = AsyncValue.data(updated);
+  }
 }
 
 final myRestaurantProvider = AsyncNotifierProvider<MyRestaurantNotifier, RestaurantModel?>(MyRestaurantNotifier.new);

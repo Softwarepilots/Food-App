@@ -58,12 +58,24 @@ class OwnerRestaurantOut(BaseModel):
     cover_image_url: str | None
     address_line: str
     city: str
+    # The pin riders and customers see (#71); R10 Settings opens its map here (#72).
+    latitude: Decimal
+    longitude: Decimal
     average_rating: Decimal
     total_reviews: int
     is_active: bool
     is_accepting_orders: bool
     approval_status: str
     display_status: DisplayStatus
+
+
+class RestaurantLocationPatch(BaseModel):
+    """#72: move the restaurant's address and map pin (R10 Settings). Same rules as #32."""
+
+    address_line: Text
+    city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    latitude: Annotated[Decimal, Field(ge=-90, le=90)]
+    longitude: Annotated[Decimal, Field(ge=-180, le=180)]
 
 
 class RestaurantStatusPatch(BaseModel):

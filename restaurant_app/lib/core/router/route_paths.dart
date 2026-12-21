@@ -11,4 +11,11 @@ class RoutePaths {
   static const String menu = '/menu';
   static const String settings = '/settings';
   static const String businessHours = '/business-hours';
+
+  /// Map picker (extra: the starting `PickedLocation?`); pops the chosen one. Reachable from
+  /// Setup too, before the restaurant exists.
+  static const String locationPicker = '/location-picker';
+
+  /// Settings → Restaurant location (#72); extra: the `RestaurantModel`.
+  static const String restaurantLocation = '/restaurant-location';
 }

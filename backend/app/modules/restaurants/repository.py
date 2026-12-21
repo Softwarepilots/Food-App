@@ -32,6 +32,20 @@ async def set_accepting_orders(db: AsyncSession, restaurant: Restaurant, value: 
     restaurant.is_accepting_orders = value
 
 
+async def set_location(
+    db: AsyncSession,
+    restaurant: Restaurant,
+    address_line: str,
+    city: str,
+    latitude: Decimal,
+    longitude: Decimal,
+) -> None:
+    restaurant.address_line = address_line
+    restaurant.city = city
+    restaurant.latitude = latitude
+    restaurant.longitude = longitude
+
+
 async def today_stats(db: AsyncSession, restaurant_id: UUID) -> dict | None:
     """One row of the restaurant_today_stats view (orders joined for today, IST)."""
     row = await db.execute(

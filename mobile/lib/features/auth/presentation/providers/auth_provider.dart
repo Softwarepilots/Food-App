@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/providers/core_providers.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
@@ -64,18 +65,24 @@ class AuthNotifier extends Notifier<AuthState> {
     return const AuthState.unknown();
   }
 
+  /// Holds the splash for at least [AppConstants.splashMinDuration] so the eagle intro
+  /// plays in full: a saved session restores in milliseconds, which would only flash it.
   Future<void> _restoreSession() async {
+    final minSplash = Future<void>.delayed(AppConstants.splashMinDuration);
     final storage = ref.read(secureStorageServiceProvider);
     final token = await storage.accessToken;
     if (token == null) {
+      await minSplash;
       state = const AuthState.unauthenticated();
       return;
     }
     try {
       final user = await ref.read(authRepositoryProvider).getCurrentUser();
+      await minSplash;
       state = AuthState.authenticated(user);
     } catch (_) {
       await storage.clear();
+      await minSplash;
       state = const AuthState.unauthenticated();
     }
   }

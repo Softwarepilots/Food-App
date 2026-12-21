@@ -49,7 +49,8 @@ async def _open_restaurant_with_menu(client) -> tuple[str, dict, dict]:
     async with engine.begin() as conn:
 
         async def one(sql: str, **p):
-            return (await conn.execute(text(sql), p)).scalar()
+            r = await conn.execute(text(sql), p)
+            return r.scalar() if r.returns_rows else None  # UPDATEs return no rows
 
         await one(
             "UPDATE restaurants SET approval_status = 'approved', is_accepting_orders = true WHERE id = :r",
@@ -414,6 +415,8 @@ async def test_customer_detail_cancel_and_review(client, sent_otps):
     # #28: only once delivered; resubmitting updates the one review and the averages.
     review = f"/api/v1/orders/{two}/review/"
     assert (await client.post(review, json={"rating": 5}, headers=customer)).status_code == 409
+    # No review yet -> `review` is null, so C14 shows the form.
+    assert (await client.get(f"/api/v1/orders/{two}/", headers=customer)).json()["data"]["review"] is None
     async with engine.begin() as conn:
         rider = (
             await conn.execute(
@@ -459,3 +462,7 @@ async def test_customer_detail_cancel_and_review(client, sent_otps):
     assert n == 1 and (str(avg), total, str(rider_avg)) == ("2.00", 1, "3.00")
     d = (await client.get(f"/api/v1/orders/{two}/", headers=customer)).json()["data"]
     assert d["delivery_partner_name"] == "Ravi Rider" and d["status"] == "delivered"
+    # The latest review comes back on the order (detail and list), so the app stops asking.
+    assert d["review"]["rating"] == 2 and d["review"]["delivery_rating"] == 3
+    listed = (await client.get("/api/v1/orders/", headers=customer)).json()["data"]
+    assert next(o for o in listed if o["id"] == str(two))["review"]["rating"] == 2

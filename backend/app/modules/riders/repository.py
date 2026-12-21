@@ -1,3 +1,5 @@
+from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import text
@@ -116,6 +118,34 @@ async def finish_delivery(db: AsyncSession, user_id: UUID) -> None:
             " WHERE user_id = :u"
         ),
         {"u": user_id},
+    )
+
+
+# ---------- live location (#70) ----------
+async def active_delivery_id(db: AsyncSession, user_id: UUID) -> UUID | None:
+    """The order this rider is carrying right now, if any (a rider takes one at a time)."""
+    return await db.scalar(
+        text(
+            "SELECT id FROM orders WHERE delivery_partner_id = :u AND status = 'out_for_delivery'"
+            " ORDER BY created_at DESC LIMIT 1"
+        ),
+        {"u": user_id},
+    )
+
+
+async def save_location(
+    db: AsyncSession, user_id: UUID, latitude: Decimal, longitude: Decimal, heading: Decimal | None
+) -> datetime:
+    """Keep only the latest point per rider (the table's PK is partner_id)."""
+    return await db.scalar(
+        text(
+            "INSERT INTO delivery_partner_locations (partner_id, latitude, longitude, heading, recorded_at)"
+            " VALUES (:u, :lat, :lng, :h, now())"
+            " ON CONFLICT (partner_id) DO UPDATE SET latitude = EXCLUDED.latitude,"
+            " longitude = EXCLUDED.longitude, heading = EXCLUDED.heading, recorded_at = EXCLUDED.recorded_at"
+            " RETURNING recorded_at"
+        ),
+        {"u": user_id, "lat": latitude, "lng": longitude, "h": heading},
     )
 
 

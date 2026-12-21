@@ -8,8 +8,12 @@ import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/menu/presentation/screens/menu_list_screen.dart';
 import '../../features/orders/presentation/screens/order_list_screen.dart';
+import '../../features/restaurant/data/models/place_address_model.dart';
+import '../../features/restaurant/data/models/restaurant_model.dart';
 import '../../features/restaurant/presentation/providers/restaurant_provider.dart';
 import '../../features/restaurant/presentation/screens/business_hours_screen.dart';
+import '../../features/restaurant/presentation/screens/location_picker_screen.dart';
+import '../../features/restaurant/presentation/screens/restaurant_location_screen.dart';
 import '../../features/restaurant/presentation/screens/restaurant_settings_screen.dart';
 import '../../features/restaurant/presentation/screens/restaurant_setup_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
@@ -56,7 +60,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       }
       final hasRestaurant = restaurantAsync.valueOrNull != null;
       if (!hasRestaurant) {
-        return currentPath == RoutePaths.setup ? null : RoutePaths.setup;
+        // Setup opens the map picker on top of itself, so that one route stays reachable.
+        final onSetup = currentPath == RoutePaths.setup || currentPath == RoutePaths.locationPicker;
+        return onSetup ? null : RoutePaths.setup;
       }
       if (currentPath == RoutePaths.splash || isAuthRoute || currentPath == RoutePaths.setup) {
         return RoutePaths.dashboard;
@@ -68,6 +74,14 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: RoutePaths.login, builder: (context, state) => const LoginScreen()),
       GoRoute(path: RoutePaths.register, builder: (context, state) => const RegisterScreen()),
       GoRoute(path: RoutePaths.setup, builder: (context, state) => const RestaurantSetupScreen()),
+      GoRoute(
+        path: RoutePaths.locationPicker,
+        builder: (context, state) => LocationPickerScreen(initial: state.extra as PickedLocation?),
+      ),
+      GoRoute(
+        path: RoutePaths.restaurantLocation,
+        builder: (context, state) => RestaurantLocationScreen(restaurant: state.extra as RestaurantModel),
+      ),
       GoRoute(
         path: RoutePaths.businessHours,
         builder: (context, state) => BusinessHoursScreen(restaurantId: state.extra as String),

@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, StringConstraints
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
 
 
 def _compact(v: object) -> object:
@@ -65,6 +65,19 @@ class PartnerStatusPatch(BaseModel):
     """#39. `on_delivery` is set only by accepting an order (#41), never by the rider."""
 
     status: Literal["online", "offline"]
+
+
+class LocationIn(BaseModel):
+    """#70. Bounds match the delivery_partner_locations CHECKs, so a bad point is a field error."""
+
+    latitude: Annotated[Decimal, Field(ge=-90, le=90)]
+    longitude: Annotated[Decimal, Field(ge=-180, le=180)]
+    heading: Annotated[Decimal, Field(ge=0, lt=360)] | None = None
+
+
+class LocationOut(BaseModel):
+    order_id: UUID  # the delivery this point was shared with
+    recorded_at: datetime
 
 
 class PartnerOut(BaseModel):

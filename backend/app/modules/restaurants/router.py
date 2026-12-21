@@ -18,6 +18,7 @@ from app.modules.restaurants.schemas import (
     DocumentRejectIn,
     DocumentType,
     RestaurantCreateIn,
+    RestaurantLocationPatch,
     RestaurantRejectIn,
     RestaurantStatusPatch,
 )
@@ -65,6 +66,17 @@ async def patch_status(
     Only turns on for an approved, active restaurant; otherwise 409 conflict.
     """
     return ok(await service.set_status(db, owner, restaurant_id, body.is_accepting_orders))
+
+
+@router.patch("/restaurants/{restaurant_id}/location/")
+async def patch_location(
+    restaurant_id: UUID,
+    body: RestaurantLocationPatch,
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#72: R10 Settings "Restaurant location": new address text and map pin."""
+    return ok(await service.update_location(db, owner, restaurant_id, body))
 
 
 @router.get("/restaurants/{restaurant_id}/business-hours/")

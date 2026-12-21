@@ -4,6 +4,7 @@ import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/order_model.dart';
+import '../models/order_tracking_model.dart';
 
 /// Customer orders: #24-#28.
 class OrderRemoteDataSource {
@@ -62,6 +63,13 @@ class OrderRemoteDataSource {
   Future<OrderModel> getOrderDetail(String id) => apiCall(() async {
     final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.order(id));
     return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #71 GET /orders/{id}/tracking/ → map pins; `rider` only while out for delivery.
+  /// Another customer's order → 404.
+  Future<OrderTrackingModel> getTracking(String id) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.orderTracking(id));
+    return OrderTrackingModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
   /// #27 POST /orders/{id}/cancel/ → the cancelled order. Only while placed or accepted;

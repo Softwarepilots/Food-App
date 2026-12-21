@@ -12,6 +12,10 @@ class RestaurantModel extends Equatable {
   final String coverImageUrl;
   final String addressLine;
   final String city;
+
+  /// The map pin (#31). Null only from an older API that didn't send it.
+  final double? latitude;
+  final double? longitude;
   final double averageRating;
   final int totalReviews;
   final bool isActive;
@@ -25,6 +29,8 @@ class RestaurantModel extends Equatable {
     required this.coverImageUrl,
     required this.addressLine,
     required this.city,
+    this.latitude,
+    this.longitude,
     required this.averageRating,
     required this.totalReviews,
     required this.isActive,
@@ -39,6 +45,8 @@ class RestaurantModel extends Equatable {
         coverImageUrl: json['cover_image_url'] as String? ?? '',
         addressLine: json['address_line'] as String? ?? '',
         city: json['city'] as String? ?? '',
+        latitude: json['latitude'] == null ? null : _parseDecimal(json['latitude']),
+        longitude: json['longitude'] == null ? null : _parseDecimal(json['longitude']),
         averageRating: _parseDecimal(json['average_rating']),
         totalReviews: json['total_reviews'] as int? ?? 0,
         isActive: json['is_active'] as bool? ?? true,
@@ -56,6 +64,8 @@ class RestaurantModel extends Equatable {
         coverImageUrl,
         addressLine,
         city,
+        latitude,
+        longitude,
         averageRating,
         totalReviews,
         isActive,

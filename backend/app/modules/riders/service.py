@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from uuid import UUID, uuid4
 
 from fastapi import UploadFile
@@ -24,11 +25,16 @@ from app.modules.riders.schemas import (
     AdminRiderKycOut,
     BankAccountIn,
     BankAccountOut,
+    LocationIn,
+    LocationOut,
     PartnerCreateIn,
     PartnerOut,
     PartnerStatusPatch,
     RiderDocumentOut,
 )
+from app.realtime.ws import publish_order_event
+
+log = logging.getLogger(__name__)
 
 
 async def my_profile(db: AsyncSession, rider: User) -> PartnerOut:
@@ -215,6 +221,33 @@ async def deliver_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderO
     order = await orders_service.order_out(db, order_id)
     order.customer_phone = None  # history from now on (see #42)
     return order
+
+
+# ---------- live location (#70) ----------
+async def update_location(db: AsyncSession, redis: Redis, rider: User, body: LocationIn) -> LocationOut:
+    """Save the rider's latest point, then push it to the customer's tracking map.
+    Only during a delivery: the location is shared for the order, not to track riders."""
+    # ~1 point every 2 s is plenty for a moving pin; more is a buggy or abusive client.
+    await hit(redis, f"rider-location:user:{rider.id}", 30, 60)
+    order_id = await repo.active_delivery_id(db, rider.id)
+    if order_id is None:
+        raise Conflict("You have no delivery in progress, so your location isn't shared.")
+    recorded_at = await repo.save_location(db, rider.id, body.latitude, body.longitude, body.heading)
+    await db.commit()
+    try:  # after commit, like every order event; Redis down only delays the pin until the next poll
+        await publish_order_event(
+            order_id,
+            {
+                "type": "rider_location",
+                "latitude": body.latitude,
+                "longitude": body.longitude,
+                "heading": body.heading,
+                "recorded_at": recorded_at,
+            },
+        )
+    except Exception:
+        log.warning("rider location publish failed", exc_info=True)
+    return LocationOut(order_id=order_id, recorded_at=recorded_at)
 
 
 # ---------- admin (A7) ----------

@@ -88,12 +88,49 @@ class OrderCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (order.status.isDelivered) ...[
+                    const SizedBox(height: 6),
+                    _ReviewHint(review: order.review),
+                  ],
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Delivered orders: "You rated ★ 4" once reviewed, otherwise a nudge to rate it
+/// (the form itself is on Order Detail).
+class _ReviewHint extends StatelessWidget {
+  final OrderReviewModel? review;
+
+  const _ReviewHint({required this.review});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = review;
+    if (r == null) {
+      return Text(
+        'Rate this order',
+        style: AppTextStyles.caption.copyWith(
+          color: AppColors.primary,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+    }
+    return Row(
+      children: [
+        Text('You rated', style: AppTextStyles.caption),
+        const SizedBox(width: 4),
+        const Icon(Icons.star_rounded, size: 14, color: AppColors.secondary),
+        Text(
+          '${r.rating}',
+          style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w600),
+        ),
+      ],
     );
   }
 }

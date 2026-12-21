@@ -60,6 +60,26 @@ class AddressModel extends Equatable {
   String get displayLabel =>
       label.isEmpty ? label : '${label[0].toUpperCase()}${label.substring(1)}';
 
+  /// Packs the Add Address details into the API's two lines (the DB has no house or
+  /// landmark columns): line 1 = "House, Building", line 2 = "Area, Landmark: …".
+  /// The landmark keeps its label because customers write it many ways ("near…",
+  /// "opp…", "behind…"). Orders copy both lines into the text the restaurant and rider see.
+  static ({String line1, String? line2}) composeLines({
+    required String house,
+    String building = '',
+    required String area,
+    String landmark = '',
+  }) {
+    String join(List<String> parts) =>
+        parts.map((p) => p.trim()).where((p) => p.isNotEmpty).join(', ');
+    final mark = landmark.trim();
+    final line2 = join([area, if (mark.isNotEmpty) 'Landmark: $mark']);
+    return (
+      line1: join([house, building]),
+      line2: line2.isEmpty ? null : line2,
+    );
+  }
+
   String get fullAddress => [
     addressLine1,
     if (addressLine2 != null && addressLine2!.isNotEmpty) addressLine2,

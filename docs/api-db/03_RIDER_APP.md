@@ -157,7 +157,7 @@ Tabs: Available `/available`, Gigs `/gigs`, Deliveries `/deliveries`, Profile `/
 |---|---|---|
 | 1 | Screen | MyDeliveriesScreen, `/deliveries` |
 | 2 | Purpose | Finish active deliveries; see history |
-| 3 | Layout | Tabs **Active** / **History**. Cards include the customer's name and phone, a 📞 button (`tel:`) and, on Active, **Mark delivered**. |
+| 3 | Layout | Tabs **Active** / **History**. Cards include the customer's name and phone, a 📞 button (`tel:`) and, on Active, **Mark delivered**.; **Map** (D10) while out for delivery |
 | 4 | User actions | Call the customer; Mark delivered (no confirmation); refresh |
 | 5–6 | API | **GET** `/delivery/orders/mine/` (#42); **POST** `/delivery/orders/{id}/deliver/` (#43) |
 | 7 | Request | No body |
@@ -177,6 +177,26 @@ Tabs: Available `/available`, Gigs `/gigs`, Deliveries `/deliveries`, Profile `/
 | 21 | Sequence | `App→API: POST /delivery/orders/o-1/deliver/` · `API→DB: UPDATE orders delivered` · `trigger` · `UPDATE delivery_partners +1` · `API→App` |
 | 22 | Recommendations | Confirm and record the COD amount collected. Poll or push active orders (N6). ~~Hide 📞 on History~~ (done: #42/#43 send `customer_phone: null` once the order isn't `out_for_delivery`, so the button disappears). Send `delivery_partner_locations` updates while on delivery. Catch 📞 launch errors (N15). |
 | 23 | Status | **Built.** #42 and #43 are real. #43 locks the rider then the order (same order as #41), only the assigned rider (else 404), only from `out_for_delivery` (else 409); COD → `paid`; rider `total_deliveries + 1` and back `online`; publishes after commit. The app reloads the profile, so the board resumes. |
+
+---
+
+## D10 · Delivery map
+
+| # | Item | Detail |
+|---|---|---|
+| 1 | Screen | DeliveryMapScreen, `/deliveries/:id/map` (full screen, above the tabs). Opened by **Map** on an active D8 card |
+| 2 | Purpose | See the restaurant, the drop-off and yourself; hand off turn-by-turn; share your position with the customer |
+| 3 | Layout | OpenStreetMap (`flutter_map`) with three pins (store, home, bike) and a line from the rider to the drop-off. Below: the sharing status ("updated 5 s ago", or the error) and **Navigate** (Google Maps directions via `url_launcher`); **Allow location** when permission is off |
+| 4 | User actions | Navigate; Allow location (asks again, or opens Settings when denied for good) |
+| 5–6 | API | **GET** `/orders/{id}/tracking/` (#71) once per visit; **PUT** `/delivery/partners/me/location/` (#70) every 5 s while an order is out for delivery — from `LocationSharingNotifier`, kept alive by D5 (Main shell), so on any tab while the app is open |
+| 7 | Request | #70 `{"latitude":"10.920123","longitude":"79.831200","heading":"45.00"}` (heading omitted when the device doesn't know it) |
+| 8 | Response | #70 `{ order_id, recorded_at }`; #71 `OrderTracking` (README §2.5) |
+| 9 | Backend | **#70:** the rider's `out_for_delivery` order, else 409 → upsert `delivery_partner_locations` → commit → publish `rider_location` on `/ws/orders/{id}`. Per-rider rate limit 30/min. **#71:** order + restaurant + the rider's point (joined only while out for delivery), filtered to the assigned rider (else 404) |
+| 10 | Tables | `orders`, `restaurants`, `delivery_partner_locations` |
+| 15 | Validation | Latitude −90…90, longitude −180…180, heading 0…<360 (schema = table CHECKs) |
+| 16 | Business rules | Foreground only ("while in use" permission, no background service): sharing stops when the app is closed or the phone is locked. Only during a delivery. |
+| 18 | Errors | Location off / denied → message + **Allow location**. #70 409 (delivered or cancelled elsewhere) → sharing stops and D8 reloads. Network errors keep listening; the next point retries |
+| 23 | Status | **Built.** Packages `flutter_map`, `latlong2`, `geolocator` (approved Dec 2026). Android `ACCESS_FINE/COARSE_LOCATION`, iOS `NSLocationWhenInUseUsageDescription`. |
 
 ---
 
@@ -214,4 +234,4 @@ Tabs: Available `/available`, Gigs `/gigs`, Deliveries `/deliveries`, Profile `/
 1. Enforce verification on the server for #39 (the DB does it) and #40 / #41 (the API must).
 2. Claim orders atomically with the conditional UPDATE. `orders_rider_locked` is the second guard.
 3. Build the gig endpoints with **inserts only** into `shift_bookings`, and add a bulk booking endpoint.
-4. Add COD reconciliation, location updates and push in place of polling.
+4. Add COD reconciliation and push in place of polling. ~~Location updates~~ (done: #70, D10).

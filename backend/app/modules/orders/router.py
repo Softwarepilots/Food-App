@@ -20,6 +20,7 @@ router = APIRouter(tags=["orders"])
 customer_only = require_role("customer")
 owner_only = require_role("restaurant_owner")
 admin_only = require_role("admin")
+tracker_only = require_role("customer", "delivery_partner")
 
 # TODO: remaining endpoints from docs/api-db/README.md section 2.5:
 #  Every status write: core.database.set_actor(session, user.id) in the same transaction,
@@ -101,6 +102,15 @@ async def order_detail(
 ):
     """#26: C14 Order Detail with the status timeline. Polled every 15 s while active."""
     return ok(await service.customer_order(db, customer, order_id))
+
+
+@router.get("/orders/{order_id}/tracking/")
+async def order_tracking(
+    order_id: UUID, user: User = Depends(tracker_only), db: AsyncSession = Depends(get_db)
+):
+    """#71: C14 / D10 tracking map: restaurant, drop-off and the rider's latest point (only while
+    out for delivery). The order's customer or its assigned rider; anyone else 404. Polled."""
+    return ok(await service.tracking(db, user, order_id))
 
 
 @router.post("/orders/{order_id}/cancel/")

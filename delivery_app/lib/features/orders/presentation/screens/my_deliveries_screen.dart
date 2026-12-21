@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failure.dart';
+import '../../../../core/router/route_paths.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
@@ -80,6 +82,9 @@ class _MyDeliveriesScreenState extends ConsumerState<MyDeliveriesScreen> {
             actionLabel: showAction ? 'Mark delivered' : null,
             onAction: showAction ? () => _markDelivered(order.id) : null,
             isUpdating: _deliveringOrderId == order.id,
+            onShowMap: order.status == OrderStatus.outForDelivery
+                ? () => context.push(RoutePaths.deliveryMap(order.id))
+                : null,
           );
         },
       ),

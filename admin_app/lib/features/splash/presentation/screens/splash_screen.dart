@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../widgets/eagle_intro.dart';
 
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
@@ -21,7 +22,7 @@ class SplashScreen extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Image.asset('assets/images/logo.png', width: 220, fit: BoxFit.contain),
+              const EagleIntro(width: 220),
               const SizedBox(height: 20),
               Text(
                 'ADMIN',
@@ -31,12 +32,6 @@ class SplashScreen extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                   letterSpacing: 6,
                 ),
-              ),
-              const SizedBox(height: 40),
-              const SizedBox(
-                width: 26,
-                height: 26,
-                child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.secondary),
               ),
             ],
           ),

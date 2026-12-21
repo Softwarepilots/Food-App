@@ -47,7 +47,10 @@ dependencies:
   firebase_core: ^3.8.0
   firebase_auth: ^5.3.3
   sendotp_flutter_sdk: ^0.0.2
-  razorpay_flutter: ^1.4.7
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  # Add Address: "use my current location" on the map picker (foreground, while-in-use only).
+  geolocator: ^14.0.2
 
 dev_dependencies:
   flutter_test:

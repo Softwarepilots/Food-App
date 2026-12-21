@@ -7,6 +7,7 @@ import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/gigs/presentation/screens/gigs_screen.dart';
 import '../../features/orders/presentation/screens/available_orders_screen.dart';
+import '../../features/orders/presentation/screens/delivery_map_screen.dart';
 import '../../features/orders/presentation/screens/my_deliveries_screen.dart';
 import '../../features/profile/presentation/providers/partner_provider.dart';
 import '../../features/profile/presentation/screens/partner_setup_screen.dart';
@@ -69,6 +70,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: RoutePaths.login, builder: (context, state) => const LoginScreen()),
       GoRoute(path: RoutePaths.register, builder: (context, state) => const RegisterScreen()),
       GoRoute(path: RoutePaths.setup, builder: (context, state) => const PartnerSetupScreen()),
+      GoRoute(
+        path: RoutePaths.deliveryMapPattern,
+        builder: (context, state) => DeliveryMapScreen(orderId: state.pathParameters['id']!),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
         branches: [

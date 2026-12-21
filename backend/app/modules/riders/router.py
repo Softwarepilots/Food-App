@@ -11,6 +11,7 @@ from app.modules.auth.models import User
 from app.modules.riders import service
 from app.modules.riders.schemas import (
     BankAccountIn,
+    LocationIn,
     PartnerCreateIn,
     PartnerStatusPatch,
     PartnerVerifyIn,
@@ -71,6 +72,18 @@ async def set_status(
 ):
     """#39: D6/D9 go online or offline. Online needs verification (403); not during a delivery (409)."""
     return ok(await service.set_status(db, rider, body))
+
+
+@router.put("/delivery/partners/me/location/")
+async def update_location(
+    body: LocationIn,
+    rider: User = Depends(rider_only),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+):
+    """#70: D8 / D10 the rider's latest GPS point, sent every few seconds while a delivery is in
+    progress. Pushed to the order's WebSocket as `rider_location`. No delivery: 409."""
+    return ok(await service.update_location(db, redis, rider, body))
 
 
 @router.get("/delivery/orders/available/")

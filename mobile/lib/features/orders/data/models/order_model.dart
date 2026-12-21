@@ -126,6 +126,30 @@ class OrderItemModel extends Equatable {
   ];
 }
 
+/// The customer's review of a delivered order (#28), returned on the order so the app
+/// shows it instead of asking again. One per order.
+class OrderReviewModel extends Equatable {
+  final int rating;
+  final int? deliveryRating;
+  final String? comment;
+
+  const OrderReviewModel({
+    required this.rating,
+    this.deliveryRating,
+    this.comment,
+  });
+
+  factory OrderReviewModel.fromJson(Map<String, dynamic> json) =>
+      OrderReviewModel(
+        rating: (json['rating'] as num).toInt(),
+        deliveryRating: (json['delivery_rating'] as num?)?.toInt(),
+        comment: json['comment'] as String?,
+      );
+
+  @override
+  List<Object?> get props => [rating, deliveryRating, comment];
+}
+
 class OrderModel extends Equatable {
   final String id;
   final String orderNumber;
@@ -147,6 +171,7 @@ class OrderModel extends Equatable {
   final DateTime? estimatedDeliveryAt;
   final String? deliveryPartnerName;
   final String? deliveryPartnerPhone;
+  final OrderReviewModel? review;
 
   const OrderModel({
     required this.id,
@@ -169,6 +194,7 @@ class OrderModel extends Equatable {
     this.estimatedDeliveryAt,
     this.deliveryPartnerName,
     this.deliveryPartnerPhone,
+    this.review,
   });
 
   factory OrderModel.fromJson(Map<String, dynamic> json) => OrderModel(
@@ -204,6 +230,9 @@ class OrderModel extends Equatable {
         : null,
     deliveryPartnerName: json['delivery_partner_name'] as String?,
     deliveryPartnerPhone: json['delivery_partner_phone'] as String?,
+    review: json['review'] is Map<String, dynamic>
+        ? OrderReviewModel.fromJson(json['review'] as Map<String, dynamic>)
+        : null,
   );
 
   bool get canCancel =>
@@ -231,5 +260,6 @@ class OrderModel extends Equatable {
     estimatedDeliveryAt,
     deliveryPartnerName,
     deliveryPartnerPhone,
+    review,
   ];
 }

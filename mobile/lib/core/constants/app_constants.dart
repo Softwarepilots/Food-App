@@ -1,6 +1,9 @@
 class AppConstants {
   AppConstants._();
 
+  /// Shortest time the splash stays up, so its eagle intro (fly-in + light sweep) plays in full.
+  static const Duration splashMinDuration = Duration(milliseconds: 2500);
+
   static const String appName = 'Garuda';
   static const String appTagline = 'Good Food. Fast. For You.';
   static const String cityTagline = 'Karaikal First. Always.';
@@ -8,6 +11,27 @@ class AppConstants {
   static const double defaultSearchRadiusKm = 10;
   static const Duration searchDebounce = Duration(milliseconds: 400);
   static const Duration orderPollInterval = Duration(seconds: 15);
+
+  /// C14 live map (#71): the rider shares a point every ~5 s, so 10 s keeps the pin fresh
+  /// without polling harder than the rider updates.
+  static const Duration trackingPollInterval = Duration(seconds: 10);
+
+  /// OpenStreetMap tiles. Their usage policy needs an identifying user agent and the
+  /// "© OpenStreetMap contributors" credit on the map.
+  static const String mapTileUrl =
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  static const String mapUserAgentPackage = 'com.foodapp.foodappCustomer';
+
+  /// Add Address map picker opens on Karaikal until the customer's own location is known.
+  static const double mapDefaultLatitude = 10.9254;
+  static const double mapDefaultLongitude = 79.8380;
+
+  /// OpenStreetMap Nominatim reverse geocoding (map pin → address text). Their policy allows
+  /// at most 1 request a second and asks for an identifying client, so the picker waits for
+  /// the pin to settle before asking. Fine for development; use a hosted geocoder at scale.
+  static const String reverseGeocodeUrl =
+      'https://nominatim.openstreetmap.org/reverse';
+  static const Duration reverseGeocodeDebounce = Duration(milliseconds: 1200);
   static const String currencySymbol = '₹';
   static const String currencyCode = 'INR';
   static const int otpLength = 6;

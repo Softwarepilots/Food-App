@@ -1,6 +1,9 @@
 class AppConstants {
   AppConstants._();
 
+  /// Shortest time the splash stays up, so its eagle intro (fly-in + light sweep) plays in full.
+  static const Duration splashMinDuration = Duration(milliseconds: 2500);
+
   static const String appName = 'Garuda Partner';
   static const String appTagline = 'Manage your restaurant on Garuda.';
   static const int defaultPageSize = 20;
@@ -15,4 +18,18 @@ class AppConstants {
 
   /// Uploads over mobile data need longer than the client's default 20 s.
   static const Duration uploadTimeout = Duration(seconds: 90);
+
+  /// Restaurant location picker (#32 Setup, #72 Settings). OpenStreetMap tiles: their policy
+  /// needs an identifying user agent and the "© OpenStreetMap contributors" credit on the map.
+  static const String mapTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  static const String mapUserAgentPackage = 'com.garuda.garuda_partner';
+
+  /// The map opens on Karaikal until the phone's own location is known.
+  static const double mapDefaultLatitude = 10.9254;
+  static const double mapDefaultLongitude = 79.8380;
+
+  /// OpenStreetMap Nominatim reverse geocoding (map pin → address text). At most 1 request a
+  /// second by their policy, so the picker waits for the pin to settle. Use a hosted geocoder at scale.
+  static const String reverseGeocodeUrl = 'https://nominatim.openstreetmap.org/reverse';
+  static const Duration reverseGeocodeDebounce = Duration(milliseconds: 1200);
 }

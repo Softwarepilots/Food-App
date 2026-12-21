@@ -74,12 +74,14 @@ class OrderDetailNotifier
     ); // My Orders shows the new status straight away
   }
 
+  /// #28, then reloads the order so it carries the saved review: C14 swaps the form for
+  /// "Your rating", and My Orders stops offering "Rate order".
   Future<void> submitReview({
     required int rating,
     String? comment,
     int? deliveryRating,
-  }) {
-    return ref
+  }) async {
+    await ref
         .read(orderRepositoryProvider)
         .submitReview(
           arg,
@@ -87,6 +89,8 @@ class OrderDetailNotifier
           comment: comment,
           deliveryRating: deliveryRating,
         );
+    await _fetch(arg);
+    ref.invalidate(orderListProvider);
   }
 
   /// "Complete Payment" / "Retry Payment" for an online order that's still unpaid. Reloads

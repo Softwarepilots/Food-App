@@ -100,7 +100,7 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 |---|---|---|
 | 1 | Screen | RestaurantSetupScreen, `/setup` (reached only by redirect) |
 | 2 | Purpose | Register the owner's restaurant for admin approval |
-| 3 | Layout | AppBar (no back, no logout). A form: name, description, address, city, latitude, longitude, PAN, FSSAI, shop licence, GST (optional). Button **Register restaurant**. |
+| 3 | Layout | AppBar (no back, no logout). A form: name, description, **Restaurant location** (tap → full-screen OpenStreetMap that opens on the phone's live location, a storefront pin to drag, **Use current location**, **Confirm location**), address (pre-filled from the pin), city (pre-filled), PAN, FSSAI, shop licence, GST (optional). Button **Register restaurant**. |
 | 4 | User actions | Fill in; submit |
 | 5–6 | API | **POST** `/restaurants/` (#32) |
 | 7 | Request | `{"name":"Spice Garden","description":"South Indian tiffin","address_line":"4 Market St","city":"Karaikal","latitude":10.9254,"longitude":79.838,"pan_number":"ABCDE1234F","fssai_number":"12345678901234","shop_license_number":"KKL/2024/118","gst_number":"34ABCDE1234F1Z5"}` |
@@ -118,7 +118,7 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 | 19 | Loading | **The button stays loading after success** on purpose (stops a double submit) |
 | 20 | Success | Dashboard; Settings shows "Pending admin approval" |
 | 21 | Sequence | `App→API: POST /restaurants/` · `API→DB: INSERT restaurants` · `API→App: pending` · `Router→/dashboard` |
-| 22 | Recommendations | Add a **Log out** action (the screen is a trap, N3). Add a map pin instead of typing lat/lng. Add document uploads for the admin to check. |
+| 22 | Recommendations | Add a **Log out** action (the screen is a trap, N3). ~~Add a map pin instead of typing lat/lng~~ (done: the location picker; the pin is required, and the address text comes from OpenStreetMap Nominatim, editable). Add document uploads for the admin to check. |
 
 ---
 
@@ -247,16 +247,16 @@ Bottom tabs: Home `/dashboard`, Orders `/orders`, Menu `/menu`, Settings `/setti
 |---|---|---|
 | 1 | Screen | RestaurantSettingsScreen, `/settings` |
 | 2 | Purpose | Account and restaurant controls |
-| 3 | Layout | Owner name and email. A restaurant card: name, "address, city", a badge **Approved** / **Pending admin approval**. **Accepting orders** switch. **Business hours** tile. **Log out** (red) → dialog. |
+| 3 | Layout | Owner name and email. A restaurant card: name, "address, city", a badge **Approved** / **Pending admin approval**. **Accepting orders** switch. **Restaurant location** tile → `/restaurant-location`: the saved pin (tap → the same map picker, opening on the saved pin), address and city (pre-filled from a new pin), **Save location** (#72). **Business hours** tile. **Log out** (red) → dialog. |
 | 4 | User actions | Switch; open Business hours; Log out → confirm |
-| 5–6 | API | **PATCH** `/restaurants/{id}/status/` (#34); **POST** `/auth/logout/` (#6) |
+| 5–6 | API | **PATCH** `/restaurants/{id}/status/` (#34); **PATCH** `/restaurants/{id}/location/` (#72); **POST** `/auth/logout/` (#6) |
 | 7 | Request | `{"is_accepting_orders":false}`; `{"refresh":"…"}` |
 | 8 | Response | `OwnerRestaurant`; `null` |
 | 9 | Backend | As R6 for #34; logout sets `refresh_tokens.revoked_at` |
 | 10 | Tables | `restaurants`, `users`, `refresh_tokens` |
 | 11 | Columns read | `users.full_name, email`; `restaurants.name, address_line, city, approval_status` |
 | 12 | Columns inserted | — |
-| 13 | Columns updated | `restaurants.is_accepting_orders`; `refresh_tokens.revoked_at` |
+| 13 | Columns updated | `restaurants.is_accepting_orders`; `restaurants.address_line, city, latitude, longitude` (#72); `refresh_tokens.revoked_at` |
 | 14 | FKs | — |
 | 15 | Validation | As R6 |
 | 16 | Business rules | The rejection reason is stored (`rejection_reason`) but not shown |
