@@ -4,11 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/widgets/admin_page_header.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../data/models/restaurant_admin_model.dart';
 import '../providers/restaurant_admin_provider.dart';
+import '../widgets/approval_badge.dart';
+import '../widgets/reject_reason_dialog.dart';
+import '../widgets/restaurant_documents_dialog.dart';
 
 class RestaurantsScreen extends ConsumerStatefulWidget {
   const RestaurantsScreen({super.key});
@@ -32,27 +36,12 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
   }
 
   Future<void> _reject(RestaurantAdminModel restaurant) async {
-    final controller = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Reject restaurant'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Reason', hintText: 'Why is this restaurant being rejected?'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Reject'),
-          ),
-        ],
-      ),
+    final reason = await showRejectReasonDialog(
+      context,
+      title: 'Reject restaurant',
+      hint: 'Why is this restaurant being rejected?',
     );
-    if (reason == null || reason.isEmpty) return;
+    if (reason == null || !mounted) return;
 
     setState(() => _actingOnId = restaurant.id);
     try {
@@ -64,10 +53,48 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
     }
   }
 
+  Future<void> _editCommission(RestaurantAdminModel restaurant) async {
+    final controller = TextEditingController(text: restaurant.commissionRatePercent.toStringAsFixed(2));
+    final rateText = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Commission rate'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Commission %', suffixText: '%'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (rateText == null || rateText.isEmpty) return;
+    final rate = double.tryParse(rateText);
+    if (rate == null || rate < 0 || rate > 100) {
+      _showError('Commission must be a number between 0 and 100.');
+      return;
+    }
+
+    setState(() => _actingOnId = restaurant.id);
+    try {
+      await ref.read(restaurantAdminListProvider.notifier).setCommission(restaurant.id, rate);
+    } catch (e) {
+      _showError(e);
+    } finally {
+      if (mounted) setState(() => _actingOnId = null);
+    }
+  }
+
   void _showError(Object e) {
     if (!mounted) return;
-    final failure = Failure.fromException(e);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+    final message = e is String ? e : Failure.fromException(e).message;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -75,41 +102,59 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
     final state = ref.watch(restaurantAdminListProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Restaurants'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh),
-            onPressed: () => ref.read(restaurantAdminListProvider.notifier).refresh(),
-          ),
-          const SizedBox(width: 12),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text('Status:', style: AppTextStyles.bodyMedium),
-                const SizedBox(width: 12),
-                DropdownButton<RestaurantApprovalFilter>(
-                  value: state.filter,
-                  items: [
-                    for (final filter in RestaurantApprovalFilter.values)
-                      DropdownMenuItem(value: filter, child: Text(filter.label)),
-                  ],
-                  onChanged: (filter) {
-                    if (filter != null) ref.read(restaurantAdminListProvider.notifier).setFilter(filter);
-                  },
+      body: RefreshIndicator(
+        onRefresh: () => ref.read(restaurantAdminListProvider.notifier).refresh(),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AdminPageHeader(
+                title: 'Restaurants',
+                actions: [
+                  IconButton(
+                    tooltip: 'Refresh',
+                    icon: const Icon(Icons.refresh),
+                    onPressed: () => ref.read(restaurantAdminListProvider.notifier).refresh(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 14, offset: const Offset(0, 5))],
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Expanded(child: _buildBody(state)),
-          ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text('Status:', style: AppTextStyles.bodyMedium),
+                        const SizedBox(width: 12),
+                        DropdownButton<RestaurantApprovalFilter>(
+                          value: state.filter,
+                          items: [
+                            for (final filter in RestaurantApprovalFilter.values)
+                              DropdownMenuItem(value: filter, child: Text(filter.label)),
+                          ],
+                          onChanged: (filter) {
+                            if (filter != null) ref.read(restaurantAdminListProvider.notifier).setFilter(filter);
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    _buildBody(state),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -129,84 +174,72 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
         icon: Icons.storefront_outlined,
       );
     }
-    return RefreshIndicator(
-      onRefresh: () => ref.read(restaurantAdminListProvider.notifier).refresh(),
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          columns: const [
-            DataColumn(label: Text('Name')),
-            DataColumn(label: Text('City')),
-            DataColumn(label: Text('Approval')),
-            DataColumn(label: Text('Active')),
-            DataColumn(label: Text('Accepting orders')),
-            DataColumn(label: Text('Actions')),
-          ],
-          rows: [
-            for (final restaurant in state.restaurants)
-              DataRow(cells: [
-                DataCell(Text(restaurant.name)),
-                DataCell(Text(restaurant.city)),
-                DataCell(_ApprovalBadge(status: restaurant.approvalStatus)),
-                DataCell(Icon(
-                  restaurant.isActive ? Icons.check_circle : Icons.cancel,
-                  color: restaurant.isActive ? AppColors.success : AppColors.error,
-                  size: 18,
-                )),
-                DataCell(Icon(
-                  restaurant.isAcceptingOrders ? Icons.check_circle : Icons.cancel,
-                  color: restaurant.isAcceptingOrders ? AppColors.success : AppColors.error,
-                  size: 18,
-                )),
-                DataCell(
-                  restaurant.isPending
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton(
-                              onPressed: _actingOnId == restaurant.id ? null : () => _approve(restaurant),
-                              child: const Text('Approve'),
-                            ),
-                            TextButton(
-                              onPressed: _actingOnId == restaurant.id ? null : () => _reject(restaurant),
-                              style: TextButton.styleFrom(foregroundColor: AppColors.error),
-                              child: const Text('Reject'),
-                            ),
-                          ],
-                        )
-                      : const Text('—'),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DataTable(
+        columns: const [
+          DataColumn(label: Text('Name')),
+          DataColumn(label: Text('City')),
+          DataColumn(label: Text('Approval')),
+          DataColumn(label: Text('Active')),
+          DataColumn(label: Text('Accepting orders')),
+          DataColumn(label: Text('Commission %')),
+          DataColumn(label: Text('Documents')),
+          DataColumn(label: Text('Actions')),
+        ],
+        rows: [
+          for (final restaurant in state.restaurants)
+            DataRow(cells: [
+              DataCell(Text(restaurant.name)),
+              DataCell(Text(restaurant.city)),
+              DataCell(ApprovalBadge(status: restaurant.approvalStatus)),
+              DataCell(Icon(
+                restaurant.isActive ? Icons.check_circle : Icons.cancel,
+                color: restaurant.isActive ? AppColors.success : AppColors.error,
+                size: 18,
+              )),
+              DataCell(Icon(
+                restaurant.isAcceptingOrders ? Icons.check_circle : Icons.cancel,
+                color: restaurant.isAcceptingOrders ? AppColors.success : AppColors.error,
+                size: 18,
+              )),
+              DataCell(
+                TextButton(
+                  onPressed: _actingOnId == restaurant.id ? null : () => _editCommission(restaurant),
+                  child: Text('${restaurant.commissionRatePercent.toStringAsFixed(2)}%'),
                 ),
-              ]),
-          ],
-        ),
+              ),
+              DataCell(
+                TextButton.icon(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => RestaurantDocumentsDialog(restaurant: restaurant),
+                  ),
+                  icon: const Icon(Icons.description_outlined, size: 18),
+                  label: const Text('View'),
+                ),
+              ),
+              DataCell(
+                restaurant.isPending
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton(
+                            onPressed: _actingOnId == restaurant.id ? null : () => _approve(restaurant),
+                            child: const Text('Approve'),
+                          ),
+                          TextButton(
+                            onPressed: _actingOnId == restaurant.id ? null : () => _reject(restaurant),
+                            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                            child: const Text('Reject'),
+                          ),
+                        ],
+                      )
+                    : const Text('—'),
+              ),
+            ]),
+        ],
       ),
-    );
-  }
-}
-
-class _ApprovalBadge extends StatelessWidget {
-  final String status;
-
-  const _ApprovalBadge({required this.status});
-
-  Color get _color {
-    switch (status) {
-      case 'approved':
-        return AppColors.success;
-      case 'rejected':
-        return AppColors.error;
-      default:
-        return AppColors.warning;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: _color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-      child: Text(status, style: AppTextStyles.caption.copyWith(color: _color, fontWeight: FontWeight.w600)),
     );
   }
 }

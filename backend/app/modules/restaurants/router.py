@@ -1,16 +1,22 @@
+from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import get_db, require_role
+from app.core.deps import get_db, get_redis, require_role
 from app.core.rate_limit import client_ip
 from app.core.responses import Page, ok, page_meta, page_params
 from app.modules.auth.models import User
 from app.modules.restaurants import service
 from app.modules.restaurants.schemas import (
     BusinessHoursIn,
+    CommissionPatchIn,
+    DocumentApproveIn,
+    DocumentRejectIn,
+    DocumentType,
     RestaurantCreateIn,
     RestaurantRejectIn,
     RestaurantStatusPatch,
@@ -80,6 +86,41 @@ async def put_business_hours(
     return ok(await service.replace_business_hours(db, owner, restaurant_id, body))
 
 
+@router.get("/restaurants/{restaurant_id}/documents/")
+async def list_documents(
+    restaurant_id: UUID, owner: User = Depends(owner_only), db: AsyncSession = Depends(get_db)
+):
+    """#53: the owner's FSSAI / PAN / GSTIN documents with short-lived signed `file_url`s."""
+    return ok(await service.list_documents(db, owner, restaurant_id))
+
+
+@router.post("/restaurants/{restaurant_id}/documents/", status_code=201)
+async def upload_document(
+    restaurant_id: UUID,
+    document_type: DocumentType = Form(...),
+    document_number: str = Form(..., max_length=20),
+    expiry_date: date | None = Form(None),
+    file: UploadFile = File(...),
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+):
+    """#54: multipart upload of one document (PDF/JPG/PNG). Replaces that type's previous file
+    and sends it back to `pending` review. FSSAI needs `expiry_date` (YYYY-MM-DD)."""
+    return ok(
+        await service.upload_document(
+            db,
+            redis,
+            owner,
+            restaurant_id,
+            document_type=document_type,
+            document_number=document_number,
+            expiry_date=expiry_date,
+            file=file,
+        )
+    )
+
+
 # ---------- admin: A5 approvals ----------
 @router.get("/restaurants/admin/all/")
 async def admin_all(
@@ -92,6 +133,62 @@ async def admin_all(
     """#45: every restaurant, newest first, optionally filtered by approval status."""
     rows, total = await service.admin_list(db, page, approval_status)
     return ok(rows, page_meta(request, page, total))
+
+
+@router.get("/restaurants/admin/{restaurant_id}/documents/")
+async def admin_documents(
+    restaurant_id: UUID, _: User = Depends(admin_only), db: AsyncSession = Depends(get_db)
+):
+    """#55: A5 Documents dialog. Any restaurant's FSSAI / PAN / GSTIN files with links that expire."""
+    return ok(await service.admin_documents(db, restaurant_id))
+
+
+@router.post("/restaurants/admin/{restaurant_id}/documents/{document_id}/approve/")
+async def approve_document(
+    restaurant_id: UUID,
+    document_id: UUID,
+    body: DocumentApproveIn,
+    request: Request,
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#56: approve one document (audited). Replaced since the admin opened it, or already approved: 409."""
+    return ok(
+        await service.review_document(
+            db,
+            admin,
+            restaurant_id,
+            document_id,
+            decision="approved",
+            seen_updated_at=body.updated_at,
+            reason=None,
+            ip=client_ip(request),
+        )
+    )
+
+
+@router.post("/restaurants/admin/{restaurant_id}/documents/{document_id}/reject/")
+async def reject_document(
+    restaurant_id: UUID,
+    document_id: UUID,
+    body: DocumentRejectIn,
+    request: Request,
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#57: reject one document with a reason (audited). Same 409s as #56."""
+    return ok(
+        await service.review_document(
+            db,
+            admin,
+            restaurant_id,
+            document_id,
+            decision="rejected",
+            seen_updated_at=body.updated_at,
+            reason=body.reason,
+            ip=client_ip(request),
+        )
+    )
 
 
 @router.post("/restaurants/{restaurant_id}/approve/")
@@ -115,6 +212,32 @@ async def reject(
 ):
     """#47: pending -> rejected with a reason (else 409). Audited."""
     return ok(await service.review(db, admin, restaurant_id, "rejected", body.reason, client_ip(request)))
+
+
+@router.patch("/restaurants/{restaurant_id}/commission/")
+async def patch_commission(
+    restaurant_id: UUID,
+    body: CommissionPatchIn,
+    request: Request,
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """A9: admin sets a restaurant's commission rate. Audited."""
+    return ok(
+        await service.set_commission(
+            db, admin, restaurant_id, body.commission_rate_percent, client_ip(request)
+        )
+    )
+
+
+@router.get("/restaurants/admin/top/")
+async def admin_top(
+    limit: int = 5,
+    _: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """A1 Dashboard "Top Performing Partners" table."""
+    return ok(await service.top_restaurants(db, limit))
 
 
 # ---------- customer: C5 Home ----------

@@ -22,6 +22,11 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://localhost:6379/0"
 
+    # Supabase Storage (banner image uploads, #A10). service_role bypasses RLS for
+    # server-side uploads; never expose it to a client app.
+    supabase_url: str | None = None
+    supabase_service_role_key: SecretStr | None = None
+
     jwt_secret: SecretStr = SecretStr("change-me-in-env-at-least-32-bytes-long")
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
@@ -30,8 +35,32 @@ class Settings(BaseSettings):
     otp_ttl_minutes: int = 5
     otp_max_attempts: int = 5
 
+    # Firebase Phone Auth (customer login, #1/#2 replacement): verifies the app's Firebase
+    # ID token server-side via firebase-admin. Service account key is a secret file, never
+    # committed; path is env-only like SUPABASE_SERVICE_ROLE_KEY.
+    firebase_project_id: str | None = None
+    firebase_service_account_path: str | None = None
+
+    # MSG91 OTP Widget (customer login, alt. path alongside Firebase): verifies the widget's
+    # access-token server-side via control.msg91.com. Account-level authkey, not the client
+    # widget's own authToken — never ship this one to the app.
+    msg91_auth_key: str | None = None
+
+    # Razorpay (online payments, #67-69). key_id is not secret — it ships to the Flutter app
+    # for Checkout — but key_secret and webhook_secret are server-only.
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: SecretStr | None = None
+    razorpay_webhook_secret: SecretStr | None = None
+
     # Flat delivery fee (INR) added to every order by POST /orders/ (#24).
     delivery_fee: Decimal = Decimal("30.00")
+
+    # Restaurant/rider documents: same Supabase project as banners (supabase_url and
+    # supabase_service_role_key above), but a private bucket read via short-lived signed URLs.
+    supabase_documents_bucket: str = "documents"
+    document_max_bytes: int = 5 * 1024 * 1024  # 5 MB per file (DB CHECK allows up to 10 MB)
+    signed_url_seconds: int = 300  # read links for document files expire after 5 minutes
+    storage_timeout_seconds: float = 30.0
 
     # Comma-separated in env: CORS_ORIGINS=https://admin.garuda.in,https://partner.garuda.in
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)

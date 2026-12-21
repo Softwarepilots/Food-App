@@ -1,17 +1,28 @@
+import asyncio
+import logging
 from collections import defaultdict
-from datetime import UTC, datetime
-from uuid import UUID
+from datetime import UTC, date, datetime, timedelta, timezone
+from decimal import Decimal
+from urllib.parse import quote
+from uuid import UUID, uuid4
 
+from fastapi import UploadFile
+from pydantic import ValidationError
+from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import Conflict, NotFound
+from app.core.config import settings
+from app.core.exceptions import Conflict, NotFound, ValidationFailed
+from app.core.rate_limit import hit
 from app.core.responses import Page
 from app.modules.admin.models import AdminAuditLog
 from app.modules.auth.models import User
 from app.modules.restaurants import repository as repo
-from app.modules.restaurants.models import Restaurant
+from app.modules.restaurants import storage
+from app.modules.restaurants.models import Restaurant, RestaurantDocument
 from app.modules.restaurants.schemas import (
+    DOCUMENT_NUMBER,
     AdminRestaurantOut,
     BusinessHoursEntry,
     BusinessHoursIn,
@@ -22,10 +33,14 @@ from app.modules.restaurants.schemas import (
     RestaurantCardOut,
     RestaurantCreateIn,
     RestaurantDetailOut,
+    RestaurantDocumentOut,
     RestaurantImageOut,
+    TopRestaurantOut,
 )
 
 _ALREADY = "You already have a restaurant registered."
+
+log = logging.getLogger(__name__)
 
 
 async def _display_status(db: AsyncSession, r: Restaurant) -> str:
@@ -161,6 +176,37 @@ async def review(
     return AdminRestaurantOut.model_validate(r)
 
 
+async def set_commission(
+    db: AsyncSession, admin: User, restaurant_id: UUID, rate: Decimal, ip: str | None
+) -> AdminRestaurantOut:
+    """A9 Restaurants table "Commission %" edit."""
+    r = await repo.for_review(db, restaurant_id)
+    if r is None:
+        raise NotFound("Restaurant not found.")
+    old_rate = r.commission_rate_percent
+    await repo.set_commission(db, r, rate)
+    db.add(
+        AdminAuditLog(
+            admin_id=admin.id,
+            action="restaurant.commission",
+            entity_type="restaurant",
+            entity_id=r.id,
+            old_values={"commission_rate_percent": str(old_rate)},
+            new_values={"commission_rate_percent": str(rate)},
+            ip_address=ip,
+        )
+    )
+    await db.commit()
+    await db.refresh(r)
+    return AdminRestaurantOut.model_validate(r)
+
+
+async def top_restaurants(db: AsyncSession, limit: int) -> list[TopRestaurantOut]:
+    """A1 Dashboard "Top Performing Partners" table."""
+    rows = await repo.top_restaurants(db, limit)
+    return [TopRestaurantOut(**row) for row in rows]
+
+
 # ---------- customer browse (C5) ----------
 async def browse(
     db: AsyncSession,
@@ -277,3 +323,202 @@ async def set_favorite(db: AsyncSession, customer: User, restaurant_id: UUID, va
         await repo.remove_favorite(db, customer.id, restaurant_id)
     await db.commit()
     return FavoriteOut(is_favorite=value)
+
+
+# ---------- restaurant documents (FSSAI / PAN / GSTIN) ----------
+# Trust the file's first bytes, not the name or the Content-Type the app sends.
+_SIGNATURES: list[tuple[bytes, str, str]] = [
+    (b"%PDF-", "application/pdf", "pdf"),
+    (b"\xff\xd8\xff", "image/jpeg", "jpg"),
+    (b"\x89PNG\r\n\x1a\n", "image/png", "png"),
+]
+# The restaurants column each document must agree with.
+_RESTAURANT_NUMBER = {
+    "fssai_license": "fssai_number",
+    "pan_card": "pan_number",
+    "gstin_certificate": "gst_number",
+}
+# Fixed offset (India has no DST): Windows Python ships no tz database for ZoneInfo.
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _sniff(data: bytes) -> tuple[str, str]:
+    for magic, content_type, ext in _SIGNATURES:
+        if data.startswith(magic):
+            return content_type, ext
+    raise ValidationFailed("Upload a PDF, JPG or PNG file.", {"file": ["Upload a PDF, JPG or PNG file."]})
+
+
+async def read_document(file: UploadFile) -> tuple[bytes, str, str]:
+    """An uploaded file's bytes, real content type and extension, within the size limit.
+    Also used for rider documents (#59)."""
+    # Read one byte past the limit so an oversized file is refused without buffering all of it.
+    data = await file.read(settings.document_max_bytes + 1)
+    if not data:
+        raise ValidationFailed("The file is empty.", {"file": ["The file is empty."]})
+    if len(data) > settings.document_max_bytes:
+        mb = settings.document_max_bytes // (1024 * 1024)
+        raise ValidationFailed(f"Files can be up to {mb} MB.", {"file": [f"Max {mb} MB."]})
+    content_type, ext = _sniff(data)
+    return data, content_type, ext
+
+
+def _clean_number(r: Restaurant, document_type: str, raw: str) -> str:
+    try:
+        number = DOCUMENT_NUMBER[document_type].validate_python(raw)
+    except ValidationError:
+        number = None
+    if not number:
+        raise ValidationFailed("Enter a valid document number.", {"document_number": ["Invalid format."]})
+    # The proof must be for the numbers the restaurant registered with (admins compare them).
+    registered = getattr(r, _RESTAURANT_NUMBER[document_type])
+    if registered and registered != number:
+        msg = "This number doesn't match the one on your restaurant profile."
+        raise ValidationFailed(msg, {"document_number": [msg]})
+    return number
+
+
+def _check_expiry(document_type: str, expiry_date: date | None) -> None:
+    # Mirrors restaurant_documents_expiry_rule: only FSSAI licences expire.
+    if document_type == "fssai_license":
+        if expiry_date is None:
+            raise ValidationFailed("FSSAI expiry date is required.", {"expiry_date": ["Required."]})
+        if expiry_date <= datetime.now(_IST).date():
+            msg = "This FSSAI licence has expired. Upload the renewed licence."
+            raise ValidationFailed(msg, {"expiry_date": [msg]})
+    elif expiry_date is not None:
+        raise ValidationFailed("Only FSSAI licences have an expiry date.", {"expiry_date": ["Not allowed."]})
+
+
+async def _document_out(d: RestaurantDocument) -> RestaurantDocumentOut:
+    url = await storage.signed_url(d.storage_path)
+    # Our own name ("pan_card-ABCDE1234F.pdf"), not the uploader's: it's clearer in a downloads folder.
+    name = f"{d.document_type}-{d.document_number}.{d.storage_path.rsplit('.', 1)[-1]}"
+    return RestaurantDocumentOut(
+        id=d.id,
+        document_type=d.document_type,
+        document_number=d.document_number,
+        original_filename=d.original_filename,
+        content_type=d.content_type,
+        file_size_bytes=d.file_size_bytes,
+        expiry_date=d.expiry_date,
+        verification_status=d.verification_status,
+        rejection_reason=d.rejection_reason,
+        reviewed_at=d.reviewed_at,
+        created_at=d.created_at,
+        updated_at=d.updated_at,
+        file_url=url,
+        download_url=f"{url}&download={quote(name)}" if url else None,
+    )
+
+
+async def list_documents(db: AsyncSession, owner: User, restaurant_id: UUID) -> list[RestaurantDocumentOut]:
+    r = await _owned(db, owner, restaurant_id)
+    return list(await asyncio.gather(*(_document_out(d) for d in await repo.documents(db, r.id))))
+
+
+async def admin_documents(db: AsyncSession, restaurant_id: UUID) -> list[RestaurantDocumentOut]:
+    """#55: any restaurant's documents, for the admin who reviews them. Empty when none were uploaded."""
+    if await repo.by_id(db, restaurant_id) is None:
+        raise NotFound("Restaurant not found.")
+    return list(await asyncio.gather(*(_document_out(d) for d in await repo.documents(db, restaurant_id))))
+
+
+async def review_document(
+    db: AsyncSession,
+    admin: User,
+    restaurant_id: UUID,
+    document_id: UUID,
+    *,
+    decision: str,
+    seen_updated_at: datetime,
+    reason: str | None,
+    ip: str | None,
+) -> RestaurantDocumentOut:
+    """#56 approve / #57 reject one document. Unlike a restaurant (#46/#47) a decision can be
+    changed later: a wrong click must be fixable. Update + audit row in one transaction."""
+    d = await repo.document_for_review(db, restaurant_id, document_id)
+    if d is None:
+        raise NotFound("Document not found.")
+    if d.updated_at != seen_updated_at:
+        raise Conflict("This document changed since you opened it. Check it again before deciding.")
+    if d.verification_status == decision:
+        raise Conflict(f"This document is already {decision}.")
+
+    old = d.verification_status
+    d.verification_status = decision
+    d.rejection_reason = reason  # None on approve
+    d.reviewed_by = admin.id
+    d.reviewed_at = datetime.now(UTC)
+    db.add(
+        AdminAuditLog(
+            admin_id=admin.id,
+            action=f"restaurant_document.{'approve' if decision == 'approved' else 'reject'}",
+            entity_type="restaurant_document",
+            entity_id=d.id,
+            old_values={"verification_status": old},
+            new_values={"verification_status": decision, "document_type": d.document_type},
+            reason=reason,
+            ip_address=ip,
+        )
+    )
+    await db.commit()
+    await db.refresh(d)  # updated_at from the trigger
+    return await _document_out(d)
+
+
+async def upload_document(
+    db: AsyncSession,
+    redis: Redis,
+    owner: User,
+    restaurant_id: UUID,
+    *,
+    document_type: str,
+    document_number: str,
+    expiry_date: date | None,
+    file: UploadFile,
+) -> RestaurantDocumentOut:
+    """Validate, store the file in the private bucket, then insert or replace the row.
+    A replaced row goes back to `pending` review (DB trigger) and its old file is deleted."""
+    r = await _owned(db, owner, restaurant_id)
+    number = _clean_number(r, document_type, document_number)
+    _check_expiry(document_type, expiry_date)
+    # Per owner, not per IP: phones on mobile data share IPs (CGNAT).
+    await hit(redis, f"doc-upload:user:{owner.id}", 20, 3600)
+
+    data, content_type, ext = await read_document(file)
+
+    path = f"restaurants/{r.id}/{document_type}/{uuid4()}.{ext}"
+    # Upload first, outside any row lock: Storage can take seconds on a phone-sized PDF.
+    await storage.upload(path, data, content_type)
+
+    old_path: str | None = None
+    try:
+        doc = await repo.document_by_type(db, r.id, document_type, for_update=True)
+        if doc is None:
+            doc = RestaurantDocument(restaurant_id=r.id, document_type=document_type)
+            db.add(doc)
+        else:
+            old_path = doc.storage_path
+        doc.document_number = number
+        doc.storage_bucket = settings.supabase_documents_bucket
+        doc.storage_path = path
+        doc.original_filename = (file.filename or "")[:255] or None
+        doc.content_type = content_type
+        doc.file_size_bytes = len(data)
+        doc.expiry_date = expiry_date
+        doc.uploaded_by = owner.id
+        await db.flush()
+        await db.commit()
+    except BaseException as e:
+        # The row didn't change, so the new file is an orphan: remove it.
+        await db.rollback()
+        await storage.remove(path)
+        if isinstance(e, IntegrityError) and getattr(e.orig, "sqlstate", None) == "23505":
+            # Two uploads of the same type raced past the SELECT above.
+            raise Conflict("This document is already being uploaded. Please try again.") from e
+        raise
+    await db.refresh(doc)  # trigger-set status/timestamps
+    if old_path:
+        await storage.remove(old_path)  # after commit: a failed DB write must keep the old file
+    return await _document_out(doc)
