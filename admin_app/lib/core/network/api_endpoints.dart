@@ -49,6 +49,9 @@ class ApiEndpoints {
   static String verifyPartner(String riderId) =>
       '/delivery/admin/partners/$riderId/verify/';
 
+  /// #70 GET / #71 POST - rider gig slots.
+  static const String adminShifts = '/delivery/admin/shifts/';
+
   // Dashboard (#44) and all orders (#52)
   static const String dashboardStats = '/dashboard/stats/';
   static const String adminOrders = '/orders/admin/all/';

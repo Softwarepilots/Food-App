@@ -63,6 +63,11 @@ class MainShell extends ConsumerWidget {
                 selectedIcon: Icon(Icons.receipt_long),
                 label: Text('Orders'),
               ),
+              NavigationRailDestination(
+                icon: Icon(Icons.event_available_outlined),
+                selectedIcon: Icon(Icons.event_available),
+                label: Text('Gigs'),
+              ),
             ],
           ),
           const VerticalDivider(width: 1, color: AppColors.divider),

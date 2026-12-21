@@ -9,4 +9,5 @@ class RoutePaths {
   static const String users = '/users';
   static const String deliveryPartners = '/delivery-partners';
   static const String orders = '/orders';
+  static const String gigs = '/gigs';
 }

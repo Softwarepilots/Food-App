@@ -238,6 +238,8 @@ Place-order request (`POST /orders/`):
 | 55 | GET | `/restaurants/admin/{id}/documents/` | — | `RestaurantDocument[]` of any restaurant (empty when nothing was uploaded; unknown id → 404) |
 | 56 | POST | `/restaurants/admin/{id}/documents/{documentId}/approve/` | `{ "updated_at": "<as received>" }` | `RestaurantDocument`. Replaced since it was loaded, or already approved → 409 |
 | 57 | POST | `/restaurants/admin/{id}/documents/{documentId}/reject/` | `{ "updated_at": "<as received>", "reason": "The photo is blurry" }` | `RestaurantDocument`. Same 409s; blank reason → 400 |
+| 70 | GET | `/delivery/admin/shifts/` | `?page&page_size` | `Shift[]` + `meta` (gigs that haven't ended, soonest first) |
+| 71 | POST | `/delivery/admin/shifts/` | `{ date, start_time, end_time, rate_min_per_hour, rate_max_per_hour, capacity, is_peak?, city? }` (Karaikal time; `city` defaults to `Karaikal`) | `Shift` (201). Start in the past → 400; same city, date and start time → 409 |
 
 ### 2.9 Request-type usage
 
@@ -406,6 +408,8 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 50 | GET admin partners | delivery_partners R ⋈ users R |
 | 51 | POST verify | delivery_partners U (`is_verified`, `verified_by`, `verified_at`; `status` → offline on unverify) · admin_audit_logs I |
 | 52 | GET admin orders | orders R ⋈ restaurants R ⋈ users R |
+| 70 | GET admin gigs | shifts R · shift_bookings R |
+| 71 | POST admin gig | shifts I · admin_audit_logs I |
 
 ---
 
