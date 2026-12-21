@@ -17,10 +17,7 @@ import 'package:flutter/foundation.dart'
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
     if (kIsWeb) {
-      throw UnsupportedError(
-        'DefaultFirebaseOptions have not been configured for web - '
-        'you can reconfigure this by running the FlutterFire CLI again.',
-      );
+      return web;
     }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
@@ -48,6 +45,16 @@ class DefaultFirebaseOptions {
         );
     }
   }
+
+  static const FirebaseOptions web = FirebaseOptions(
+    apiKey: 'AIzaSyBQmUEBIJVUCCao57Jz7WQHGmiuYXK_404',
+    appId: '1:851275274250:web:cc4f6f39601a100597a7f3',
+    messagingSenderId: '851275274250',
+    projectId: 'garuda-food-app-3bc01',
+    authDomain: 'garuda-food-app-3bc01.firebaseapp.com',
+    storageBucket: 'garuda-food-app-3bc01.firebasestorage.app',
+    measurementId: 'G-SXMXVQ4SDL',
+  );
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyCq4Mpq3EjWhjDxkyyoY0jgIuG6ba3pdR0',

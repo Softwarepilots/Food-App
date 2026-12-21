@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../../../../core/error/app_exception.dart';
 
@@ -12,6 +13,9 @@ class FirebasePhoneAuthDataSource {
 
   final FirebaseAuth _auth;
 
+  /// The pending web sign-in from [_sendCodeWeb]; null on Android/iOS.
+  ConfirmationResult? _webConfirmation;
+
   /// Starts phone verification. Resolves with a verification ID once Firebase has sent
   /// the SMS. On some Android devices Firebase can auto-verify without user input, in
   /// which case [onAutoVerified] fires with the signed-in user's ID token instead.
@@ -19,6 +23,7 @@ class FirebasePhoneAuthDataSource {
     required String phoneNumber,
     required void Function(String idToken) onAutoVerified,
   }) {
+    if (kIsWeb) return _sendCodeWeb(phoneNumber);
     final completer = Completer<String>();
     _auth.verifyPhoneNumber(
       phoneNumber: phoneNumber,
@@ -47,11 +52,34 @@ class FirebasePhoneAuthDataSource {
     return completer.future;
   }
 
+  /// Web has no `verifyPhoneNumber`: `signInWithPhoneNumber` runs Firebase's invisible
+  /// reCAPTCHA and returns a [ConfirmationResult]. Kept until [confirmCode] so the code is
+  /// confirmed through it; there is no auto-verification on web.
+  Future<String> _sendCodeWeb(String phoneNumber) async {
+    try {
+      final result = await _auth.signInWithPhoneNumber(phoneNumber);
+      _webConfirmation = result;
+      return result.verificationId;
+    } on FirebaseAuthException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   /// Confirms the user-entered SMS code and returns the signed-in user's Firebase ID token.
   Future<String> confirmCode({
     required String verificationId,
     required String smsCode,
   }) async {
+    final web = _webConfirmation;
+    if (kIsWeb && web != null && web.verificationId == verificationId) {
+      try {
+        final result = await web.confirm(smsCode);
+        _webConfirmation = null;
+        return (await result.user!.getIdToken())!;
+      } on FirebaseAuthException catch (e) {
+        throw _mapError(e);
+      }
+    }
     final credential = PhoneAuthProvider.credential(
       verificationId: verificationId,
       smsCode: smsCode,

@@ -346,7 +346,7 @@ Enum strings are shared across DB ↔ backend ↔ all apps. Never rename one in 
 - Online payments (#67–69, Razorpay) are built backend-side and wired into `mobile/`'s Checkout and Order Detail, but cancelling a paid online order doesn't refund it yet — `payment_refunds` stays empty (no admin refund flow). SMS provider and FCM push are not wired (`# ponytail:` in `sms.py`, `tasks.py`).
 - The delivery fee is a flat `DELIVERY_FEE` setting (no distance/surge pricing).
 - `mobile/ios/Runner/GoogleService-Info.plist` exists on disk (fetched via `firebase apps:sdkconfig`) but is **not added to the Xcode project** (`project.pbxproj` has no reference to it) — needs a macOS/Xcode step (drag into the Runner target, "Copy items if needed" + target membership) that can't be done from this repo's usual (Windows) dev environment. iOS Firebase Phone Auth won't fully work until that's done.
-- Firebase Phone Auth (#66) isn't configured for Flutter web (`mobile/web/`) — only Android and iOS, by design; web would need a `RecaptchaVerifier`.
+- Firebase Phone Auth (#66) works on Flutter web too (Dec 2026): `firebase_options.dart` has the web app's config, and `FirebasePhoneAuthDataSource` uses `signInWithPhoneNumber` (invisible reCAPTCHA) on web instead of `verifyPhoneNumber`. The page's origin must be in Firebase Authentication → Authorized domains (`localhost` is by default).
 
 ---
 

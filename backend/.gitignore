@@ -9,3 +9,5 @@ __pycache__/
 # Firebase Admin SDK service account key (secret, never committed).
 /secrets/
 /firebase-service-account.json
+# The console's download name, e.g. <project>-firebase-adminsdk-<id>.json
+*firebase-adminsdk*.json
