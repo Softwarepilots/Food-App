@@ -257,6 +257,8 @@ Place-order request (`POST /orders/`):
 | 55 | GET | `/restaurants/admin/{id}/documents/` | — | `RestaurantDocument[]` of any restaurant (empty when nothing was uploaded; unknown id → 404) |
 | 56 | POST | `/restaurants/admin/{id}/documents/{documentId}/approve/` | `{ "updated_at": "<as received>" }` | `RestaurantDocument`. Replaced since it was loaded, or already approved → 409 |
 | 57 | POST | `/restaurants/admin/{id}/documents/{documentId}/reject/` | `{ "updated_at": "<as received>", "reason": "The photo is blurry" }` | `RestaurantDocument`. Same 409s; blank reason → 400 |
+| 73 | GET | `/delivery/admin/shifts/` | `?page&page_size` | `Shift[]` + `meta` (gigs that haven't ended, soonest first) |
+| 74 | POST | `/delivery/admin/shifts/` | `{ date, start_time, end_time, rate_min_per_hour, rate_max_per_hour, capacity, is_peak?, city? }` (Karaikal time; `city` defaults to `Karaikal`) | `Shift` (201). Start in the past → 400; same city, date and start time → 409 |
 
 ### 2.9 Payments (online orders)
 
@@ -479,6 +481,8 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 72 | PATCH restaurant location | restaurants U (`address_line`, `city`, `latitude`, `longitude`) |
 | 71 | GET order tracking | orders R · restaurants R (lat/lng) · delivery_partner_locations R (only while out for delivery) |
 | 69 | POST payments webhook | payment_webhook_events I (dedupe) · payments R U · orders U (`payment_status`) |
+| 73 | GET admin gigs | shifts R · shift_bookings R |
+| 74 | POST admin gig | shifts I · admin_audit_logs I |
 
 ---
 
