@@ -5,11 +5,19 @@ import 'package:flutter/foundation.dart';
 class ApiEndpoints {
   ApiEndpoints._();
 
-  /// Override per build: lutter run --dart-define=API_URL=https://api.garuda.in/api/v1.
-  /// Defaults: web -> localhost, Android emulator -> 10.0.2.2 (the host machine).
+  /// Override per build: flutter run --dart-define=API_URL=https://api.garuda.in/api/v1.
   static const String _fromEnv = String.fromEnvironment('API_URL');
+
+  /// The deployed backend (Hostinger VPS): the default for every build.
+  static const String liveUrl = 'https://api.191.215.53.171.sslip.io/api/v1';
+
+  /// Local backend instead: `flutter run --dart-define=USE_LOCAL=true`
+  /// (web -> localhost, Android emulator -> 10.0.2.2, the host machine).
+  static const bool _useLocal = bool.fromEnvironment('USE_LOCAL');
+
   static String get baseUrl {
     if (_fromEnv.isNotEmpty) return _fromEnv;
+    if (!_useLocal) return liveUrl;
     return kIsWeb
         ? 'http://localhost:8000/api/v1'
         : 'http://10.0.2.2:8000/api/v1';
