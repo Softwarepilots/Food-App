@@ -64,6 +64,7 @@ class _Sidebar extends StatelessWidget {
       [
         _NavEntry(3, Icons.two_wheeler_outlined, Icons.two_wheeler, 'Delivery Partners'),
         _NavEntry(2, Icons.people_outline, Icons.people, 'Customers'),
+        _NavEntry(7, Icons.event_available_outlined, Icons.event_available, 'Gigs'),
       ],
     ),
     (

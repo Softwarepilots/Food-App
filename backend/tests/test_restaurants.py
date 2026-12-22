@@ -23,6 +23,8 @@ BODY = {
     "gst_number": "34ABCDE1234F1Z5",
 }
 
+LOCATION = {"address_line": "12 Beach Rd", "city": "Karaikal", "latitude": 10.93, "longitude": 79.85}
+
 WEEK = [
     {"day_of_week": d, "opening_time": "09:00:00", "closing_time": "22:00:00", "is_closed": d == 6}
     for d in range(7)
@@ -82,6 +84,8 @@ async def test_restaurant_routes_need_a_token(client):
     assert (await client.post("/api/v1/restaurants/", json=BODY)).status_code == 401
     status = f"/api/v1/restaurants/{uuid4()}/status/"
     assert (await client.patch(status, json={"is_accepting_orders": True})).status_code == 401
+    loc = f"/api/v1/restaurants/{uuid4()}/location/"
+    assert (await client.patch(loc, json=LOCATION)).status_code == 401
     assert (await client.get(f"/api/v1/restaurants/{uuid4()}/dashboard/")).status_code == 401
     hours = f"/api/v1/restaurants/{uuid4()}/business-hours/"
     assert (await client.get(hours)).status_code == 401
@@ -515,3 +519,39 @@ async def test_food_reviews_visibility(client, sent_otps):
     assert (await client.get(url, headers=owner)).status_code == 403  # customers only
     missing = f"/api/v1/menu/foods/{uuid4()}/reviews/"
     assert (await client.get(missing, headers=customer)).status_code == 404
+
+
+def test_location_schema_rejects_bad_points():
+    from app.modules.restaurants.schemas import RestaurantLocationPatch
+
+    assert RestaurantLocationPatch(**LOCATION).city == "Karaikal"
+    for bad in ({"latitude": 91}, {"longitude": -181}, {"address_line": "  "}, {"city": ""}):
+        with pytest.raises(ValidationError):
+            RestaurantLocationPatch(**{**LOCATION, **bad})
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_owner_moves_restaurant_location(client):
+    h = await _owner_headers(client)
+    created = (await client.post("/api/v1/restaurants/", json=BODY, headers=h)).json()["data"]
+    # #31/#32 now carry the pin so Settings can open the map on it.
+    assert (created["latitude"], created["longitude"]) == ("10.925400", "79.838000")
+    url = f"/api/v1/restaurants/{created['id']}/location/"
+
+    r = await client.patch(url, json=LOCATION, headers=h)
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert (d["address_line"], d["city"], d["latitude"], d["longitude"]) == (
+        "12 Beach Rd",
+        "Karaikal",
+        "10.930000",
+        "79.850000",
+    )
+    mine = (await client.get("/api/v1/restaurants/mine/", headers=h)).json()["data"][0]
+    assert mine["address_line"] == "12 Beach Rd"
+
+    # Someone else's restaurant: 404, so existence doesn't leak.
+    other = await _owner_headers(client, 2)
+    assert (await client.patch(url, json=LOCATION, headers=other)).status_code == 404
+    bad = await client.patch(url, json={**LOCATION, "latitude": 100}, headers=h)
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "validation_error"

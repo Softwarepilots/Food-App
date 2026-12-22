@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:garuda_delivery/core/error/app_exception.dart';
 import 'package:garuda_delivery/features/orders/data/datasources/delivery_order_remote_datasource.dart';
 import 'package:garuda_delivery/features/orders/data/models/order_model.dart';
+import 'package:garuda_delivery/features/orders/data/models/tracking_model.dart';
 
 /// Answers every request with one canned response and records what was sent.
 class _FakeAdapter implements HttpClientAdapter {
@@ -181,4 +182,51 @@ void main() {
       );
     },
   );
+
+  test('#70 sends the point as 6-decimal strings and drops an unknown heading', () async {
+    final adapter = _FakeAdapter(200, {
+      'success': true,
+      'data': {'order_id': 'o-1', 'recorded_at': '2026-12-21T10:00:00Z'},
+    });
+
+    await _datasource(adapter).shareLocation(latitude: 10.92012345, longitude: 79.8312, heading: -1);
+
+    final req = adapter.requests.single;
+    expect([req.method, req.path], ['PUT', '/delivery/partners/me/location/']);
+    expect(req.data, {'latitude': '10.920123', 'longitude': '79.831200'});
+  });
+
+  test('#70 with no delivery in progress (409) is a conflict ServerException', () async {
+    final adapter = _FakeAdapter(409, {
+      'success': false,
+      'error': {'code': 'conflict', 'message': "You have no delivery in progress, so your location isn't shared."},
+    });
+
+    expect(
+      _datasource(adapter).shareLocation(latitude: 10.9, longitude: 79.8),
+      throwsA(isA<ServerException>().having((e) => e.code, 'code', 'conflict')),
+    );
+  });
+
+  test('#71 parses the pins; a missing drop-off or rider stays null', () async {
+    final adapter = _FakeAdapter(200, {
+      'success': true,
+      'data': {
+        'order_id': 'o-1',
+        'status': 'out_for_delivery',
+        'restaurant': {'latitude': '10.925000', 'longitude': '79.838000'},
+        'delivery': null,
+        'rider': {'latitude': '10.920100', 'longitude': '79.831200', 'heading': '45.00',
+                  'recorded_at': '2026-12-21T10:00:00Z'},
+      },
+    });
+
+    final t = await _datasource(adapter).getTracking('o-1');
+
+    expect(adapter.requests.single.path, '/orders/o-1/tracking/');
+    expect(t.restaurant, const MapPointModel(latitude: 10.925, longitude: 79.838));
+    expect(t.delivery, isNull);
+    expect(t.rider, const MapPointModel(latitude: 10.9201, longitude: 79.8312));
+    expect(t.riderRecordedAt, isNotNull);
+  });
 }

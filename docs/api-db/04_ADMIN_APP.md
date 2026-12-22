@@ -248,6 +248,19 @@ Dashboard, Restaurants, Users, Delivery, Orders, plus a **Log out** icon at the 
 
 ---
 
+## A11 · Gigs (rider shift slots)
+
+Sidebar → USERS & FLEET → Gigs. Lists upcoming gigs (date, time, rate, booked/capacity, peak) and creates new ones.
+
+| Action | Endpoint | Data |
+|---|---|---|
+| Open / refresh | #73 `GET /delivery/admin/shifts/` | `shifts` read |
+| Create gig | #74 `POST /delivery/admin/shifts/` | `shifts` insert + `admin_audit_logs` (`shift.create`) |
+
+Riders see new gigs on D7 (P1). There is no edit or delete yet.
+
+---
+
 ## Admin app: recommendations summary
 
 1. Check the admin role on the server for every `/admin/` and dashboard endpoint.

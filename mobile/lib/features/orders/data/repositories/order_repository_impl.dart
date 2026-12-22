@@ -2,6 +2,7 @@ import '../../../../core/network/api_response.dart';
 import '../../domain/repositories/order_repository.dart';
 import '../datasources/order_remote_datasource.dart';
 import '../models/order_model.dart';
+import '../models/order_tracking_model.dart';
 
 class OrderRepositoryImpl implements OrderRepository {
   final OrderRemoteDataSource _remoteDataSource;
@@ -34,6 +35,10 @@ class OrderRepositoryImpl implements OrderRepository {
   @override
   Future<OrderModel> getOrderDetail(String id) =>
       _remoteDataSource.getOrderDetail(id);
+
+  @override
+  Future<OrderTrackingModel> getTracking(String id) =>
+      _remoteDataSource.getTracking(id);
 
   @override
   Future<OrderModel> cancelOrder(String id, {String? reason}) =>

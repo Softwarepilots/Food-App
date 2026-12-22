@@ -35,6 +35,7 @@ from app.modules.restaurants.schemas import (
     RestaurantDetailOut,
     RestaurantDocumentOut,
     RestaurantImageOut,
+    RestaurantLocationPatch,
     TopRestaurantOut,
 )
 
@@ -65,6 +66,8 @@ async def to_owner_out(db: AsyncSession, r: Restaurant) -> OwnerRestaurantOut:
         cover_image_url=r.cover_image_url,
         address_line=r.address_line,
         city=r.city,
+        latitude=r.latitude,
+        longitude=r.longitude,
         average_rating=r.average_rating,
         total_reviews=r.total_reviews,
         is_active=r.is_active,
@@ -109,6 +112,19 @@ async def set_status(db: AsyncSession, owner: User, restaurant_id: UUID, value: 
     if value and (r.approval_status != "approved" or not r.is_active):
         raise Conflict("Your restaurant can accept orders once an admin approves it.")
     await repo.set_accepting_orders(db, r, value)
+    await db.commit()
+    await db.refresh(r)
+    return await to_owner_out(db, r)
+
+
+async def update_location(
+    db: AsyncSession, owner: User, restaurant_id: UUID, body: RestaurantLocationPatch
+) -> OwnerRestaurantOut:
+    """#72. Owner-only (404 for anyone else's). Orders already placed keep their own copy of
+    the pickup point via the restaurant row, so the rider map moves with it.
+    ponytail: an approved restaurant can move without re-approval; revisit if admins need to vet it."""
+    r = await _owned(db, owner, restaurant_id)
+    await repo.set_location(db, r, body.address_line, body.city, body.latitude, body.longitude)
     await db.commit()
     await db.refresh(r)
     return await to_owner_out(db, r)

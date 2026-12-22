@@ -1,10 +1,24 @@
 class AppConstants {
   AppConstants._();
 
+  /// Shortest time the splash stays up, so its eagle intro (fly-in + light sweep) plays in full.
+  static const Duration splashMinDuration = Duration(milliseconds: 2500);
+
   static const String appName = 'Garuda Rider';
   static const String appTagline = 'Deliver orders on Garuda.';
   static const int defaultPageSize = 20;
   static const Duration availableOrdersPollInterval = Duration(seconds: 15);
+
+  /// Live tracking (#70/#71). The server allows ~1 point every 2 s; 5 s keeps the
+  /// customer's pin moving without draining the battery or mobile data.
+  static const Duration locationShareInterval = Duration(seconds: 5);
+  static const Duration trackingPollInterval = Duration(seconds: 10);
+
+  /// OpenStreetMap tiles. Their usage policy needs an identifying user agent and the
+  /// "© OpenStreetMap contributors" credit on the map.
+  static const String mapTileUrl =
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  static const String mapUserAgentPackage = 'com.garuda.garudaDelivery';
 
   /// Setup documents (#59). The server enforces the same limit and checks the real file type.
   static const int maxDocumentBytes = 5 * 1024 * 1024;

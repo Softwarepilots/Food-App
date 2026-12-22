@@ -165,6 +165,7 @@ R = restaurant, D = rider, A = admin.
 | 27 | POST | `/orders/{id}/cancel/` | C | `{ "reason"? }` | `Order` |
 | 28 | POST | `/orders/{id}/review/` | C | `{ rating, delivery_rating?, comment? }` | `null` |
 | 29 | GET | `/orders/restaurant-orders/` | R | `?page&page_size` (the app asks for 100) | `Order[]` + `meta` (with `customer_name`, `customer_phone`, `accept_deadline`) |
+| 71 | GET | `/orders/{id}/tracking/` | C, D | — | `OrderTracking`. The order's customer or its assigned rider; anyone else → 404. Polled by C14 every 10 s while out for delivery |
 | 30 | PATCH | `/orders/{id}/status/` | R | `{ "status": "accepted", "prep_time_minutes": 20 }`; reject: `{ "status": "cancelled", "reason"? }` | `Order` |
 
 Place-order request (`POST /orders/`):
@@ -187,7 +188,8 @@ Place-order request (`POST /orders/`):
 
 #26 also returns `status_history:[{ to_status, changed_at }]` (built from `order_status_history`; lists leave it `[]`). #27 works only while `placed`/`accepted` (else 409). #28 needs a delivered order (else 409), replaces the one review per order, ignores `delivery_rating` when no rider was assigned, and recomputes `restaurants.average_rating/total_reviews` and `delivery_partners.rating_avg`.
 
-`Order` = `{ id, order_number:"GRD-1001", restaurant_id, restaurant_name, restaurant_image_url, items:[{ id, food_name, variant_name, addon_names[], quantity, unit_price, line_total, notes }], delivery_address_text, status, payment_status, payment_method, subtotal, delivery_fee, tax_amount, discount_amount, coupon_code, total_amount, notes, created_at, accept_deadline, estimated_prep_minutes, estimated_delivery_at, delivery_partner_name, delivery_partner_phone, customer_name, customer_phone }`
+`Order` = `{ id, order_number:"GRD-1001", restaurant_id, restaurant_name, restaurant_image_url, items:[{ id, food_name, variant_name, addon_names[], quantity, unit_price, line_total, notes }], delivery_address_text, status, payment_status, payment_method, subtotal, delivery_fee, tax_amount, discount_amount, coupon_code, total_amount, notes, created_at, accept_deadline, estimated_prep_minutes, estimated_delivery_at, delivery_partner_name, delivery_partner_phone, customer_name, customer_phone, review }`. `review` = `{ rating, delivery_rating, comment, updated_at }` once the customer has rated the order (#28), else `null`; C14 shows it instead of the rating form.
+`OrderTracking` (#71) = `{ order_id, status, restaurant:{ latitude, longitude }, delivery:{ latitude, longitude } | null, rider:{ latitude, longitude, heading, recorded_at } | null }`. Coordinates are decimal strings (numeric(9,6)). `delivery` is null for addresses saved without coordinates; `rider` is set only while `out_for_delivery` and after the rider's first #70 point. The same point is pushed live on `/ws/orders/{id}` as `{ "type": "rider_location", latitude, longitude, heading, recorded_at }`.
 
 ### 2.6 Restaurant management (partner)
 
@@ -197,6 +199,7 @@ Place-order request (`POST /orders/`):
 | 32 | POST | `/restaurants/` | `{ name, description?, address_line, city, latitude, longitude, pan_number, fssai_number, shop_license_number, gst_number? }` | `OwnerRestaurant` |
 | 33 | GET | `/restaurants/{id}/dashboard/` | — | `{ restaurant_name, display_status, today_orders_count, pending_orders_count, completed_orders_count, cancellation_rate_percent, rating, today_sales, average_order_value }` |
 | 34 | PATCH | `/restaurants/{id}/status/` | `{ "is_accepting_orders": true }` | `OwnerRestaurant` |
+| 72 | PATCH | `/restaurants/{id}/location/` | `{ address_line, city, latitude, longitude }` (same rules as #32) | `OwnerRestaurant`. R10 Settings → Restaurant location; owner-only (another owner's id → 404). No re-approval needed |
 | 35 | GET | `/restaurants/{id}/business-hours/` | — | `[{ day_of_week, opening_time:"09:00:00", closing_time, is_closed }]` |
 | 36 | **PUT** | `/restaurants/{id}/business-hours/` | `{ "entries": [ 7 × { day_of_week, opening_time, closing_time, is_closed } ] }` | same as 35 |
 | 63 | PATCH | `/restaurants/{id}/commission/` (A) | `{ "commission_rate_percent": 12.5 }` | admin-restaurant row (§2.8), with the new rate |
@@ -204,7 +207,7 @@ Place-order request (`POST /orders/`):
 | 53 | GET | `/restaurants/{id}/documents/` | — | `RestaurantDocument[]` (FSSAI, PAN, GSTIN; another owner's id → 404) |
 | 54 | POST | `/restaurants/{id}/documents/` | **multipart/form-data**: `document_type` (`fssai_license` \| `pan_card` \| `gstin_certificate`), `document_number`, `expiry_date` (`YYYY-MM-DD`, FSSAI only, must be in the future), `file` (PDF/JPG/PNG, ≤ 5 MB) | `RestaurantDocument` (201). Same type again replaces the file and goes back to `pending` |
 
-`OwnerRestaurant` = `{ id, name, cover_image_url, address_line, city, average_rating, total_reviews, is_active, is_accepting_orders, approval_status, display_status }`
+`OwnerRestaurant` = `{ id, name, cover_image_url, address_line, city, latitude, longitude, average_rating, total_reviews, is_active, is_accepting_orders, approval_status, display_status }`
 `TopRestaurant` = `{ id, name, owner_phone, cuisine_tags[], city, average_rating, commission_rate_percent, completed_orders, is_active }` — approved restaurants only, ranked by delivered-order count.
 `RestaurantDocument` = `{ id, document_type, document_number, original_filename, content_type, file_size_bytes, expiry_date, verification_status: pending|approved|rejected, rejection_reason, reviewed_at, created_at, updated_at, file_url, download_url }`. Files live in the private Supabase Storage bucket `documents`; the table `restaurant_documents` (migration 0002) stores the object path only. `file_url` is a signed link valid for `SIGNED_URL_SECONDS` (300 s): open it right away, never store it. The number must match the restaurant's own `fssai_number` / `pan_number` / `gst_number` when that is set.
 
@@ -222,6 +225,7 @@ Place-order request (`POST /orders/`):
 | 41 | POST | `/delivery/orders/{id}/accept/` | — | `Order` |
 | 42 | GET | `/delivery/orders/mine/` | `?page&page_size` | `Order[]` + `meta` (newest first; `customer_phone` only while `out_for_delivery`) |
 | 43 | POST | `/delivery/orders/{id}/deliver/` | — | `Order` |
+| 70 | PUT | `/delivery/partners/me/location/` | `{ latitude, longitude, heading? }` (decimal strings or numbers; bounds = the table's CHECKs) | `{ order_id, recorded_at }`. Only while the rider has an order `out_for_delivery` (else 409); saves the latest point and pushes `rider_location` on that order's WebSocket. Max 30 per minute per rider |
 | 58 | GET | `/delivery/partners/me/documents/` | — | `RiderDocument[]` (the Setup files uploaded so far) |
 | 59 | POST | `/delivery/partners/me/documents/` | **multipart/form-data**: `document_type` (`aadhaar` \| `voter_id` \| `pan_card` \| `driving_licence` \| `selfie`), `file` (PDF/JPG/PNG, ≤ 5 MB; the selfie must be a photo) | `RiderDocument` (201). Same type again replaces the file. Verified rider → 409 |
 | 60 | PUT | `/delivery/partners/me/bank-account/` | `{ account_number, ifsc_code }` (9–18 digits; IFSC like `SBIN0001234`) | `{ account_last4, ifsc_code }`: never the full number. Verified rider → 409 |
@@ -253,6 +257,8 @@ Place-order request (`POST /orders/`):
 | 55 | GET | `/restaurants/admin/{id}/documents/` | — | `RestaurantDocument[]` of any restaurant (empty when nothing was uploaded; unknown id → 404) |
 | 56 | POST | `/restaurants/admin/{id}/documents/{documentId}/approve/` | `{ "updated_at": "<as received>" }` | `RestaurantDocument`. Replaced since it was loaded, or already approved → 409 |
 | 57 | POST | `/restaurants/admin/{id}/documents/{documentId}/reject/` | `{ "updated_at": "<as received>", "reason": "The photo is blurry" }` | `RestaurantDocument`. Same 409s; blank reason → 400 |
+| 73 | GET | `/delivery/admin/shifts/` | `?page&page_size` | `Shift[]` + `meta` (gigs that haven't ended, soonest first) |
+| 74 | POST | `/delivery/admin/shifts/` | `{ date, start_time, end_time, rate_min_per_hour, rate_max_per_hour, capacity, is_peak?, city? }` (Karaikal time; `city` defaults to `Karaikal`) | `Shift` (201). Start in the past → 400; same city, date and start time → 409 |
 
 ### 2.9 Payments (online orders)
 
@@ -321,7 +327,7 @@ What each table is, who writes it, and which endpoints touch it.
 | `order_reviews` | One review per delivered order | 28 | 15 (rating) |
 | `food_reviews` | Per-dish reviews | none (no UI writes them) | 20 |
 | `delivery_partners` | Rider profile, verification, status | 38, 39, 43 (`total_deliveries`), 51 | 26 (partner name), 37, 44, 50 |
-| `delivery_partner_locations` | Rider's latest position | none today | — |
+| `delivery_partner_locations` | Rider's latest position (one row per rider, upserted) | #70 writes, #71 reads | D7 sharing, C14 / D7 maps |
 | `shifts`, `shift_bookings` | Gig slots and bookings (`booked_count` kept by trigger) | P3, P4 | P1, P2 |
 | `restaurant_today_stats` (view) | Partner dashboard figures | — | 33 |
 | `admin_dashboard_stats` (view) | The admin figures, plus all-time delivered revenue and commission | — | 44 |
@@ -471,7 +477,12 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 66 | POST firebase | users R I/U (`is_phone_verified`, `last_login_at`) · refresh_tokens I. No `otp_requests` row — Firebase verifies the SMS code itself. |
 | 67 | POST payments create | orders R U (lock, FOR UPDATE) · payments R (resume pending) I |
 | 68 | POST payments confirm | orders R U (`payment_status`) · payments R U (`status`, `paid_at`, `provider_payment_id`) |
+| 70 | PUT rider location | orders R (the rider's `out_for_delivery` order) · delivery_partner_locations I/U (upsert on `partner_id`) |
+| 72 | PATCH restaurant location | restaurants U (`address_line`, `city`, `latitude`, `longitude`) |
+| 71 | GET order tracking | orders R · restaurants R (lat/lng) · delivery_partner_locations R (only while out for delivery) |
 | 69 | POST payments webhook | payment_webhook_events I (dedupe) · payments R U · orders U (`payment_status`) |
+| 73 | GET admin gigs | shifts R · shift_bookings R |
+| 74 | POST admin gig | shifts I · admin_audit_logs I |
 
 ---
 

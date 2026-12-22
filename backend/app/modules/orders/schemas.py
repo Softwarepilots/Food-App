@@ -52,6 +52,15 @@ class OrderReviewIn(BaseModel):
     comment: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
 
 
+class OrderReviewOut(BaseModel):
+    """The order's review (#28), as stored. Null on `Order` until the customer rates it."""
+
+    rating: int
+    delivery_rating: int | None
+    comment: str | None
+    updated_at: datetime
+
+
 class StatusStepOut(BaseModel):
     to_status: str
     changed_at: datetime
@@ -113,5 +122,28 @@ class OrderOut(BaseModel):
     delivery_partner_phone: str | None
     customer_name: str | None
     customer_phone: str | None
+    review: OrderReviewOut | None = None
     # Filled by #26 only (the C14 timeline); lists leave it empty.
     status_history: list[StatusStepOut] = []
+
+
+class MapPointOut(BaseModel):
+    latitude: Decimal
+    longitude: Decimal
+
+
+class RiderPointOut(MapPointOut):
+    heading: Decimal | None
+    recorded_at: datetime
+
+
+class OrderTrackingOut(BaseModel):
+    """#71 `OrderTracking`: the pins for the C14 / D10 tracking map. `rider` is set only while the
+    order is out for delivery and the rider has shared a point; `delivery` is null for orders
+    placed before the address had coordinates."""
+
+    order_id: UUID
+    status: str
+    restaurant: MapPointOut
+    delivery: MapPointOut | None
+    rider: RiderPointOut | None

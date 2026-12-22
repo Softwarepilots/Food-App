@@ -21,6 +21,9 @@ class DeliveryOrderCard extends StatelessWidget {
   final bool isUpdating;
   final bool showCustomerInfo;
 
+  /// Opens the D10 map; shown only for an active delivery.
+  final VoidCallback? onShowMap;
+
   const DeliveryOrderCard({
     super.key,
     required this.order,
@@ -28,6 +31,7 @@ class DeliveryOrderCard extends StatelessWidget {
     this.onAction,
     this.isUpdating = false,
     this.showCustomerInfo = false,
+    this.onShowMap,
   });
 
   Color get _statusColor {
@@ -184,6 +188,17 @@ class DeliveryOrderCard extends StatelessWidget {
               ),
             ],
           ),
+          if (onShowMap != null) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onShowMap,
+                icon: const Icon(Icons.map_outlined),
+                label: const Text('Map'),
+              ),
+            ),
+          ],
           if (actionLabel != null) ...[
             const SizedBox(height: 12),
             SizedBox(

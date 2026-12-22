@@ -15,12 +15,16 @@ from app.modules.menu import repository as menu_repo
 from app.modules.orders import repository as repo
 from app.modules.orders.schemas import (
     AdminOrderOut,
+    MapPointOut,
     OrderCancelIn,
     OrderCreateIn,
     OrderItemOut,
     OrderOut,
     OrderReviewIn,
+    OrderReviewOut,
     OrderStatusPatch,
+    OrderTrackingOut,
+    RiderPointOut,
     StatusStepOut,
 )
 from app.modules.restaurants import repository as restaurants_repo
@@ -39,7 +43,26 @@ async def with_items(db: AsyncSession, rows: list[dict]) -> list[OrderOut]:
     if rows:
         for i in await repo.items_of(db, [r["id"] for r in rows]):
             items[i.pop("order_id")].append(OrderItemOut(**i))
-    return [OrderOut(**r, items=items[r["id"]]) for r in rows]
+    return [OrderOut(**_without_review(r), review=_review_of(r), items=items[r["id"]]) for r in rows]
+
+
+_REVIEW_COLS = {
+    "review_rating": "rating",
+    "review_delivery_rating": "delivery_rating",
+    "review_comment": "comment",
+    "review_updated_at": "updated_at",
+}
+
+
+def _without_review(row: dict) -> dict:
+    return {k: v for k, v in row.items() if k not in _REVIEW_COLS}
+
+
+def _review_of(row: dict) -> OrderReviewOut | None:
+    # rating is NOT NULL in order_reviews, so a null here means "no review" (the LEFT JOIN missed).
+    if row.get("review_rating") is None:
+        return None
+    return OrderReviewOut(**{field: row[col] for col, field in _REVIEW_COLS.items()})
 
 
 async def order_out(db: AsyncSession, order_id: UUID) -> OrderOut:
@@ -197,6 +220,31 @@ async def customer_order(db: AsyncSession, customer: User, order_id: UUID) -> Or
     order = await order_out(db, order_id)
     order.status_history = [StatusStepOut(**h) for h in await repo.status_history(db, order_id)]
     return order
+
+
+async def tracking(db: AsyncSession, user: User, order_id: UUID) -> OrderTrackingOut:
+    """#71: map pins for the order's customer (C14) or its assigned rider (D10); anyone else 404."""
+    row = await repo.tracking_row(db, order_id, user.id, user.role)
+    if row is None:
+        raise NotFound("Order not found.")
+    delivery = None
+    if row["delivery_latitude"] is not None and row["delivery_longitude"] is not None:
+        delivery = MapPointOut(latitude=row["delivery_latitude"], longitude=row["delivery_longitude"])
+    rider = None
+    if row["rider_recorded_at"] is not None:
+        rider = RiderPointOut(
+            latitude=row["rider_latitude"],
+            longitude=row["rider_longitude"],
+            heading=row["rider_heading"],
+            recorded_at=row["rider_recorded_at"],
+        )
+    return OrderTrackingOut(
+        order_id=row["order_id"],
+        status=row["status"],
+        restaurant=MapPointOut(latitude=row["restaurant_latitude"], longitude=row["restaurant_longitude"]),
+        delivery=delivery,
+        rider=rider,
+    )
 
 
 async def cancel_by_customer(

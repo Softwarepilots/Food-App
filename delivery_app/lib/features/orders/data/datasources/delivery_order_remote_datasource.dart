@@ -4,8 +4,9 @@ import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/order_model.dart';
+import '../models/tracking_model.dart';
 
-/// Rider orders: #40-#43.
+/// Rider orders: #40-#43, plus live tracking #70 and #71.
 class DeliveryOrderRemoteDataSource {
   DeliveryOrderRemoteDataSource(this._dio);
 
@@ -50,6 +51,31 @@ class DeliveryOrderRemoteDataSource {
       ApiEndpoints.deliverOrder(orderId),
     );
     return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #70 PUT /delivery/partners/me/location/ → shares the rider's latest point with the
+  /// customer. No delivery in progress (finished, or cancelled by an admin) → 409.
+  Future<void> shareLocation({
+    required double latitude,
+    required double longitude,
+    double? heading,
+  }) => apiCall(() async {
+    await _dio.put<Map<String, dynamic>>(
+      ApiEndpoints.myLocation,
+      data: {
+        // numeric(9,6) in the DB: 6 decimals is ~10 cm, more is noise.
+        'latitude': latitude.toStringAsFixed(6),
+        'longitude': longitude.toStringAsFixed(6),
+        // Devices report -1 (or nothing) when the heading is unknown.
+        if (heading != null && heading >= 0 && heading < 360) 'heading': heading.toStringAsFixed(2),
+      },
+    );
+  });
+
+  /// #71 GET /orders/{id}/tracking/ → the map pins. Only the assigned rider (else 404).
+  Future<OrderTrackingModel> getTracking(String orderId) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.orderTracking(orderId));
+    return OrderTrackingModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
   static PaginatedResult<OrderModel> _page(Map<String, dynamic> body) {

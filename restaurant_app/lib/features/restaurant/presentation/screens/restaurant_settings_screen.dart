@@ -107,6 +107,15 @@ class RestaurantSettingsScreen extends ConsumerWidget {
                     const Divider(height: 1, color: AppColors.divider),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.location_on_outlined, color: AppColors.primary),
+                      title: const Text('Restaurant location'),
+                      subtitle: Text('${restaurant.addressLine}, ${restaurant.city}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => context.push(RoutePaths.restaurantLocation, extra: restaurant),
+                    ),
+                    const Divider(height: 1, color: AppColors.divider),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.schedule, color: AppColors.primary),
                       title: const Text('Business hours'),
                       subtitle: const Text('Customers see you as closed outside these hours.'),

@@ -46,6 +46,11 @@ dependencies:
   dio: ^5.11.1
   # Picks the FSSAI / PAN / GSTIN files on the Setup screen (approved Dec 2026).
   file_picker: ^11.0.3
+  # Restaurant location (Setup + Settings, #32/#72): OpenStreetMap picker on the phone's
+  # live location (approved Dec 2026, same versions as the customer and rider apps).
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  geolocator: ^14.0.2
 
 dev_dependencies:
   flutter_test:

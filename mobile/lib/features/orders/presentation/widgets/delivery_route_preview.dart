@@ -1,118 +1,121 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../data/models/order_tracking_model.dart';
+import '../providers/order_tracking_provider.dart';
 
-/// Stylized stand-in for a live map — a route illustration between the
-/// restaurant and the delivery address. Not a real map (no live GPS); swap
-/// for an actual maps SDK integration if one is wired up later.
-class DeliveryRoutePreview extends StatelessWidget {
-  const DeliveryRoutePreview({super.key});
+/// C14 live map while the order is out for delivery: the restaurant, the drop-off and the
+/// rider's latest point (#71, polled). OpenStreetMap tiles, credited as their policy asks.
+class DeliveryRoutePreview extends ConsumerWidget {
+  final String orderId;
+
+  const DeliveryRoutePreview({super.key, required this.orderId});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 160,
-      decoration: BoxDecoration(
-        color: AppColors.chipBackground,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Positioned.fill(child: CustomPaint(painter: _RoutePainter())),
-          const Positioned(
-            left: 24,
-            bottom: 20,
-            child: _RoutePin(color: AppColors.primary, icon: Icons.storefront),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tracking = ref.watch(orderTrackingProvider(orderId));
+    final t = tracking.valueOrNull;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          height: 220,
+          decoration: BoxDecoration(
+            color: AppColors.chipBackground,
+            borderRadius: BorderRadius.circular(16),
           ),
-          const Positioned(
-            right: 24,
-            top: 20,
-            child: _RoutePin(
-              color: AppColors.secondaryDark,
-              icon: Icons.location_on,
-            ),
-          ),
-        ],
-      ),
+          clipBehavior: Clip.antiAlias,
+          child: t == null
+              ? Center(
+                  child: tracking.isLoading
+                      ? const CircularProgressIndicator()
+                      : const Icon(Icons.map_outlined, size: 40, color: AppColors.textDisabled),
+                )
+              : _LiveMap(tracking: t),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _caption(t),
+          style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary),
+        ),
+      ],
     );
+  }
+
+  static String _caption(OrderTrackingModel? t) {
+    if (t == null) return 'Loading the map…';
+    final at = t.riderRecordedAt;
+    if (t.rider == null || at == null) return 'Waiting for the rider to share their location…';
+    return 'Rider location updated ${Formatters.relative(at)}';
   }
 }
 
-class _RoutePin extends StatelessWidget {
-  final Color color;
-  final IconData icon;
+class _LiveMap extends StatelessWidget {
+  final OrderTrackingModel tracking;
 
-  const _RoutePin({required this.color, required this.icon});
+  const _LiveMap({required this.tracking});
+
+  static LatLng _ll(MapPointModel p) => LatLng(p.latitude, p.longitude);
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2),
-        boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: 0.4),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Icon(icon, color: Colors.white, size: 16),
-    );
-  }
-}
-
-class _RoutePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = AppColors.primary.withValues(alpha: 0.55)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5
-      ..strokeCap = StrokeCap.round;
-
-    final path = Path()
-      ..moveTo(size.width * 0.16, size.height * 0.78)
-      ..cubicTo(
-        size.width * 0.30,
-        size.height * 0.55,
-        size.width * 0.35,
-        size.height * 0.85,
-        size.width * 0.52,
-        size.height * 0.60,
-      )
-      ..cubicTo(
-        size.width * 0.68,
-        size.height * 0.38,
-        size.width * 0.72,
-        size.height * 0.55,
-        size.width * 0.84,
-        size.height * 0.22,
-      );
-
-    _drawDashedPath(canvas, path, paint);
-  }
-
-  void _drawDashedPath(Canvas canvas, Path path, Paint paint) {
-    const dashWidth = 6.0;
-    const dashSpace = 5.0;
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final next = distance + dashWidth;
-        canvas.drawPath(
-          metric.extractPath(distance, next.clamp(0, metric.length)),
-          paint,
-        );
-        distance = next + dashSpace;
-      }
+    final rest = tracking.restaurant, drop = tracking.delivery, rider = tracking.rider;
+    final points = [rest, drop, rider].whereType<MapPointModel>().map(_ll).toList();
+    if (points.isEmpty) {
+      return const Center(child: Icon(Icons.map_outlined, size: 40, color: AppColors.textDisabled));
     }
+    return FlutterMap(
+      // Re-frame when the rider first appears; later moves only shift the pin.
+      key: ValueKey(rider != null),
+      options: MapOptions(
+        initialCenter: points.first,
+        initialZoom: 15,
+        initialCameraFit: points.length > 1
+            ? CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.all(36), maxZoom: 17)
+            : null,
+      ),
+      children: [
+        TileLayer(urlTemplate: AppConstants.mapTileUrl, userAgentPackageName: AppConstants.mapUserAgentPackage),
+        if (rider != null && drop != null)
+          PolylineLayer(
+            polylines: [
+              Polyline(points: [_ll(rider), _ll(drop)], color: AppColors.primary.withValues(alpha: 0.5), strokeWidth: 3),
+            ],
+          ),
+        MarkerLayer(
+          markers: [
+            if (rest != null) _pin(_ll(rest), Icons.storefront, AppColors.secondaryDark),
+            if (drop != null) _pin(_ll(drop), Icons.home, AppColors.primary),
+            if (rider != null) _pin(_ll(rider), Icons.two_wheeler, AppColors.success),
+          ],
+        ),
+        RichAttributionWidget(
+          attributions: [
+            TextSourceAttribution('OpenStreetMap contributors'),
+          ],
+        ),
+      ],
+    );
   }
 
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  static Marker _pin(LatLng point, IconData icon, Color color) => Marker(
+    point: point,
+    width: 36,
+    height: 36,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        shape: BoxShape.circle,
+        border: Border.all(color: color, width: 2),
+      ),
+      child: Icon(icon, color: color, size: 20),
+    ),
+  );
 }

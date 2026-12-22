@@ -1,5 +1,6 @@
 import '../../../../core/network/api_response.dart';
 import '../../data/models/order_model.dart';
+import '../../data/models/order_tracking_model.dart';
 
 abstract class OrderRepository {
   Future<OrderModel> createOrder({
@@ -14,6 +15,8 @@ abstract class OrderRepository {
   Future<PaginatedResult<OrderModel>> getOrders({int page = 1});
 
   Future<OrderModel> getOrderDetail(String id);
+
+  Future<OrderTrackingModel> getTracking(String id);
 
   Future<OrderModel> cancelOrder(String id, {String? reason});
 

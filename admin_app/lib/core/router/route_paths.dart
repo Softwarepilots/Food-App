@@ -11,4 +11,5 @@ class RoutePaths {
   static const String orders = '/orders';
   static const String coupons = '/coupons';
   static const String banners = '/banners';
+  static const String gigs = '/gigs';
 }

@@ -8,6 +8,7 @@ import '../../features/banners/presentation/screens/banners_screen.dart';
 import '../../features/coupons/presentation/screens/coupons_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_home_screen.dart';
 import '../../features/delivery_partners/presentation/screens/delivery_partners_screen.dart';
+import '../../features/gigs/presentation/screens/gigs_screen.dart';
 import '../../features/orders/presentation/screens/orders_screen.dart';
 import '../../features/restaurants/presentation/screens/restaurants_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
@@ -62,6 +63,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.orders, builder: (context, state) => const OrdersScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.coupons, builder: (context, state) => const CouponsScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.banners, builder: (context, state) => const BannersScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.gigs, builder: (context, state) => const GigsScreen())]),
         ],
       ),
     ],

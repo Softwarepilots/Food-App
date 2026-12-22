@@ -40,6 +40,12 @@ class ApiEndpoints {
   static String acceptOrder(String orderId) =>
       '/delivery/orders/$orderId/accept/';
 
+  /// #70 PUT - the rider's latest GPS point while a delivery is in progress.
+  static const String myLocation = '/delivery/partners/me/location/';
+
+  /// #71 GET - restaurant, drop-off and rider pins for the tracking map.
+  static String orderTracking(String orderId) => '/orders/$orderId/tracking/';
+
   // Gigs (P1-P4)
   static const String shifts = '/delivery/shifts/';
   static const String myShifts = '/delivery/shifts/mine/';

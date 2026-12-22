@@ -118,7 +118,7 @@ class _OrderDetailBody extends ConsumerWidget {
         ],
         if (order.status.isActive &&
             order.status == OrderStatus.outForDelivery) ...[
-          const DeliveryRoutePreview(),
+          DeliveryRoutePreview(orderId: orderId),
           const SizedBox(height: 16),
         ],
         Text('Status', style: AppTextStyles.titleMedium),
@@ -195,6 +195,7 @@ class _OrderDetailBody extends ConsumerWidget {
           OrderReviewCard(
             orderId: orderId,
             deliveryPartnerName: order.deliveryPartnerName,
+            review: order.review,
           ),
         ],
         const SizedBox(height: 24),

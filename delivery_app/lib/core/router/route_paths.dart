@@ -10,4 +10,8 @@ class RoutePaths {
   static const String gigs = '/gigs';
   static const String deliveries = '/deliveries';
   static const String profile = '/profile';
+
+  /// D10 map for one delivery, full screen above the tabs.
+  static const String deliveryMapPattern = '/deliveries/:id/map';
+  static String deliveryMap(String orderId) => '/deliveries/$orderId/map';
 }

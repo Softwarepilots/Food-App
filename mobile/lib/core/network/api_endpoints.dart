@@ -51,6 +51,9 @@ class ApiEndpoints {
   static String cancelOrder(String id) => '/orders/$id/cancel/';
   static String orderReview(String id) => '/orders/$id/review/';
 
+  /// #71 GET - restaurant, drop-off and live rider pins for the C14 map.
+  static String orderTracking(String id) => '/orders/$id/tracking/';
+
   // Payments, customer side (#67, #68)
   static String paymentCreate(String orderId) => '/payments/$orderId/create/';
   static String paymentConfirm(String orderId) => '/payments/$orderId/confirm/';

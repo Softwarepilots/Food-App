@@ -326,10 +326,10 @@ Home `/home`, Orders `/orders`, Cart `/cart` (badge = the cart's total quantity,
 |---|---|---|
 | 1 | Screen | AddAddressScreen, `/checkout/add-address` (reached from Checkout and from Address List) |
 | 2 | Purpose | Save a new delivery address |
-| 3 | Layout | Header: AppBar with back. Label chips Home / Work / Other. A form: line 1, line 2 (optional), city, state, pincode. Button **Save address**. |
-| 4 | User actions | Fill in the form; Save |
-| 5–6 | API | **POST** `/auth/addresses/` (#10) |
-| 7 | Request | `{"label":"home","address_line1":"12 Beach Rd","address_line2":"","city":"Karaikal","state":"Puducherry","pincode":"609602","latitude":0,"longitude":0}` |
+| 3 | Layout | Two steps, like Swiggy/Zomato. **Step 1 · Select location:** full-screen OpenStreetMap with a fixed centre pin, a **Use current location** button, and a bottom card with the area under the pin (title + "city, state PIN") and **Confirm location** (enabled once the pin is the customer's own). **Step 2 · Add address details:** the pinned area with **Change** (back to the map), then House / Flat / Floor no. (required), Apartment / Building (optional), Area / Street / Locality (pre-filled, required), Landmark (optional), City + Pincode, State (pre-filled), "Save address as" Home / Work / Other, **Save address**. Back on step 2 returns to the map. |
+| 4 | User actions | Allow location (asked once on open) or drag the map; Confirm location; type the house/flat no. (and building, landmark); check the pre-filled fields; Save |
+| 5–6 | API | **POST** `/auth/addresses/` (#10). Map pin → address text uses OpenStreetMap Nominatim's `GET https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=…&lon=…` directly from the app (third party, not the Garuda API; no token sent). |
+| 7 | Request | `{"label":"home","address_line1":"4B, Sea View Apartments","address_line2":"Bharathiar Road, Thalatheru, Landmark: Near the bus stand","city":"Karaikal","state":"Puducherry","pincode":"609602","latitude":10.925400,"longitude":79.838000}`. No house/landmark columns exist, so the app packs them: line 1 = "House, Building", line 2 = "Area, Landmark: …" (`AddressModel.composeLines`). Coordinates are the pin, rounded to 6 decimals for `numeric(9,6)`. |
 | 8 | Response | `{"data":{"id":"ad-3","label":"home",…,"is_default":false}}` |
 | 9 | Backend | **Built** (`modules/users/`, customers only). Validate → a `0,0` lat/lng pair becomes `NULL` → if it's the user's first address (or `is_default` is sent), clear the old default and set `is_default=true` → INSERT |
 | 10 | Tables | `addresses` |
@@ -337,14 +337,14 @@ Home `/home`, Orders `/orders`, Cart `/cart` (badge = the cart's total quantity,
 | 12 | Columns inserted | `user_id, label, address_line1, address_line2, city, state, pincode, latitude, longitude, is_default` |
 | 13 | Columns updated | — |
 | 14 | FKs | `addresses.user_id → users` (CASCADE) |
-| 15 | Validation | App: line 1, city and state required; pincode `^\d{4,10}$`. DB: non-blank line 1, city and state; pincode regex; lat/lng ranges; one default per user (partial unique index). |
-| 16 | Business rules | The app sends `0,0` coordinates (no map picker yet); the server stores `NULL` instead (N19, done). The user's first address becomes the default. |
+| 15 | Validation | App: house/flat no., area, city and state required; pincode `^\d{4,10}$`. DB: non-blank line 1, city and state; pincode regex; lat/lng ranges; one default per user (partial unique index). |
+| 16 | Business rules | Confirm location (and so Save) needs the pin to be the customer's own (GPS fix or a drag), so no address is saved at the default Karaikal centre. Each settled pin (1.2 s debounce, inside Nominatim's 1 request/s policy) replaces area, city, state and a 6-digit pincode; the house no. is filled only when empty (OSM rarely knows it), building and landmark never. A failed lookup is silent: the customer types the area. Location is read once, while in use, never in the background. The server still turns a `0,0` pair into `NULL` (N19). The user's first address becomes the default. Orders copy line 1 + line 2, so the restaurant and rider see the house no. and landmark. |
 | 17 | Data flow | Save → POST → INSERT `addresses` → the address is selected in Checkout → pop |
-| 18 | Errors | 400 → SnackBar |
+| 18 | Errors | 400 → SnackBar. Location off/denied → red caption (with **Settings** on phones); the map stays draggable. |
 | 19 | Loading | Button spinner |
 | 20 | Success | Back to the opener, with the new address selected |
 | 21 | Sequence | `App→API: POST /auth/addresses/` · `API→DB: INSERT addresses` · `API→App: Address` · `pop` |
-| 22 | Recommendations | Add a map pin or geocoding step. Move the route to `/addresses/new` (N16). |
+| 22 | Recommendations | Give house no. and landmark their own columns if they're ever needed separately. Switch Nominatim to a hosted geocoder before launch. Move the route to `/addresses/new` (N16). |
 
 ---
 
@@ -354,9 +354,9 @@ Home `/home`, Orders `/orders`, Cart `/cart` (badge = the cart's total quantity,
 |---|---|---|
 | 1 | Screen | OrderDetailScreen, `/orders/:id` |
 | 2 | Purpose | Live tracking, cancellation and rating |
-| 3 | Layout | Header: restaurant, `#GRD-1001`, date. A route illustration (when `out_for_delivery`). A status timeline (or "This order was cancelled."). A delivery-partner card (call and chat buttons are stubs). Address, items and bill cards. **Cancel order** (when placed or accepted) → D3. A review card when delivered: restaurant stars (required), rider stars (when a rider was assigned), comment, **Submit**. |
+| 3 | Layout | Header: restaurant, `#GRD-1001`, date. A live OpenStreetMap (when `out_for_delivery`): restaurant, drop-off and the rider's pin, with "Rider location updated …" under it. A status timeline (or "This order was cancelled."). A delivery-partner card (call and chat buttons are stubs). Address, items and bill cards. **Cancel order** (when placed or accepted) → D3. A review card when delivered: restaurant stars (required), rider stars (when a rider was assigned), comment, **Submit**. |
 | 4 | User actions | Cancel → confirm; rate → Submit; pull to refresh |
-| 5–6 | API | **GET** `/orders/{id}/` (#26), every 15 s while active; **POST** `/orders/{id}/cancel/` (#27); **POST** `/orders/{id}/review/` (#28) |
+| 5–6 | API | **GET** `/orders/{id}/` (#26), every 15 s while active; **GET** `/orders/{id}/tracking/` (#71), every 10 s while out for delivery (the map); **POST** `/orders/{id}/cancel/` (#27); **POST** `/orders/{id}/review/` (#28) |
 | 7 | Request | Cancel `{"reason":"Ordered by mistake"}`; Review `{"rating":5,"delivery_rating":4,"comment":"Hot and on time"}` |
 | 8 | Response | `Order` (README §2.5) including `delivery_partner_name`, `delivery_partner_phone`, and a status timeline built from history (designed field `status_history:[{to_status, changed_at}]`) |
 | 9 | Backend | **GET:** the order must belong to the caller → join items, restaurant, rider (`delivery_partners ⋈ users`) and `order_status_history`. **Cancel:** `SET LOCAL app.user_id` → check the status is placed or accepted (customer rule) → `UPDATE orders SET status='cancelled', cancellation_reason=$1` → the trigger stamps `cancelled_at`, `cancelled_by` and logs it → if paid online, create a `payment_refunds` row (designed). **Review:** INSERT … `ON CONFLICT (order_id) DO UPDATE` → the trigger checks the order is delivered and belongs to the caller → recompute `restaurants.average_rating, total_reviews` and `delivery_partners.rating_avg`. |
@@ -366,14 +366,14 @@ Home `/home`, Orders `/orders`, Cart `/cart` (badge = the cart's total quantity,
 | 13 | Columns updated | `orders.status, cancellation_reason, cancelled_at, cancelled_by`; `restaurants.average_rating, total_reviews`; `delivery_partners.rating_avg` |
 | 14 | FKs | `order_reviews.order_id → orders` (PK, CASCADE); `order_status_history.order_id → orders` |
 | 15 | Validation | Rating 1–5 and delivery rating 1–5 (CHECK). Review allowed only when delivered and by the order's customer (trigger). The status transition is checked by the trigger. |
-| 16 | Business rules | The customer may cancel only while the order is placed or accepted (API rule; the DB also lets admins cancel later stages). One review per order; resubmitting updates it. |
-| 17 | Data flow | Open → GET → timeline → 15 s poll while active. Cancel → POST cancel → UPDATE + trigger → Order(cancelled) → polling stops. Submit → POST review → INSERT + averages → "Review submitted". |
+| 16 | Business rules | The customer may cancel only while the order is placed or accepted (API rule; the DB also lets admins cancel later stages). One review per order. Once `Order.review` is set, C14 shows **Your rating** (stars + comment) instead of the form, and My Orders shows "You rated ★ n" (else "Rate this order") on delivered orders. |
+| 17 | Data flow | Open → GET → timeline → 15 s poll while active. Cancel → POST cancel → UPDATE + trigger → Order(cancelled) → polling stops. Submit → POST review → INSERT + averages → reload #26 (now with `review`) → "Your rating"; My Orders reloads. |
 | 18 | Errors | 409 when the order has already moved past accepted → SnackBar and reload. A failed poll stops polling (N23). |
 | 19 | Loading | Full spinner first; the Cancel and Submit buttons show spinners |
 | 20 | Success | "Order cancelled" / "Review submitted" |
 | 21 | Sequence | `App→API: POST /orders/o-1/cancel/` · `API→DB: SET LOCAL app.user_id; UPDATE orders SET status='cancelled' WHERE id AND customer_id AND status IN ('placed','accepted')` · `trigger→history` · `API→App: Order` |
 | 22 | Recommendations | Make the rider call button real (`tel:`; needs `url_launcher`, not in this app). ~~Return the timeline from `order_status_history`~~ (done: `status_history`; the app's 4-step tracker doesn't show the times yet). Stop the per-order timers when leaving the screen. |
-| 23 | Status | **Built.** #26, #27 and #28 are real. A failed poll keeps the order on screen and retries (N23); a refused cancel reloads the order. No `payment_refunds` row yet: #24 accepts COD only. |
+| 23 | Status | **Built.** #26, #27, #28 and the live map (#71, `flutter_map` + `latlong2`, OpenStreetMap tiles) are real. A failed poll keeps the order on screen and retries (N23); a refused cancel reloads the order. No `payment_refunds` row yet: #24 accepts COD only. |
 
 ---
 

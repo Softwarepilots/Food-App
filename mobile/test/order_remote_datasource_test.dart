@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:foodapp_customer/core/error/app_exception.dart';
 import 'package:foodapp_customer/features/orders/data/datasources/order_remote_datasource.dart';
 import 'package:foodapp_customer/features/orders/data/models/order_model.dart';
+import 'package:foodapp_customer/features/orders/data/models/order_tracking_model.dart';
 
 /// Answers every request with one canned response and records what was sent.
 class _FakeAdapter implements HttpClientAdapter {
@@ -208,4 +209,41 @@ void main() {
       );
     },
   );
+
+  test(
+    '#71 parses the pins; the rider pin is null until they share a point',
+    () async {
+      final adapter = _FakeAdapter(200, {
+        'success': true,
+        'data': {
+          'order_id': 'o-1',
+          'status': 'ready_for_pickup',
+          'restaurant': {'latitude': '10.925000', 'longitude': '79.838000'},
+          'delivery': {'latitude': '10.925400', 'longitude': '79.838000'},
+          'rider': null,
+        },
+      });
+
+      final t = await _datasource(adapter).getTracking('o-1');
+
+      expect(adapter.requests.single.path, '/orders/o-1/tracking/');
+      expect(
+        t.delivery,
+        const MapPointModel(latitude: 10.9254, longitude: 79.838),
+      );
+      expect((t.rider, t.riderRecordedAt), (null, null));
+    },
+  );
+
+  test("#71 for someone else's order (404) is a ServerException", () async {
+    final adapter = _FakeAdapter(404, {
+      'success': false,
+      'error': {'code': 'not_found', 'message': 'Order not found.'},
+    });
+
+    expect(
+      _datasource(adapter).getTracking('o-9'),
+      throwsA(isA<ServerException>()),
+    );
+  });
 }

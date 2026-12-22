@@ -68,3 +68,14 @@ async def cancel(db: AsyncSession, me: UUID, shift_id: UUID) -> bool:
         {"s": shift_id, "me": me},
     )
     return row.first() is not None
+
+
+async def create(db: AsyncSession, values: dict) -> UUID:
+    return await db.scalar(
+        text(
+            "INSERT INTO shifts (city, shift_date, start_time, end_time, rate_min_per_hour,"
+            " rate_max_per_hour, is_peak, capacity) VALUES (:city, :date, :start_time, :end_time,"
+            " :rate_min_per_hour, :rate_max_per_hour, :is_peak, :capacity) RETURNING id"
+        ),
+        values,
+    )

@@ -1,7 +1,7 @@
-
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/providers/core_providers.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
@@ -30,7 +30,8 @@ class AuthState extends Equatable {
 
   const AuthState.unknown() : this(status: AuthStatus.unknown);
 
-  const AuthState.authenticated(UserModel user) : this(status: AuthStatus.authenticated, user: user);
+  const AuthState.authenticated(UserModel user)
+    : this(status: AuthStatus.authenticated, user: user);
 
   const AuthState.unauthenticated() : this(status: AuthStatus.unauthenticated);
 
@@ -47,24 +48,32 @@ class AuthNotifier extends Notifier<AuthState> {
     return const AuthState.unknown();
   }
 
+  /// Holds the splash for at least [AppConstants.splashMinDuration] so the eagle intro
+  /// plays in full: a saved session restores in milliseconds, which would only flash it.
   Future<void> _restoreSession() async {
+    final minSplash = Future<void>.delayed(AppConstants.splashMinDuration);
     final storage = ref.read(secureStorageServiceProvider);
     final token = await storage.accessToken;
     if (token == null) {
+      await minSplash;
       state = const AuthState.unauthenticated();
       return;
     }
     try {
       final user = await ref.read(authRepositoryProvider).getCurrentUser();
+      await minSplash;
       state = AuthState.authenticated(user);
     } catch (_) {
       await storage.clear();
+      await minSplash;
       state = const AuthState.unauthenticated();
     }
   }
 
   Future<void> login({required String email, required String password}) async {
-    final result = await ref.read(authRepositoryProvider).login(email: email, password: password);
+    final result = await ref
+        .read(authRepositoryProvider)
+        .login(email: email, password: password);
     state = AuthState.authenticated(result.user);
   }
 
@@ -74,7 +83,9 @@ class AuthNotifier extends Notifier<AuthState> {
     required String fullName,
     required String password,
   }) async {
-    final result = await ref.read(authRepositoryProvider).register(
+    final result = await ref
+        .read(authRepositoryProvider)
+        .register(
           email: email,
           phoneNumber: phoneNumber,
           fullName: fullName,
@@ -102,4 +113,6 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 }
 
-final authProvider = NotifierProvider<AuthNotifier, AuthState>(AuthNotifier.new);
+final authProvider = NotifierProvider<AuthNotifier, AuthState>(
+  AuthNotifier.new,
+);

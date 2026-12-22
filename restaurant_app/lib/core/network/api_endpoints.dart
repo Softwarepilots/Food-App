@@ -32,6 +32,9 @@ class ApiEndpoints {
   /// #34 PATCH /restaurants/{id}/status/ - accepting-orders switch.
   static String restaurantStatus(String id) => '/restaurants/$id/status/';
 
+  /// #72 PATCH /restaurants/{id}/location/ - address text and map pin (Settings).
+  static String restaurantLocation(String id) => '/restaurants/$id/location/';
+
   /// #35 GET / #36 PUT /restaurants/{id}/business-hours/ - weekly hours.
   static String businessHours(String id) => '/restaurants/$id/business-hours/';
 

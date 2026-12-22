@@ -5,21 +5,23 @@ import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../menu/presentation/widgets/star_rating_input.dart';
+import '../../data/models/order_model.dart';
 import '../providers/order_detail_provider.dart';
 
 /// Shown on a delivered order's detail screen — lets the customer rate the
 /// restaurant and, if a rider handled this order, the delivery separately.
-/// Resubmitting just updates the same review (matches the backend's
-/// update_or_create-per-order semantics), so there's no need to track
-/// "already reviewed" client-side.
+/// Once the order carries a [review] (from the server, #26/#28), it shows that
+/// instead, so a rated order never asks again.
 class OrderReviewCard extends ConsumerStatefulWidget {
   final String orderId;
   final String? deliveryPartnerName;
+  final OrderReviewModel? review;
 
   const OrderReviewCard({
     super.key,
     required this.orderId,
     this.deliveryPartnerName,
+    this.review,
   });
 
   @override
@@ -31,7 +33,6 @@ class _OrderReviewCardState extends ConsumerState<OrderReviewCard> {
   int _deliveryRating = 0;
   final _commentController = TextEditingController();
   bool _isSubmitting = false;
-  bool _submitted = false;
 
   @override
   void dispose() {
@@ -59,7 +60,6 @@ class _OrderReviewCardState extends ConsumerState<OrderReviewCard> {
                 : null,
           );
       if (!mounted) return;
-      setState(() => _submitted = true);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Thanks for your feedback!')),
       );
@@ -76,20 +76,11 @@ class _OrderReviewCardState extends ConsumerState<OrderReviewCard> {
 
   @override
   Widget build(BuildContext context) {
-    if (_submitted) {
-      return Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.chipBackground,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.check_circle, color: AppColors.success, size: 20),
-            const SizedBox(width: 8),
-            Text('Review submitted', style: AppTextStyles.bodyMedium),
-          ],
-        ),
+    final review = widget.review;
+    if (review != null) {
+      return _SubmittedReview(
+        review: review,
+        deliveryPartnerName: widget.deliveryPartnerName,
       );
     }
 
@@ -147,6 +138,83 @@ class _OrderReviewCardState extends ConsumerState<OrderReviewCard> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The saved review, read-only: "Your rating" with the stars and comment the customer gave.
+class _SubmittedReview extends StatelessWidget {
+  final OrderReviewModel review;
+  final String? deliveryPartnerName;
+
+  const _SubmittedReview({required this.review, this.deliveryPartnerName});
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = AppTextStyles.bodySmall.copyWith(
+      color: AppColors.textSecondary,
+    );
+    final comment = review.comment?.trim() ?? '';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.chipBackground,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.check_circle,
+                color: AppColors.success,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Text('Your rating', style: AppTextStyles.titleMedium),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text('Food & restaurant', style: muted),
+          _Stars(value: review.rating),
+          if (review.deliveryRating != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              deliveryPartnerName != null
+                  ? 'Delivery by $deliveryPartnerName'
+                  : 'Delivery',
+              style: muted,
+            ),
+            _Stars(value: review.deliveryRating!),
+          ],
+          if (comment.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('"$comment"', style: AppTextStyles.bodyMedium),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Stars extends StatelessWidget {
+  final int value;
+
+  const _Stars({required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (var i = 1; i <= 5; i++)
+          Icon(
+            i <= value ? Icons.star_rounded : Icons.star_border_rounded,
+            size: 22,
+            color: i <= value ? AppColors.secondary : AppColors.textDisabled,
+          ),
+      ],
     );
   }
 }

@@ -76,6 +76,28 @@ class RestaurantRemoteDataSource {
     return RestaurantModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
+  /// #72 PATCH /restaurants/{id}/location/ `{ address_line, city, latitude, longitude }` → the
+  /// updated restaurant. Owner-only (another owner's id gives 404). Coordinates go as 6-decimal
+  /// strings: the columns are numeric(9,6), and strings keep doubles from adding noise.
+  Future<RestaurantModel> updateLocation({
+    required String restaurantId,
+    required String addressLine,
+    required String city,
+    required double latitude,
+    required double longitude,
+  }) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.restaurantLocation(restaurantId),
+      data: {
+        'address_line': addressLine,
+        'city': city,
+        'latitude': latitude.toStringAsFixed(6),
+        'longitude': longitude.toStringAsFixed(6),
+      },
+    );
+    return RestaurantModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
   /// #35 GET /restaurants/{id}/business-hours/ → the stored `business_hours` rows,
   /// Monday (0) first. Days with no row are closed; the screen fills them in.
   Future<List<BusinessHoursEntry>> getBusinessHours(String restaurantId) => apiCall(() async {

@@ -3,16 +3,62 @@
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import text
 
 from app.core.database import engine
+from app.modules.gigs.schemas import ShiftCreateIn
 from tests.test_riders import _rider_headers
 
 SHIFTS = "/api/v1/delivery/shifts/"
+ADMIN_SHIFTS = "/api/v1/delivery/admin/shifts/"
+GIG = {
+    "date": "2099-01-01",
+    "start_time": "11:00",
+    "end_time": "13:00",
+    "rate_min_per_hour": "80",
+    "rate_max_per_hour": "120",
+    "capacity": 5,
+}
 
 
 async def test_gig_routes_need_a_token(client):
     assert (await client.get(SHIFTS)).status_code == 401
+
+
+async def test_admin_gig_routes_need_a_token(client):
+    assert (await client.get(ADMIN_SHIFTS)).status_code == 401
+    assert (await client.post(ADMIN_SHIFTS, json=GIG)).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"end_time": "11:00"},
+        {"rate_max_per_hour": "79"},
+        {"date": "2020-01-01"},
+        {"capacity": 0},
+        {"city": "  "},
+    ],
+)
+def test_gig_rules(bad):
+    ShiftCreateIn(**GIG)
+    with pytest.raises(ValidationError):
+        ShiftCreateIn(**GIG | bad)
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_admin_creates_a_gig(client):
+    from tests.test_restaurants import _admin_headers, _owner_headers
+
+    admin = await _admin_headers(client)
+    made = await client.post(ADMIN_SHIFTS, json=GIG, headers=admin)
+    assert made.status_code == 201 and made.json()["data"]["booked_count"] == 0
+    assert (await client.post(ADMIN_SHIFTS, json=GIG, headers=admin)).status_code == 409
+    listed = (await client.get(ADMIN_SHIFTS, headers=admin)).json()
+    assert [s["id"] for s in listed["data"]] == [made.json()["data"]["id"]]
+    owner = await _owner_headers(client)
+    assert (await client.post(ADMIN_SHIFTS, json=GIG, headers=owner)).status_code == 403
 
 
 async def _slot(conn, start: str, *, capacity: int = 1, days: int = 1):
