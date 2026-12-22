@@ -7,7 +7,15 @@ class DeliveryPartnerCard extends StatelessWidget {
   final String name;
   final String? phone;
 
-  const DeliveryPartnerCard({super.key, required this.name, this.phone});
+  /// Opens the chat with the rider (#75). Null hides the chat button.
+  final VoidCallback? onChat;
+
+  const DeliveryPartnerCard({
+    super.key,
+    required this.name,
+    this.phone,
+    this.onChat,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -51,13 +59,10 @@ class DeliveryPartnerCard extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          _CircleAction(
-            icon: Icons.chat_bubble_outline,
-            onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Messaging is coming soon')),
-            ),
-          ),
+          if (onChat != null) ...[
+            const SizedBox(width: 8),
+            _CircleAction(icon: Icons.chat_bubble_outline, onTap: onChat!),
+          ],
         ],
       ),
     );

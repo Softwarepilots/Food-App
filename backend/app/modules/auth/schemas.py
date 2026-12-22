@@ -55,6 +55,25 @@ class LoginIn(BaseModel):
     role: Literal["restaurant_owner", "delivery_partner", "admin"] | None = None
 
 
+PartnerRole = Literal["restaurant_owner", "delivery_partner", "admin"]
+
+
+class ForgotPasswordIn(BaseModel):
+    """#77. `role` = the app asking, so a rider's email can't reset from the admin app."""
+
+    email: EmailStr
+    role: PartnerRole | None = None
+
+
+class ResetPasswordIn(BaseModel):
+    """#78. `new_password` follows the same rule as registration (8-128 characters)."""
+
+    email: EmailStr
+    code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{6}$")]
+    new_password: Password
+    role: PartnerRole | None = None
+
+
 class RefreshIn(BaseModel):
     refresh: Annotated[str, StringConstraints(min_length=1, max_length=200)]
 

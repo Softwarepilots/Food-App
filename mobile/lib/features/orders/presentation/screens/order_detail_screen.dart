@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failure.dart';
+import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/formatters.dart';
@@ -129,6 +131,10 @@ class _OrderDetailBody extends ConsumerWidget {
           DeliveryPartnerCard(
             name: order.deliveryPartnerName!,
             phone: order.deliveryPartnerPhone,
+            onChat: () => context.push(
+              RoutePaths.orderChat(order.id),
+              extra: order.deliveryPartnerName,
+            ),
           ),
         ],
         const SizedBox(height: 20),

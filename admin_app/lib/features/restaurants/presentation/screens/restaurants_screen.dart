@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failure.dart';
+import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/admin_page_header.dart';
@@ -12,6 +14,7 @@ import '../../data/models/restaurant_admin_model.dart';
 import '../providers/restaurant_admin_provider.dart';
 import '../widgets/approval_badge.dart';
 import '../widgets/reject_reason_dialog.dart';
+import '../widgets/restaurant_categories_dialog.dart';
 import '../widgets/restaurant_documents_dialog.dart';
 
 class RestaurantsScreen extends ConsumerStatefulWidget {
@@ -88,6 +91,13 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
       _showError(e);
     } finally {
       if (mounted) setState(() => _actingOnId = null);
+    }
+  }
+
+  Future<void> _editCategories(RestaurantAdminModel restaurant) async {
+    final saved = await showRestaurantCategoriesDialog(context, restaurantId: restaurant.id, name: restaurant.name);
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Categories saved.')));
     }
   }
 
@@ -185,6 +195,7 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
           DataColumn(label: Text('Accepting orders')),
           DataColumn(label: Text('Commission %')),
           DataColumn(label: Text('Documents')),
+          DataColumn(label: Text('Menu')),
           DataColumn(label: Text('Actions')),
         ],
         rows: [
@@ -217,6 +228,23 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
                   ),
                   icon: const Icon(Icons.description_outlined, size: 18),
                   label: const Text('View'),
+                ),
+              ),
+              DataCell(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => context.go(RoutePaths.foodMenu(restaurant.id)),
+                      icon: const Icon(Icons.restaurant_menu, size: 18),
+                      label: const Text('Menu'),
+                    ),
+                    IconButton(
+                      tooltip: 'Home categories',
+                      icon: const Icon(Icons.category_outlined, size: 18),
+                      onPressed: () => _editCategories(restaurant),
+                    ),
+                  ],
                 ),
               ),
               DataCell(

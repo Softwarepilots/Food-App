@@ -17,8 +17,11 @@ from app.modules.orders.schemas import (
     AdminOrderOut,
     MapPointOut,
     OrderCancelIn,
+    OrderChatOut,
     OrderCreateIn,
     OrderItemOut,
+    OrderMessageIn,
+    OrderMessageOut,
     OrderOut,
     OrderReviewIn,
     OrderReviewOut,
@@ -341,3 +344,59 @@ async def set_status(db: AsyncSession, owner: User, order_id: UUID, body: OrderS
     await db.commit()
     await publish_status(order_id, body.status)
     return await order_out(db, order_id)
+
+
+# Chat (#75 / #76) is open while a rider is assigned and the order is still on its way.
+_CHAT_OPEN = ("ready_for_pickup", "out_for_delivery")
+# A delivery chat is short; this caps one response (the polling cursor fetches the rest).
+_CHAT_LIMIT = 200
+
+
+def _chat_open(order: dict) -> bool:
+    return order["delivery_partner_id"] is not None and order["status"] in _CHAT_OPEN
+
+
+def _message_out(row: dict, me: UUID) -> OrderMessageOut:
+    return OrderMessageOut(
+        id=row["id"],
+        sender_role=row["sender_role"],
+        body=row["body"],
+        created_at=row["created_at"],
+        is_mine=row["sender_id"] == me,
+    )
+
+
+async def _chat_order(db: AsyncSession, user: User, order_id: UUID) -> dict:
+    order = await repo.chat_order(db, order_id, user.id, user.role)
+    if order is None:
+        raise NotFound("Order not found.")
+    return order
+
+
+async def chat(db: AsyncSession, user: User, order_id: UUID, after: UUID | None) -> OrderChatOut:
+    """#75: the order's customer or its assigned rider reads the thread; anyone else 404."""
+    order = await _chat_order(db, user, order_id)
+    rows = await repo.messages(db, order_id, after, _CHAT_LIMIT)
+    return OrderChatOut(
+        order_id=order_id,
+        status=order["status"],
+        can_send=_chat_open(order),
+        messages=[_message_out(r, user.id) for r in rows],
+    )
+
+
+async def send_message(db: AsyncSession, user: User, order_id: UUID, body: OrderMessageIn) -> OrderMessageOut:
+    """#76: only while the chat is open (rider assigned, not yet delivered or cancelled)."""
+    order = await _chat_order(db, user, order_id)
+    if not _chat_open(order):
+        if order["delivery_partner_id"] is None:
+            raise Conflict("Chat opens once a delivery partner picks up this order.")
+        raise Conflict("This order is finished, so the chat is closed.")
+    row = await repo.insert_message(db, order_id, user.id, user.role, body.body)
+    await db.commit()
+    out = _message_out(row, user.id)
+    try:  # after commit; the apps poll #75, the event is for future WebSocket clients
+        await publish_order_event(order_id, {"type": "chat_message", "id": str(out.id)})
+    except Exception:
+        log.warning("chat event publish failed", exc_info=True)
+    return out

@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     otp_ttl_minutes: int = 5
     otp_max_attempts: int = 5
 
+    # Forgot password (#77/#78) for partner and admin accounts: a 6-digit code by email,
+    # kept (hashed) in Redis. Without RESEND_API_KEY the code is only logged (non-production).
+    password_reset_ttl_minutes: int = 10
+    password_reset_max_attempts: int = 5
+    resend_api_key: SecretStr | None = None
+    mail_from: str = "Garuda <onboarding@resend.dev>"
+
     # Firebase Phone Auth (customer login, #1/#2 replacement): verifies the app's Firebase
     # ID token server-side via firebase-admin. Service account key is a secret file, never
     # committed; path is env-only like SUPABASE_SERVICE_ROLE_KEY.

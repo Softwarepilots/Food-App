@@ -362,8 +362,9 @@ async def test_customer_browse_and_favorites(client, sent_otps):
         cat = (
             await conn.execute(
                 text(
-                    "INSERT INTO restaurant_categories (slug, name)"
-                    " VALUES ('biryani', 'Biryani') RETURNING id"
+                    # Upsert: migration 0007 seeds 'biryani' already.
+                    "INSERT INTO restaurant_categories (slug, name) VALUES ('biryani', 'Biryani')"
+                    " ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id"
                 )
             )
         ).scalar()
@@ -394,7 +395,7 @@ async def test_customer_browse_and_favorites(client, sent_otps):
     assert float(near[0]["distance_km"]) == 0
 
     cats = (await client.get("/api/v1/restaurants/categories/", headers=customer)).json()["data"]
-    assert [c["slug"] for c in cats] == ["biryani"]
+    assert "biryani" in [c["slug"] for c in cats]  # #14 lists every category
 
     fav = f"/api/v1/restaurants/{rid}/favorite/"
     for _ in range(2):  # idempotent
@@ -555,3 +556,146 @@ async def test_owner_moves_restaurant_location(client):
     assert (await client.patch(url, json=LOCATION, headers=other)).status_code == 404
     bad = await client.patch(url, json={**LOCATION, "latitude": 100}, headers=h)
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "validation_error"
+
+
+# ---------- admin: Home categories per restaurant (#86 / #87) ----------
+async def test_admin_category_routes_need_a_token(client):
+    url = f"/api/v1/restaurants/admin/{uuid4()}/categories/"
+    assert (await client.get(url)).status_code == 401
+    assert (await client.put(url, json={"category_ids": []})).status_code == 401
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_admin_sets_categories_and_home_chips_follow(client, sent_otps):
+    from tests.test_auth import _customer_login
+
+    owner = await _owner_headers(client)
+    rid = (await client.post("/api/v1/restaurants/", json=BODY, headers=owner)).json()["data"]["id"]
+    admin = await _admin_headers(client)
+    url = f"/api/v1/restaurants/admin/{rid}/categories/"
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM restaurant_category_links"))
+
+    # Owners can't use it; unknown restaurant is 404.
+    assert (await client.get(url, headers=owner)).status_code == 403
+    assert (
+        await client.get(f"/api/v1/restaurants/admin/{uuid4()}/categories/", headers=admin)
+    ).status_code == 404
+
+    rows = (await client.get(url, headers=admin)).json()["data"]
+    by_slug = {c["slug"]: c for c in rows}
+    assert {"biryani", "south-indian", "desserts"} <= by_slug.keys()  # seeded by 0007
+    assert not any(c["selected"] for c in rows)
+
+    pick = [by_slug["biryani"]["id"], by_slug["desserts"]["id"], by_slug["biryani"]["id"]]
+    r = await client.put(url, json={"category_ids": pick}, headers=admin)
+    assert r.status_code == 200, r.text
+    assert sorted(c["slug"] for c in r.json()["data"] if c["selected"]) == ["biryani", "desserts"]
+
+    bad = await client.put(url, json={"category_ids": [str(uuid4())]}, headers=admin)
+    assert bad.status_code == 400 and "category_ids" in bad.json()["error"]["details"]
+
+    # #14 always lists every category (Swiggy-style row), linked or not.
+    customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
+    chips = (await client.get("/api/v1/restaurants/categories/", headers=customer)).json()["data"]
+    assert {"biryani", "south-indian", "tiffin", "seafood"} <= {c["slug"] for c in chips}
+
+    async def ids(query: str) -> list[str]:
+        r = await client.get(f"/api/v1/restaurants/{query}", headers=customer)
+        assert r.status_code == 200, r.text
+        return [x["id"] for x in r.json()["data"]]
+
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE restaurants SET approval_status = 'approved' WHERE id = :id"), {"id": rid}
+        )
+    # Linked by the admin above.
+    assert await ids("?category=desserts") == [rid]
+    # Not linked, but a dish matches the category's keywords.
+    assert await ids("?category=tiffin") == []
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO foods (restaurant_id, name, base_price) VALUES (:r, 'Ghee Pongal', 60)"),
+            {"r": rid},
+        )
+    assert await ids("?category=tiffin") == [rid] and await ids("?category=south-indian") == [rid]
+    assert await ids("?category=pizza") == []
+
+    await client.put(url, json={"category_ids": []}, headers=admin)
+    assert await ids("?category=desserts") == []
+
+    async with engine.connect() as conn:
+        n = (
+            await conn.execute(
+                text("SELECT count(*) FROM admin_audit_logs WHERE action = 'restaurant.categories'")
+            )
+        ).scalar()
+    assert n == 2
+
+
+# ---------- admin: Home categories CRUD + photo (#88-#92) ----------
+async def test_home_category_admin_routes_need_a_token(client):
+    assert (await client.get("/api/v1/restaurants/admin/categories/")).status_code == 401
+    assert (await client.post("/api/v1/restaurants/admin/categories/", json={"name": "X"})).status_code == 401
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_admin_manages_home_categories_with_photos(client, monkeypatch):
+    from app.modules.restaurants import service as restaurants_service
+
+    uploads = []
+
+    async def fake_upload(bucket, path, content, content_type):
+        uploads.append((bucket, path, content_type))
+        return f"https://cdn.test/{bucket}/{path}"
+
+    monkeypatch.setattr(restaurants_service, "upload_image", fake_upload)
+    admin = await _admin_headers(client)
+    owner = await _owner_headers(client)
+    base = "/api/v1/restaurants/admin/categories/"
+    async with engine.begin() as conn:
+        await conn.execute(text("DELETE FROM restaurant_categories WHERE slug = 'kothu-parotta'"))
+
+    assert (await client.get(base, headers=owner)).status_code == 403
+    listed = (await client.get(base, headers=admin)).json()["data"]
+    assert {"biryani", "pizza"} <= {c["slug"] for c in listed}
+    assert all("restaurant_count" in c for c in listed)
+
+    r = await client.post(base, json={"name": "  Kothu Parotta "}, headers=admin)
+    assert r.status_code == 201, r.text
+    cat = r.json()["data"]
+    assert cat["slug"] == "kothu-parotta" and cat["name"] == "Kothu Parotta" and cat["icon_url"] is None
+    assert (await client.post(base, json={"name": "kothu parotta"}, headers=admin)).status_code == 409
+
+    r = await client.patch(f"{base}{cat['id']}/", json={"name": "Kothu", "sort_order": 0}, headers=admin)
+    assert r.status_code == 200 and r.json()["data"]["name"] == "Kothu"
+    assert r.json()["data"]["slug"] == "kothu-parotta"  # slug never changes
+
+    files = {"file": ("kothu.png", b"\x89PNGfake", "image/png")}
+    r = await client.post(f"{base}{cat['id']}/image/", files=files, headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["icon_url"].startswith("https://cdn.test/categories/kothu-parotta-")
+    assert uploads[0][0] == "categories" and uploads[0][2] == "image/png"
+
+    # Customers see the photo on #14.
+    rows = (await client.get(base, headers=admin)).json()["data"]
+    assert next(c for c in rows if c["id"] == cat["id"])["icon_url"].startswith("https://cdn.test/")
+
+    assert (await client.delete(f"{base}{cat['id']}/", headers=admin)).status_code == 200
+    assert (await client.delete(f"{base}{cat['id']}/", headers=admin)).status_code == 404
+    assert (await client.patch(f"{base}{uuid4()}/", json={"name": "x"}, headers=admin)).status_code == 404
+
+    async with engine.connect() as conn:
+        actions = (
+            (
+                await conn.execute(
+                    text(
+                        "SELECT action FROM admin_audit_logs"
+                        " WHERE entity_type = 'restaurant_category' ORDER BY id"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert actions == ["category.create", "category.update", "category.image", "category.delete"]

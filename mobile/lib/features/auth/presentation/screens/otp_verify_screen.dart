@@ -3,11 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../data/models/auth_result_model.dart';
+import '../widgets/auth_shell.dart';
 import '../providers/auth_provider.dart';
 
 class OtpVerifyScreen extends ConsumerStatefulWidget {
@@ -95,73 +95,65 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Verify your number', style: AppTextStyles.headlineLarge),
-                const SizedBox(height: 8),
-                Text(
-                  'Enter the ${AppConstants.otpLength}-digit code sent to ${widget.phoneNumber}',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 32),
-                TextFormField(
-                  controller: _otpController,
-                  keyboardType: TextInputType.number,
-                  autofocus: true,
-                  maxLength: AppConstants.otpLength,
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.headlineSmall.copyWith(
-                    letterSpacing: 12,
-                  ),
-                  validator: (v) =>
-                      Validators.otp(v, length: AppConstants.otpLength),
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    hintText: '••••••',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: _isResending ? null : _resend,
-                    child: Text(_isResending ? 'Sending...' : 'Resend OTP'),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'New here? Tell us your name',
-                  style: AppTextStyles.titleMedium,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _nameController,
-                  textCapitalization: TextCapitalization.words,
-                  onFieldSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(
-                    labelText: 'Full name (optional)',
-                    prefixIcon: Icon(Icons.person_outline, size: 20),
-                  ),
-                ),
-                const SizedBox(height: 28),
-                AppButton(
-                  label: 'Verify & Continue',
-                  onPressed: _submit,
-                  isLoading: _isSubmitting,
-                ),
-              ],
+    return AuthShell(
+      badge: 'VERIFY',
+      title: 'Verify your number',
+      subtitle:
+          'Enter the ${AppConstants.otpLength}-digit code sent to ${widget.phoneNumber}',
+      showBack: true,
+      child: Form(
+        key: _formKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              controller: _otpController,
+              keyboardType: TextInputType.number,
+              autofocus: true,
+              autofillHints: const [AutofillHints.oneTimeCode],
+              maxLength: AppConstants.otpLength,
+              textAlign: TextAlign.center,
+              style: AppTextStyles.headlineSmall.copyWith(letterSpacing: 12),
+              validator: (v) =>
+                  Validators.otp(v, length: AppConstants.otpLength),
+              decoration: const InputDecoration(
+                counterText: '',
+                hintText: '••••••',
+              ),
             ),
-          ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _isResending ? null : _resend,
+                child: Text(_isResending ? 'Sending...' : 'Resend OTP'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'New here? Tell us your name',
+              style: AppTextStyles.titleMedium,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _nameController,
+              textCapitalization: TextCapitalization.words,
+              autofillHints: const [AutofillHints.name],
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? null
+                  : Validators.fullName(v),
+              onFieldSubmitted: (_) => _submit(),
+              decoration: const InputDecoration(
+                labelText: 'Full name (optional)',
+                prefixIcon: Icon(Icons.person_outline, size: 20),
+              ),
+            ),
+            const SizedBox(height: 24),
+            AppButton(
+              label: 'Verify & Continue',
+              onPressed: _submit,
+              isLoading: _isSubmitting,
+            ),
+          ],
         ),
       ),
     );

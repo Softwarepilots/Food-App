@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 FoodType = Literal["veg", "non_veg", "egg", "vegan"]
 
@@ -120,3 +120,92 @@ class FoodReviewOut(BaseModel):
     rating: int
     comment: str
     created_at: datetime
+
+
+# ---------- admin menu management (A12): #79-#84 ----------
+DishName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+DishText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+# numeric(10,2) money; numeric(5,2) GST matching the foods CHECKs.
+Money = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
+GstRate = Annotated[Decimal, Field(ge=0, le=28, max_digits=5, decimal_places=2)]
+
+
+class AdminFoodIn(BaseModel):
+    """#80. Same rules as the foods CHECKs, so the admin app gets field errors."""
+
+    name: DishName
+    base_price: Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+    discount_amount: Money = Decimal("0")
+    gst_rate: GstRate = Decimal("5")
+    food_type: FoodType = "veg"
+    description: DishText | None = None
+    category_id: UUID | None = None
+    is_available: bool = True
+    is_bestseller: bool = False
+
+    @model_validator(mode="after")
+    def _discount_below_price(self) -> "AdminFoodIn":
+        if self.discount_amount >= self.base_price:
+            raise ValueError("discount_amount must be less than base_price")
+        return self
+
+
+class AdminFoodPatch(BaseModel):
+    """#81. Only the fields sent change; `category_id: null` moves the dish out of its category.
+    The discount-below-price rule is checked in the service against the saved values."""
+
+    name: DishName | None = None
+    base_price: Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)] | None = None
+    discount_amount: Money | None = None
+    gst_rate: GstRate | None = None
+    food_type: FoodType | None = None
+    description: DishText | None = None
+    category_id: UUID | None = None
+    is_available: bool | None = None
+    is_in_stock: bool | None = None
+    is_bestseller: bool | None = None
+
+
+class AdminFoodOut(BaseModel):
+    """`AdminFood`: every editable `foods` column for the A12 menu screen."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    restaurant_id: UUID
+    category_id: UUID | None
+    name: str
+    description: str | None
+    image_url: str | None
+    food_type: FoodType
+    base_price: Decimal
+    discount_amount: Decimal
+    gst_rate: Decimal
+    is_available: bool
+    is_in_stock: bool
+    is_bestseller: bool
+    sort_order: int
+    average_rating: Decimal
+    total_reviews: int
+    updated_at: datetime
+
+
+class CategoryOut(BaseModel):
+    id: UUID
+    name: str
+    sort_order: int
+
+
+class AdminMenuOut(BaseModel):
+    """#79: the restaurant's categories and every dish (available or not)."""
+
+    restaurant_id: UUID
+    restaurant_name: str
+    categories: list[CategoryOut]
+    foods: list[AdminFoodOut]
+
+
+class CategoryCreateIn(BaseModel):
+    """#84. menu_categories is UNIQUE (restaurant_id, name)."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]

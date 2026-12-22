@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 from redis.asyncio import Redis
@@ -22,13 +23,16 @@ from app.modules.auth.models import OtpRequest, RefreshToken, User
 from app.modules.auth.msg91_client import verify_msg91_access_token
 from app.modules.auth.schemas import (
     AuthOut,
+    ForgotPasswordIn,
     LoginIn,
     MeUpdateIn,
     OtpVerifyIn,
     RegisterIn,
+    ResetPasswordIn,
     TokensOut,
     UserOut,
 )
+from app.modules.notifications.email import send_password_reset_email
 from app.modules.notifications.sms import send_otp_sms
 
 
@@ -199,6 +203,76 @@ async def login(db: AsyncSession, redis: Redis, body: LoginIn) -> AuthOut:
 
     user.last_login_at = _now()
     return await _auth_response(db, user)
+
+
+# ---------- forgot password (partners + admins) ----------
+def _reset_key(user_id) -> str:
+    return f"pwreset:{user_id}"
+
+
+def _reset_subject(email: str) -> str:
+    # The code hash is keyed on the email, so a code for one account never matches another.
+    return f"pwreset:{email.lower()}"
+
+
+def _can_reset(user: User | None, role: str | None) -> bool:
+    return (
+        user is not None
+        and user.is_active
+        and user.role != "customer"
+        and user.password_hash is not None
+        and (role is None or user.role == role)
+    )
+
+
+async def forgot_password(db: AsyncSession, redis: Redis, body: ForgotPasswordIn) -> None:
+    """#77: emails a 6-digit code when the email belongs to an active partner/admin account
+    for this app. Always the same answer, so it can't be used to find out who has an account."""
+    email = body.email.lower()
+    # Each email costs money and lands in someone's inbox: fail closed if Redis is down.
+    await hit(redis, f"pwreset:email:{email}", 3, 900, fail_open=False)
+
+    user = await repo.user_by_email(db, email)
+    if not _can_reset(user, body.role):
+        return
+    code = generate_otp()
+    record = json.dumps({"h": hash_otp(_reset_subject(email), code), "a": 0})
+    # A new request replaces any earlier code (and its attempt count).
+    await redis.set(_reset_key(user.id), record, ex=settings.password_reset_ttl_minutes * 60)
+    await send_password_reset_email(email, code)
+
+
+async def reset_password(db: AsyncSession, redis: Redis, body: ResetPasswordIn) -> None:
+    """#78: checks the emailed code, sets the new password and signs the account out everywhere
+    (every refresh token revoked), so whoever knew the old password loses access."""
+    email = body.email.lower()
+    await hit(redis, f"pwreset-verify:email:{email}", 10, 900, fail_open=False)
+
+    user = await repo.user_by_email(db, email)
+    expired = ValidationFailed(
+        "This code has expired. Please request a new one.", {"code": ["Expired or not requested."]}
+    )
+    if not _can_reset(user, body.role):
+        raise expired
+    key = _reset_key(user.id)
+    raw = await redis.get(key)
+    if raw is None:
+        raise expired
+    record = json.loads(raw)
+    if record["a"] >= settings.password_reset_max_attempts:
+        await redis.delete(key)
+        raise ValidationFailed(
+            "Too many wrong attempts. Please request a new code.", {"code": ["Too many attempts."]}
+        )
+    if not otp_matches(_reset_subject(email), body.code, record["h"]):
+        record["a"] += 1
+        await redis.set(key, json.dumps(record), keepttl=True)
+        raise ValidationFailed("Invalid code.", {"code": ["Invalid code."]})
+
+    user.password_hash = hash_password(body.new_password)
+    await repo.revoke_all_refresh_tokens(db, user.id, _now())
+    await db.commit()
+    await redis.delete(key)  # one use only
 
 
 # ---------- tokens ----------

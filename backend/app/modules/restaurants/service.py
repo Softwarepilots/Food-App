@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -16,6 +17,7 @@ from app.core.config import settings
 from app.core.exceptions import Conflict, NotFound, ValidationFailed
 from app.core.rate_limit import hit
 from app.core.responses import Page
+from app.core.storage import upload_image
 from app.modules.admin.models import AdminAuditLog
 from app.modules.auth.models import User
 from app.modules.restaurants import repository as repo
@@ -23,12 +25,16 @@ from app.modules.restaurants import storage
 from app.modules.restaurants.models import Restaurant, RestaurantDocument
 from app.modules.restaurants.schemas import (
     DOCUMENT_NUMBER,
+    AdminCategoryOut,
     AdminRestaurantOut,
     BusinessHoursEntry,
     BusinessHoursIn,
     CategoryOut,
     DashboardOut,
     FavoriteOut,
+    HomeCategoryIn,
+    HomeCategoryOut,
+    HomeCategoryPatch,
     OwnerRestaurantOut,
     RestaurantCardOut,
     RestaurantCreateIn,
@@ -217,6 +223,44 @@ async def set_commission(
     return AdminRestaurantOut.model_validate(r)
 
 
+async def admin_categories(db: AsyncSession, restaurant_id: UUID) -> list[AdminCategoryOut]:
+    """#86: every Home category, flagged when this restaurant is in it."""
+    if await repo.for_review(db, restaurant_id) is None:
+        raise NotFound("Restaurant not found.")
+    return [AdminCategoryOut(**c) for c in await repo.categories_with_selection(db, restaurant_id)]
+
+
+async def set_categories(
+    db: AsyncSession, admin: User, restaurant_id: UUID, category_ids: list[UUID], ip: str | None
+) -> list[AdminCategoryOut]:
+    """#87: replace the restaurant's categories (the customer Home chips filter on these). Audited."""
+    r = await repo.for_review(db, restaurant_id)
+    if r is None:
+        raise NotFound("Restaurant not found.")
+    ids = list(dict.fromkeys(category_ids))
+    unknown = set(ids) - await repo.existing_category_ids(db, ids)
+    if unknown:
+        raise ValidationFailed(
+            "Unknown category.", {"category_ids": [f"Unknown category: {u}" for u in unknown]}
+        )
+    before = [c["slug"] for c in await repo.categories_with_selection(db, r.id) if c["selected"]]
+    await repo.replace_category_links(db, r.id, ids)
+    rows = await repo.categories_with_selection(db, r.id)
+    db.add(
+        AdminAuditLog(
+            admin_id=admin.id,
+            action="restaurant.categories",
+            entity_type="restaurant",
+            entity_id=r.id,
+            old_values={"categories": before},
+            new_values={"categories": [c["slug"] for c in rows if c["selected"]]},
+            ip_address=ip,
+        )
+    )
+    await db.commit()
+    return [AdminCategoryOut(**c) for c in rows]
+
+
 async def top_restaurants(db: AsyncSession, limit: int) -> list[TopRestaurantOut]:
     """A1 Dashboard "Top Performing Partners" table."""
     rows = await repo.top_restaurants(db, limit)
@@ -244,6 +288,7 @@ async def browse(
         customer.id,
         search=search,
         category=category,
+        category_keywords=category_keywords(category) if category else None,
         cuisine=cuisine,
         city=city,
         only_open=only_open,
@@ -322,6 +367,29 @@ async def detail(db: AsyncSession, customer: User, restaurant_id: UUID) -> Resta
         delivery_radius_km=r.delivery_radius_km,
         business_hours=hours,
     )
+
+
+# Dish-name words each seeded Home category (migration 0007) matches, so tapping a chip finds
+# restaurants without an admin tagging them first. Unknown slugs match on their own name.
+# ponytail: move to a restaurant_categories.keywords column if admins need to edit these.
+CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "biryani": ("biryani", "biriyani", "briyani"),
+    "south-indian": ("dosa", "dosai", "idli", "idly", "vada", "pongal", "uttapam", "upma", "sambar", "appam"),
+    "north-indian": ("paneer", "naan", "roti", "kulcha", "dal", "tikka", "butter masala", "chapati"),
+    "chinese": ("noodle", "fried rice", "manchurian", "chilli", "schezwan", "momo"),
+    "seafood": ("fish", "prawn", "crab", "squid", "meen", "seafood"),
+    "pizza": ("pizza",),
+    "burgers": ("burger",),
+    "rolls": ("roll", "wrap", "shawarma", "frankie"),
+    "tiffin": ("dosa", "dosai", "idli", "idly", "pongal", "poori", "puri", "upma", "vada", "parotta"),
+    "meals": ("meals", "thali", "rice", "curry"),
+    "desserts": ("dessert", "halwa", "payasam", "gulab", "ice cream", "cake", "kheer", "sweet", "kulfi"),
+    "beverages": ("juice", "tea", "coffee", "shake", "lassi", "soda", "lime", "milk"),
+}
+
+
+def category_keywords(slug: str) -> list[str]:
+    return list(CATEGORY_KEYWORDS.get(slug, (slug.replace("-", " "),)))
 
 
 async def categories(db: AsyncSession) -> list[CategoryOut]:
@@ -538,3 +606,108 @@ async def upload_document(
     if old_path:
         await storage.remove(old_path)  # after commit: a failed DB write must keep the old file
     return await _document_out(doc)
+
+
+# ---------- admin: Home categories (A13): #88-#92 ----------
+CATEGORY_IMAGE_BUCKET = "categories"
+_IMAGE_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return slug[:50] or "category"
+
+
+def _category_audit(admin: User, action: str, category_id: UUID, ip: str | None, old=None, new=None):
+    return AdminAuditLog(
+        admin_id=admin.id,
+        action=action,
+        entity_type="restaurant_category",
+        entity_id=category_id,
+        old_values=old,
+        new_values=new,
+        ip_address=ip,
+    )
+
+
+async def _home_category(db: AsyncSession, category_id: UUID) -> dict:
+    row = await repo.home_category(db, category_id)
+    if row is None:
+        raise NotFound("Category not found.")
+    return row
+
+
+async def home_categories(db: AsyncSession) -> list[HomeCategoryOut]:
+    """#88."""
+    return [HomeCategoryOut(**c) for c in await repo.home_categories(db)]
+
+
+async def create_home_category(
+    db: AsyncSession, admin: User, body: HomeCategoryIn, ip: str | None
+) -> HomeCategoryOut:
+    """#89: slug from the name; a name that slugifies to an existing slug is 409."""
+    slug = _slugify(body.name)
+    if await repo.category_slug_taken(db, slug):
+        raise Conflict("A category with this name already exists.")
+    category_id = await repo.insert_home_category(db, slug, body.name, body.sort_order)
+    db.add(_category_audit(admin, "category.create", category_id, ip, new={"slug": slug, "name": body.name}))
+    await db.commit()
+    return HomeCategoryOut(**await _home_category(db, category_id))
+
+
+async def update_home_category(
+    db: AsyncSession, admin: User, category_id: UUID, body: HomeCategoryPatch, ip: str | None
+) -> HomeCategoryOut:
+    """#90: rename / reorder. The slug never changes, so filters and links keep working."""
+    before = await _home_category(db, category_id)
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    if changes:
+        await repo.update_home_category(db, category_id, changes)
+        db.add(
+            _category_audit(
+                admin,
+                "category.update",
+                category_id,
+                ip,
+                old={k: before[k] for k in changes},
+                new=changes,
+            )
+        )
+        await db.commit()
+    return HomeCategoryOut(**await _home_category(db, category_id))
+
+
+async def delete_home_category(db: AsyncSession, admin: User, category_id: UUID, ip: str | None) -> None:
+    """#91: restaurants linked to it lose the link (cascade); no restaurant or dish is touched."""
+    before = await _home_category(db, category_id)
+    await repo.delete_home_category(db, category_id)
+    db.add(
+        _category_audit(
+            admin, "category.delete", category_id, ip, old={"slug": before["slug"], "name": before["name"]}
+        )
+    )
+    await db.commit()
+
+
+async def home_category_image(
+    db: AsyncSession, admin: User, category_id: UUID, content: bytes, content_type: str, ip: str | None
+) -> HomeCategoryOut:
+    """#92: upload the tile photo to the public `categories` bucket and point the category at it."""
+    before = await _home_category(db, category_id)
+    # A fresh object name each time so apps never show a cached old photo.
+    # ponytail: the replaced object stays in the bucket.
+    path = f"{before['slug']}-{uuid4().hex[:8]}.{_IMAGE_EXT.get(content_type, 'img')}"
+    url = await upload_image(CATEGORY_IMAGE_BUCKET, path, content, content_type)
+    await repo.update_home_category(db, category_id, {"icon_url": url})
+    db.add(
+        _category_audit(
+            admin,
+            "category.image",
+            category_id,
+            ip,
+            old={"icon_url": before["icon_url"]},
+            new={"icon_url": url},
+        )
+    )
+    await db.commit()
+    return HomeCategoryOut(**await _home_category(db, category_id))

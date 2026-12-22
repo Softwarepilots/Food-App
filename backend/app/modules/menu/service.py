@@ -1,15 +1,25 @@
+import uuid
 from collections import defaultdict
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFound
+from app.core.exceptions import Conflict, NotFound, ValidationFailed
 from app.core.responses import Page
+from app.core.storage import upload_image
+from app.modules.admin.models import AdminAuditLog
 from app.modules.auth.models import User
 from app.modules.menu import repository as repo
 from app.modules.menu.models import Food
 from app.modules.menu.schemas import (
     AddonOut,
+    AdminFoodIn,
+    AdminFoodOut,
+    AdminFoodPatch,
+    AdminMenuOut,
+    CategoryCreateIn,
+    CategoryOut,
     FoodCreateIn,
     FoodOut,
     FoodReviewOut,
@@ -130,3 +140,186 @@ async def food_reviews(db: AsyncSession, food_id: UUID, page: Page) -> tuple[lis
         raise NotFound("Dish not found.")
     rows, total = await repo.food_reviews(db, food_id, page.offset, page.page_size)
     return [FoodReviewOut(**r) for r in rows], total
+
+
+# ---------- dish photos (#83 admin, #85 owner) ----------
+FOOD_IMAGE_BUCKET = "foods"
+_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+
+
+async def _store_food_image(food: Food, content: bytes, content_type: str) -> str:
+    # A new object name each time, so phones and CDNs never show a cached old photo.
+    # ponytail: the replaced object stays in the bucket; add a cleanup job if storage grows.
+    path = f"{food.restaurant_id}/{food.id}-{uuid.uuid4().hex[:8]}.{_EXT.get(content_type, 'img')}"
+    return await upload_image(FOOD_IMAGE_BUCKET, path, content, content_type)
+
+
+async def owner_food_image(
+    db: AsyncSession, owner: User, restaurant_id: UUID, food_id: UUID, content: bytes, content_type: str
+) -> OwnerFoodOut:
+    """#85: the owner sets the photo of one of their own dishes (else 404)."""
+    rid = await _owned_restaurant_id(db, owner, restaurant_id)
+    food = await repo.food_in(db, rid, food_id)
+    if food is None:
+        raise NotFound("Dish not found.")
+    food.image_url = await _store_food_image(food, content, content_type)
+    await db.commit()
+    await db.refresh(food)
+    return OwnerFoodOut.model_validate(food)
+
+
+# ---------- admin menu management (A12): #79-#84 ----------
+def _audit(
+    admin: User, action: str, food_id: UUID | None, ip: str | None, old=None, new=None
+) -> AdminAuditLog:
+    return AdminAuditLog(
+        admin_id=admin.id,
+        action=action,
+        entity_type="food",
+        entity_id=food_id,
+        old_values=old,
+        new_values=new,
+        ip_address=ip,
+    )
+
+
+def _plain(values: dict) -> dict:
+    # JSONB can't hold Decimal/UUID directly.
+    return {k: (str(v) if isinstance(v, Decimal | UUID) else v) for k, v in values.items()}
+
+
+async def _restaurant(db: AsyncSession, restaurant_id: UUID):
+    restaurant = await restaurants_repo.by_id(db, restaurant_id)
+    if restaurant is None:
+        raise NotFound("Restaurant not found.")
+    return restaurant
+
+
+async def _admin_food(db: AsyncSession, food_id: UUID) -> Food:
+    food = await repo.food_by_id(db, food_id)
+    if food is None:
+        raise NotFound("Dish not found.")
+    return food
+
+
+async def _check_category(db: AsyncSession, restaurant_id: UUID, category_id: UUID | None) -> None:
+    if category_id is not None and not await repo.category_in(db, restaurant_id, category_id):
+        raise ValidationFailed(
+            "That category isn't on this restaurant's menu.", {"category_id": ["Unknown category."]}
+        )
+
+
+async def admin_menu(db: AsyncSession, restaurant_id: UUID) -> AdminMenuOut:
+    """#79: any restaurant (approved or not), every dish."""
+    restaurant = await _restaurant(db, restaurant_id)
+    categories = await repo.menu_categories(db, restaurant_id)
+    foods = await repo.foods_of(db, restaurant_id)
+    return AdminMenuOut(
+        restaurant_id=restaurant.id,
+        restaurant_name=restaurant.name,
+        categories=[CategoryOut(**c) for c in categories],
+        foods=[AdminFoodOut.model_validate(f) for f in foods],
+    )
+
+
+async def admin_create_food(
+    db: AsyncSession, admin: User, restaurant_id: UUID, body: AdminFoodIn, ip: str | None
+) -> AdminFoodOut:
+    """#80."""
+    await _restaurant(db, restaurant_id)
+    await _check_category(db, restaurant_id, body.category_id)
+    data = body.model_dump()
+    data["description"] = data["description"] or None
+    food = Food(restaurant_id=restaurant_id, **data)
+    db.add(food)
+    await db.flush()
+    db.add(
+        _audit(
+            admin, "food.create", food.id, ip, new=_plain({"name": food.name, "restaurant_id": restaurant_id})
+        )
+    )
+    await db.commit()
+    await db.refresh(food)
+    return AdminFoodOut.model_validate(food)
+
+
+async def admin_update_food(
+    db: AsyncSession, admin: User, food_id: UUID, body: AdminFoodPatch, ip: str | None
+) -> AdminFoodOut:
+    """#81: partial update; discount must stay below the (new or saved) price."""
+    food = await _admin_food(db, food_id)
+    changes = body.model_dump(exclude_unset=True)
+    # `null` only makes sense for category (and description: clears it); ignore it elsewhere.
+    changes = {k: v for k, v in changes.items() if v is not None or k in ("category_id", "description")}
+    if "category_id" in changes:
+        await _check_category(db, food.restaurant_id, changes["category_id"])
+    if "description" in changes:
+        changes["description"] = changes["description"] or None
+    price = changes.get("base_price", food.base_price)
+    discount = changes.get("discount_amount", food.discount_amount)
+    if discount >= price:
+        raise ValidationFailed(
+            "The discount must be less than the price.",
+            {"discount_amount": ["Must be less than the price."]},
+        )
+    old = _plain({k: getattr(food, k) for k in changes})
+    for field, value in changes.items():
+        setattr(food, field, value)
+    db.add(_audit(admin, "food.update", food.id, ip, old=old, new=_plain(changes)))
+    await db.commit()
+    await db.refresh(food)
+    return AdminFoodOut.model_validate(food)
+
+
+async def admin_delete_food(db: AsyncSession, admin: User, food_id: UUID, ip: str | None) -> None:
+    """#82: past orders keep their copied names and prices (order_items.food_id becomes NULL);
+    the dish's variants, add-ons and reviews go with it."""
+    food = await _admin_food(db, food_id)
+    db.add(
+        _audit(
+            admin,
+            "food.delete",
+            food.id,
+            ip,
+            old=_plain({"name": food.name, "restaurant_id": food.restaurant_id}),
+        )
+    )
+    await db.delete(food)
+    await db.commit()
+
+
+async def admin_food_image(
+    db: AsyncSession, admin: User, food_id: UUID, content: bytes, content_type: str, ip: str | None
+) -> AdminFoodOut:
+    """#83: upload to the public `foods` bucket and point the dish at it."""
+    food = await _admin_food(db, food_id)
+    old = food.image_url
+    food.image_url = await _store_food_image(food, content, content_type)
+    db.add(
+        _audit(admin, "food.image", food.id, ip, old={"image_url": old}, new={"image_url": food.image_url})
+    )
+    await db.commit()
+    await db.refresh(food)
+    return AdminFoodOut.model_validate(food)
+
+
+async def admin_create_category(
+    db: AsyncSession, admin: User, restaurant_id: UUID, body: CategoryCreateIn, ip: str | None
+) -> CategoryOut:
+    """#84."""
+    await _restaurant(db, restaurant_id)
+    if await repo.category_named(db, restaurant_id, body.name):
+        raise Conflict("This restaurant already has a category with that name.")
+    row = await repo.insert_category(db, restaurant_id, body.name)
+    db.add(
+        AdminAuditLog(
+            admin_id=admin.id,
+            action="menu_category.create",
+            entity_type="menu_category",
+            entity_id=row["id"],
+            new_values={"name": body.name, "restaurant_id": str(restaurant_id)},
+            ip_address=ip,
+        )
+    )
+    await db.commit()
+    return CategoryOut(**row)

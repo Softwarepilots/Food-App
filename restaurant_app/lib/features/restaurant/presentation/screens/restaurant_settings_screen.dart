@@ -69,7 +69,11 @@ class RestaurantSettingsScreen extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.divider),
                 ),
-                child: Column(
+                // The tiles need a Material above them inside the coloured box, or ListTile's debug
+                // check throws and the Location / Business hours rows don't render or tap.
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(restaurant.name, style: AppTextStyles.titleMedium),
@@ -123,6 +127,7 @@ class RestaurantSettingsScreen extends ConsumerWidget {
                       onTap: () => context.push(RoutePaths.businessHours, extra: restaurant.id),
                     ),
                   ],
+                  ),
                 ),
               );
             },

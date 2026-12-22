@@ -14,6 +14,13 @@ class AppConstants {
   static const Duration locationShareInterval = Duration(seconds: 5);
   static const Duration trackingPollInterval = Duration(seconds: 10);
 
+  /// Chat with the customer (#75): polled while the chat screen is open and the chat is
+  /// still open. Short, so a reply shows up within a few seconds.
+  static const Duration chatPollInterval = Duration(seconds: 4);
+
+  /// Matches the order_messages.body CHECK on the server.
+  static const int chatMessageMaxLength = 500;
+
   /// OpenStreetMap tiles. Their usage policy needs an identifying user agent and the
   /// "© OpenStreetMap contributors" credit on the map.
   static const String mapTileUrl =

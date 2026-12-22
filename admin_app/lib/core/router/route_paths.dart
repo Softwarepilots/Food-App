@@ -3,6 +3,7 @@ class RoutePaths {
 
   static const String splash = '/splash';
   static const String login = '/login';
+  static const String forgotPassword = '/forgot-password';
 
   static const String dashboard = '/dashboard';
   static const String restaurants = '/restaurants';
@@ -12,4 +13,7 @@ class RoutePaths {
   static const String coupons = '/coupons';
   static const String banners = '/banners';
   static const String gigs = '/gigs';
+  static const String foodMenus = '/food-menus';
+  static const String homeCategories = '/home-categories';
+  static String foodMenu(String restaurantId) => '$foodMenus?restaurant=$restaurantId';
 }

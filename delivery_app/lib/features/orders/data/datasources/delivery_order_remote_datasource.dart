@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
+import '../models/order_message_model.dart';
 import '../models/order_model.dart';
 import '../models/tracking_model.dart';
 
@@ -76,6 +77,22 @@ class DeliveryOrderRemoteDataSource {
   Future<OrderTrackingModel> getTracking(String orderId) => apiCall(() async {
     final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.orderTracking(orderId));
     return OrderTrackingModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #75 GET /orders/{id}/messages/ → the chat with the customer, oldest first. With [after]
+  /// (the last message id already shown) only newer messages come back. Only the assigned rider.
+  Future<OrderChatModel> getChat(String orderId, {String? after}) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.orderMessages(orderId),
+      queryParameters: {'after': ?after},
+    );
+    return OrderChatModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #76 POST /orders/{id}/messages/ → the saved message. 409 once the order is delivered.
+  Future<OrderMessageModel> sendMessage(String orderId, String body) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(ApiEndpoints.orderMessages(orderId), data: {'body': body});
+    return OrderMessageModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
   static PaginatedResult<OrderModel> _page(Map<String, dynamic> body) {

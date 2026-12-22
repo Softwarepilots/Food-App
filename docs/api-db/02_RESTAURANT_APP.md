@@ -44,9 +44,9 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 |---|---|---|
 | 1 | Screen | LoginScreen, `/login` |
 | 2 | Purpose | Owner sign-in |
-| 3 | Layout | Logo and title. A form: Email, Password (hidden). Button **Log in** (spinner). A text button **Sign up** → Register. |
+| 3 | Layout | Logo and title. A form: Email (format checked), Password (hidden, 👁 show/hide). Button **Log in** (spinner). A text button **Sign up** → Register. **Forgot password?** under the password opens Reset password (`/forgot-password`, email pre-filled): Email → **Send code** (#77, always succeeds) → 6-digit code + new password + confirm (show/hide eyes) → **Reset password** (#78) → back to Login with a SnackBar. Wrong/expired code shows under the code field; **Resend code** and **Use a different email** links. Register's fields are validated in the app too: name (letters, ≤100), email format, phone (`+` and 8–15 digits), password 8–128. |
 | 4 | User actions | Log in; Sign up |
-| 5–6 | API | **POST** `/auth/login/` (#4) |
+| 5–6 | API | **POST** `/auth/login/` (#4); Reset password: **POST** `/auth/password/forgot/` (#77), **POST** `/auth/password/reset/` (#78) |
 | 7 | Request | `{"email":"owner@spicegarden.in","password":"••••••••"}` |
 | 8 | Response | `{"data":{"user":{…,"role":"restaurant_owner"},"access":"…","refresh":"…"}}` |
 | 9 | Backend | Find the user by email (citext) → verify the password hash → `is_active` must be true → `UPDATE last_login_at` → issue tokens → INSERT `refresh_tokens` |
@@ -192,15 +192,15 @@ Bottom tabs: Home `/dashboard`, Orders `/orders`, Menu `/menu`, Settings `/setti
 | 1 | Screen | MenuListScreen, `/menu` |
 | 2 | Purpose | View dishes and switch them on or off |
 | 3 | Layout | A list of dish rows (image, name, price) with a **Switch**. FAB **+**. Empty state "No dishes yet". Rows are not tappable. |
-| 4 | User actions | Toggle availability; + → Add Dish; refresh |
-| 5–6 | API | **GET** `/menu/restaurants/{id}/foods/` (#21); **PATCH** `/menu/restaurants/{id}/foods/{foodId}/availability/` (#23) |
+| 4 | User actions | Toggle availability; tap a dish's thumbnail to add or replace its photo (file picker); + → Add Dish; refresh |
+| 5–6 | API | **GET** `/menu/restaurants/{id}/foods/` (#21); **PATCH** `/menu/restaurants/{id}/foods/{foodId}/availability/` (#23); **POST** `/menu/restaurants/{id}/foods/{foodId}/image/` (#85, multipart `file`, PNG/JPEG/WEBP/GIF ≤5 MB → Supabase Storage `foods` bucket) |
 | 7 | Request | `{"is_available":false}` |
 | 8 | Response | `[{"id":"f-1","name":"Masala Dosa","image_url":"…","base_price":"120.00","food_type":"veg","is_available":true,"is_bestseller":true,"average_rating":"4.6","total_reviews":40}]` |
 | 9 | Backend | **Built** (`modules/menu/`). Ownership (other owner's restaurant → 404) → `foods WHERE restaurant_id ORDER BY sort_order, created_at`; PATCH → `UPDATE foods SET is_available WHERE id AND restaurant_id` (dish not in this restaurant → 404 `not_found`). Response also carries `description, gst_rate, is_in_stock, sort_order`; pricing/variants/add-ons are only in the customer menu (#19) |
 | 10 | Tables | `foods` |
 | 11 | Columns read | `id, name, image_url, base_price, food_type, is_available, is_bestseller, average_rating, total_reviews, sort_order` |
 | 12 | Columns inserted | — |
-| 13 | Columns updated | `is_available, updated_at` |
+| 13 | Columns updated | `is_available, image_url, updated_at` |
 | 14 | FKs | `foods.restaurant_id → restaurants` |
 | 15 | Validation | The food must belong to the path's restaurant |
 | 16 | Business rules | An unavailable dish is still listed for customers but can't be ordered (`is_orderable=false`) |
@@ -209,7 +209,7 @@ Bottom tabs: Home `/dashboard`, Orders `/orders`, Menu `/menu`, Settings `/setti
 | 19 | Loading | List spinner |
 | 20 | Success | The switch stays |
 | 21 | Sequence | `App→API: PATCH …/foods/f-1/availability/` · `API→DB: UPDATE foods` · `API→App: Food` |
-| 22 | Recommendations | Add edit and delete for dishes, categories, images, variants and add-ons (the schema supports them all) |
+| 22 | Recommendations | Add owner-side edit and delete for dishes, categories, variants and add-ons (admins can already edit and delete dishes and add categories from A12; owners can set photos via #85) |
 
 ---
 

@@ -17,6 +17,9 @@ from app.modules.restaurants.schemas import (
     DocumentApproveIn,
     DocumentRejectIn,
     DocumentType,
+    HomeCategoryIn,
+    HomeCategoryPatch,
+    RestaurantCategoriesIn,
     RestaurantCreateIn,
     RestaurantLocationPatch,
     RestaurantRejectIn,
@@ -224,6 +227,79 @@ async def reject(
 ):
     """#47: pending -> rejected with a reason (else 409). Audited."""
     return ok(await service.review(db, admin, restaurant_id, "rejected", body.reason, client_ip(request)))
+
+
+# ---------- admin: A13 Home categories (#88-#92) ----------
+@router.get("/restaurants/admin/categories/")
+async def admin_home_categories(_: User = Depends(admin_only), db: AsyncSession = Depends(get_db)):
+    """#88: every Home category with its photo, order and linked-restaurant count."""
+    return ok(await service.home_categories(db))
+
+
+@router.post("/restaurants/admin/categories/", status_code=201)
+async def admin_create_home_category(
+    body: HomeCategoryIn,
+    request: Request,
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#89: add a Home category (audited)."""
+    return ok(await service.create_home_category(db, admin, body, client_ip(request)))
+
+
+@router.patch("/restaurants/admin/categories/{category_id}/")
+async def admin_update_home_category(
+    category_id: UUID,
+    body: HomeCategoryPatch,
+    request: Request,
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#90: rename or reorder (audited)."""
+    return ok(await service.update_home_category(db, admin, category_id, body, client_ip(request)))
+
+
+@router.delete("/restaurants/admin/categories/{category_id}/")
+async def admin_delete_home_category(
+    category_id: UUID, request: Request, admin: User = Depends(admin_only), db: AsyncSession = Depends(get_db)
+):
+    """#91: delete a Home category (audited); restaurant links go with it."""
+    await service.delete_home_category(db, admin, category_id, client_ip(request))
+    return ok(None)
+
+
+@router.post("/restaurants/admin/categories/{category_id}/image/")
+async def admin_home_category_image(
+    category_id: UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#92: upload or replace the tile photo (multipart `file`, PNG/JPEG/WEBP/GIF up to 5 MB; audited)."""
+    content = await file.read()
+    ctype = file.content_type or "application/octet-stream"
+    return ok(await service.home_category_image(db, admin, category_id, content, ctype, client_ip(request)))
+
+
+@router.get("/restaurants/admin/{restaurant_id}/categories/")
+async def admin_categories(
+    restaurant_id: UUID, _: User = Depends(admin_only), db: AsyncSession = Depends(get_db)
+):
+    """#86: every Home category with `selected` for this restaurant."""
+    return ok(await service.admin_categories(db, restaurant_id))
+
+
+@router.put("/restaurants/admin/{restaurant_id}/categories/")
+async def put_categories(
+    restaurant_id: UUID,
+    body: RestaurantCategoriesIn,
+    request: Request,
+    admin: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#87: replace the restaurant's Home categories. Audited."""
+    return ok(await service.set_categories(db, admin, restaurant_id, body.category_ids, client_ip(request)))
 
 
 @router.patch("/restaurants/{restaurant_id}/commission/")

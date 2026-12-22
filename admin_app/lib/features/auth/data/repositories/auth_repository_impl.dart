@@ -23,6 +23,16 @@ class AuthRepositoryImpl implements AuthRepository {
   }
 
   @override
+  Future<void> forgotPassword(String email) => _remoteDataSource.forgotPassword(email);
+
+  @override
+  Future<void> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) => _remoteDataSource.resetPassword(email: email, code: code, newPassword: newPassword);
+
+  @override
   Future<void> logout() async {
     final refreshToken = await _storageService.refreshToken;
     try {

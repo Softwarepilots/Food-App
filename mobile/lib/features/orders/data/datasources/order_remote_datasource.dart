@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
+import '../models/order_message_model.dart';
 import '../models/order_model.dart';
 import '../models/order_tracking_model.dart';
 
@@ -71,6 +72,29 @@ class OrderRemoteDataSource {
     final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.orderTracking(id));
     return OrderTrackingModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
+
+  /// #75 GET /orders/{id}/messages/ → the chat with the delivery partner, oldest first.
+  /// With [after] (the last message id already shown) only newer messages come back.
+  Future<OrderChatModel> getChat(String id, {String? after}) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.orderMessages(id),
+      queryParameters: {'after': ?after},
+    );
+    return OrderChatModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #76 POST /orders/{id}/messages/ → the saved message. 409 once the chat is closed
+  /// (no rider yet, or the order is finished).
+  Future<OrderMessageModel> sendMessage(String id, String body) =>
+      apiCall(() async {
+        final res = await _dio.post<Map<String, dynamic>>(
+          ApiEndpoints.orderMessages(id),
+          data: {'body': body},
+        );
+        return OrderMessageModel.fromJson(
+          res.data!['data'] as Map<String, dynamic>,
+        );
+      });
 
   /// #27 POST /orders/{id}/cancel/ → the cancelled order. Only while placed or accepted;
   /// later the server answers 409.

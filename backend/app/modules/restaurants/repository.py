@@ -143,6 +143,7 @@ async def browse(
     *,
     search: str | None = None,
     category: str | None = None,
+    category_keywords: list[str] | None = None,
     cuisine: str | None = None,
     city: str | None = None,
     only_open: bool = False,
@@ -175,11 +176,18 @@ async def browse(
         )
         params["q"] = f"%{_escape_like(search)}%"
     if category:
+        # Swiggy-style: an admin link (#87), or a dish / cuisine tag matching the category's keywords.
+        patterns = [f"%{_escape_like(k)}%" for k in (category_keywords or [])]
         where.append(
-            "EXISTS (SELECT 1 FROM restaurant_category_links l JOIN restaurant_categories c"
+            "(EXISTS (SELECT 1 FROM restaurant_category_links l JOIN restaurant_categories c"
             " ON c.id = l.category_id WHERE l.restaurant_id = r.id AND c.slug = :category)"
+            " OR EXISTS (SELECT 1 FROM foods f WHERE f.restaurant_id = r.id"
+            " AND f.name ILIKE ANY(CAST(:cat_patterns AS text[])))"
+            " OR EXISTS (SELECT 1 FROM unnest(r.cuisine_tags) t"
+            " WHERE t ILIKE ANY(CAST(:cat_patterns AS text[]))))"
         )
         params["category"] = category
+        params["cat_patterns"] = patterns
     if cuisine:
         where.append("EXISTS (SELECT 1 FROM unnest(r.cuisine_tags) t WHERE lower(t) = lower(:cuisine))")
         params["cuisine"] = cuisine
@@ -242,10 +250,98 @@ async def images_for(db: AsyncSession, restaurant_ids: list[UUID]) -> list[dict]
 
 
 async def all_categories(db: AsyncSession) -> list[dict]:
+    """#14: every Home category ("What's on your mind?"), always shown like Swiggy's row."""
     rows = await db.execute(
         text("SELECT id, slug, name, icon_url FROM restaurant_categories ORDER BY sort_order, name")
     )
     return [dict(m) for m in rows.mappings()]
+
+
+_HOME_CATEGORY_COLUMNS = (
+    "c.id, c.slug, c.name, c.icon_url, c.sort_order,"
+    " (SELECT count(*) FROM restaurant_category_links l WHERE l.category_id = c.id) AS restaurant_count"
+)
+
+
+async def home_categories(db: AsyncSession) -> list[dict]:
+    rows = await db.execute(
+        text(f"SELECT {_HOME_CATEGORY_COLUMNS} FROM restaurant_categories c ORDER BY c.sort_order, c.name")  # noqa: S608
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def home_category(db: AsyncSession, category_id: UUID) -> dict | None:
+    row = await db.execute(
+        text(f"SELECT {_HOME_CATEGORY_COLUMNS} FROM restaurant_categories c WHERE c.id = :id"),  # noqa: S608
+        {"id": category_id},
+    )
+    m = row.mappings().first()
+    return dict(m) if m else None
+
+
+async def category_slug_taken(db: AsyncSession, slug: str) -> bool:
+    row = await db.execute(text("SELECT 1 FROM restaurant_categories WHERE slug = :s"), {"s": slug})
+    return row.first() is not None
+
+
+async def insert_home_category(db: AsyncSession, slug: str, name: str, sort_order: int | None) -> UUID:
+    row = await db.execute(
+        text(
+            "INSERT INTO restaurant_categories (slug, name, sort_order) VALUES (:s, :n,"
+            " coalesce(:o, (SELECT coalesce(max(sort_order), 0) + 1 FROM restaurant_categories)))"
+            " RETURNING id"
+        ),
+        {"s": slug, "n": name, "o": sort_order},
+    )
+    return row.scalar_one()
+
+
+async def update_home_category(db: AsyncSession, category_id: UUID, values: dict) -> None:
+    # Column names come from a fixed allow-list in the service, never from the request.
+    sets = ", ".join(f"{k} = :{k}" for k in values)
+    await db.execute(
+        text(f"UPDATE restaurant_categories SET {sets} WHERE id = :id"),  # noqa: S608
+        {**values, "id": category_id},
+    )
+
+
+async def delete_home_category(db: AsyncSession, category_id: UUID) -> None:
+    await db.execute(text("DELETE FROM restaurant_categories WHERE id = :id"), {"id": category_id})
+
+
+async def categories_with_selection(db: AsyncSession, restaurant_id: UUID) -> list[dict]:
+    """#86: every category, flagged when this restaurant is linked to it."""
+    rows = await db.execute(
+        text(
+            "SELECT c.id, c.slug, c.name, c.icon_url,"
+            " EXISTS (SELECT 1 FROM restaurant_category_links l"
+            " WHERE l.category_id = c.id AND l.restaurant_id = :r) AS selected"
+            " FROM restaurant_categories c ORDER BY c.sort_order, c.name"
+        ),
+        {"r": restaurant_id},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def existing_category_ids(db: AsyncSession, ids: list[UUID]) -> set[UUID]:
+    if not ids:
+        return set()
+    rows = await db.execute(text("SELECT id FROM restaurant_categories WHERE id = ANY(:ids)"), {"ids": ids})
+    return set(rows.scalars())
+
+
+async def replace_category_links(db: AsyncSession, restaurant_id: UUID, ids: list[UUID]) -> None:
+    await db.execute(
+        text("DELETE FROM restaurant_category_links WHERE restaurant_id = :r"), {"r": restaurant_id}
+    )
+    if ids:
+        await db.execute(
+            text(
+                "INSERT INTO restaurant_category_links (restaurant_id, category_id)"
+                " SELECT :r, unnest(CAST(:ids AS uuid[]))"
+            ),
+            {"r": restaurant_id, "ids": ids},
+        )
 
 
 async def is_listed(db: AsyncSession, restaurant_id: UUID) -> bool:

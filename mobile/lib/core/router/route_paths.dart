@@ -18,6 +18,7 @@ class RoutePaths {
   static const String addAddress = '/checkout/add-address';
 
   static String orderDetail(String id) => '/orders/$id';
+  static String orderChat(String id) => '/orders/$id/chat';
 
   static const String editProfile = '/profile/edit';
   static const String addressList = '/profile/addresses';

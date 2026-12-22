@@ -19,6 +19,39 @@ async def food_in(db: AsyncSession, restaurant_id: UUID, food_id: UUID) -> Food 
     return await db.scalar(select(Food).where(Food.id == food_id, Food.restaurant_id == restaurant_id))
 
 
+async def food_by_id(db: AsyncSession, food_id: UUID) -> Food | None:
+    return await db.get(Food, food_id)
+
+
+async def category_in(db: AsyncSession, restaurant_id: UUID, category_id: UUID) -> bool:
+    row = await db.execute(
+        text("SELECT 1 FROM menu_categories WHERE id = :c AND restaurant_id = :r"),
+        {"c": category_id, "r": restaurant_id},
+    )
+    return row.first() is not None
+
+
+async def category_named(db: AsyncSession, restaurant_id: UUID, name: str) -> bool:
+    row = await db.execute(
+        text("SELECT 1 FROM menu_categories WHERE restaurant_id = :r AND lower(name) = lower(:n)"),
+        {"r": restaurant_id, "n": name},
+    )
+    return row.first() is not None
+
+
+async def insert_category(db: AsyncSession, restaurant_id: UUID, name: str) -> dict:
+    row = await db.execute(
+        text(
+            "INSERT INTO menu_categories (restaurant_id, name, sort_order)"
+            " VALUES (:r, :n,"
+            " (SELECT coalesce(max(sort_order), 0) + 1 FROM menu_categories WHERE restaurant_id = :r))"
+            " RETURNING id, name, sort_order"
+        ),
+        {"r": restaurant_id, "n": name},
+    )
+    return dict(row.mappings().one())
+
+
 # ---------- customer menu (C10) ----------
 async def menu_categories(db: AsyncSession, restaurant_id: UUID) -> list[dict]:
     rows = await db.execute(

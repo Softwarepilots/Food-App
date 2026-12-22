@@ -24,6 +24,9 @@ class DeliveryOrderCard extends StatelessWidget {
   /// Opens the D10 map; shown only for an active delivery.
   final VoidCallback? onShowMap;
 
+  /// Opens the chat with the customer (#75); shown on My Deliveries.
+  final VoidCallback? onChat;
+
   const DeliveryOrderCard({
     super.key,
     required this.order,
@@ -32,6 +35,7 @@ class DeliveryOrderCard extends StatelessWidget {
     this.isUpdating = false,
     this.showCustomerInfo = false,
     this.onShowMap,
+    this.onChat,
   });
 
   Color get _statusColor {
@@ -188,15 +192,29 @@ class DeliveryOrderCard extends StatelessWidget {
               ),
             ],
           ),
-          if (onShowMap != null) ...[
+          if (onShowMap != null || onChat != null) ...[
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: onShowMap,
-                icon: const Icon(Icons.map_outlined),
-                label: const Text('Map'),
-              ),
+            Row(
+              children: [
+                if (onShowMap != null)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onShowMap,
+                      icon: const Icon(Icons.map_outlined),
+                      label: const Text('Map'),
+                    ),
+                  ),
+                if (onShowMap != null && onChat != null)
+                  const SizedBox(width: 8),
+                if (onChat != null)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onChat,
+                      icon: const Icon(Icons.chat_bubble_outline),
+                      label: const Text('Chat'),
+                    ),
+                  ),
+              ],
             ),
           ],
           if (actionLabel != null) ...[

@@ -5,6 +5,10 @@ class AppConstants {
   static const Duration splashMinDuration = Duration(milliseconds: 2500);
 
   static const String appName = 'Garuda';
+
+  /// Customers sign in with Indian mobile numbers only: the login field shows this fixed
+  /// prefix and takes the 10 digits after it.
+  static const String phoneCountryCode = '+91';
   static const String appTagline = 'Good Food. Fast. For You.';
   static const String cityTagline = 'Karaikal First. Always.';
   static const int defaultPageSize = 20;
@@ -15,6 +19,13 @@ class AppConstants {
   /// C14 live map (#71): the rider shares a point every ~5 s, so 10 s keeps the pin fresh
   /// without polling harder than the rider updates.
   static const Duration trackingPollInterval = Duration(seconds: 10);
+
+  /// Chat with the delivery partner (#75): polled while the chat screen is open and the
+  /// chat is still open. Short, so a reply shows up within a few seconds.
+  static const Duration chatPollInterval = Duration(seconds: 4);
+
+  /// Matches the order_messages.body CHECK on the server.
+  static const int chatMessageMaxLength = 500;
 
   /// OpenStreetMap tiles. Their usage policy needs an identifying user agent and the
   /// "© OpenStreetMap contributors" credit on the map.

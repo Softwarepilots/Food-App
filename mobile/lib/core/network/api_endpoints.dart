@@ -54,6 +54,9 @@ class ApiEndpoints {
   /// #71 GET - restaurant, drop-off and live rider pins for the C14 map.
   static String orderTracking(String id) => '/orders/$id/tracking/';
 
+  /// #75 GET (thread, `?after=` to poll) / #76 POST - chat with the delivery partner.
+  static String orderMessages(String id) => '/orders/$id/messages/';
+
   // Payments, customer side (#67, #68)
   static String paymentCreate(String orderId) => '/payments/$orderId/create/';
   static String paymentConfirm(String orderId) => '/payments/$orderId/confirm/';

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/providers/auth_provider.dart';
+import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -41,7 +42,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       final currentPath = state.matchedLocation;
-      final isAuthRoute = currentPath == RoutePaths.login || currentPath == RoutePaths.register;
+      final isAuthRoute = currentPath == RoutePaths.login || currentPath == RoutePaths.register || currentPath == RoutePaths.forgotPassword;
 
       if (authState.status == AuthStatus.unknown) {
         return currentPath == RoutePaths.splash ? null : RoutePaths.splash;
@@ -72,6 +73,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: RoutePaths.splash, builder: (context, state) => const SplashScreen()),
       GoRoute(path: RoutePaths.login, builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: RoutePaths.forgotPassword,
+        builder: (context, state) => ForgotPasswordScreen(initialEmail: state.extra as String?),
+      ),
       GoRoute(path: RoutePaths.register, builder: (context, state) => const RegisterScreen()),
       GoRoute(path: RoutePaths.setup, builder: (context, state) => const RestaurantSetupScreen()),
       GoRoute(

@@ -9,6 +9,7 @@ from app.modules.auth import service
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
     FirebaseAuthIn,
+    ForgotPasswordIn,
     LoginIn,
     MeUpdateIn,
     Msg91AuthIn,
@@ -17,6 +18,7 @@ from app.modules.auth.schemas import (
     OtpVerifyIn,
     RefreshIn,
     RegisterIn,
+    ResetPasswordIn,
     UserOut,
 )
 
@@ -67,6 +69,25 @@ async def register(body: RegisterIn, db: AsyncSession = Depends(get_db)):
 @router.post("/login/", dependencies=[Depends(limit_by_ip("login", 10, 60))])
 async def login(body: LoginIn, db: AsyncSession = Depends(get_db), redis: Redis = Depends(get_redis)):
     return ok(await service.login(db, redis, body))
+
+
+@router.post("/password/forgot/", dependencies=[Depends(limit_by_ip("pwreset", 10, 3600))])
+async def forgot_password(
+    body: ForgotPasswordIn, db: AsyncSession = Depends(get_db), redis: Redis = Depends(get_redis)
+):
+    """#77: partner/admin "Forgot password?": emails a 6-digit code (10 min). Always 200 with
+    `null`, whether or not the email has an account."""
+    await service.forgot_password(db, redis, body)
+    return ok(None)
+
+
+@router.post("/password/reset/", dependencies=[Depends(limit_by_ip("pwreset-verify", 30, 3600))])
+async def reset_password(
+    body: ResetPasswordIn, db: AsyncSession = Depends(get_db), redis: Redis = Depends(get_redis)
+):
+    """#78: the emailed code + a new password. Signs the account out on every device."""
+    await service.reset_password(db, redis, body)
+    return ok(None)
 
 
 @router.post("/token/refresh/", dependencies=[Depends(limit_by_ip("refresh", 30, 60))])

@@ -184,6 +184,42 @@ class CategoryOut(BaseModel):
     icon_url: str | None
 
 
+class AdminCategoryOut(CategoryOut):
+    """#86/#87 row: `selected` = this restaurant is linked to the category."""
+
+    selected: bool
+
+
+CategoryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class HomeCategoryOut(CategoryOut):
+    """#88-#92 admin row: a Home category with its order and how many restaurants an admin linked."""
+
+    sort_order: int
+    restaurant_count: int
+
+
+class HomeCategoryIn(BaseModel):
+    """#89. The slug is derived from the name."""
+
+    name: CategoryName
+    sort_order: int | None = Field(default=None, ge=0, le=1000)
+
+
+class HomeCategoryPatch(BaseModel):
+    """#90. Only sent fields change; the slug stays (links and filters use it)."""
+
+    name: CategoryName | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=1000)
+
+
+class RestaurantCategoriesIn(BaseModel):
+    """#87: the full set of categories for the restaurant (replaces the old set)."""
+
+    category_ids: list[UUID] = Field(default_factory=list, max_length=20)
+
+
 class RestaurantImageOut(BaseModel):
     id: UUID
     image_url: str

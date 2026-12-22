@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/providers/auth_provider.dart';
+import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/banners/presentation/screens/banners_screen.dart';
+import '../../features/food_menus/presentation/screens/food_menus_screen.dart';
+import '../../features/home_categories/presentation/screens/home_categories_screen.dart';
 import '../../features/coupons/presentation/screens/coupons_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_home_screen.dart';
 import '../../features/delivery_partners/presentation/screens/delivery_partners_screen.dart';
@@ -34,7 +37,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       final currentPath = state.matchedLocation;
-      final isAuthRoute = currentPath == RoutePaths.login;
+      final isAuthRoute = currentPath == RoutePaths.login || currentPath == RoutePaths.forgotPassword;
 
       if (authState.status == AuthStatus.unknown) {
         return currentPath == RoutePaths.splash ? null : RoutePaths.splash;
@@ -53,6 +56,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: RoutePaths.splash, builder: (context, state) => const SplashScreen()),
       GoRoute(path: RoutePaths.login, builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: RoutePaths.forgotPassword,
+        builder: (context, state) => ForgotPasswordScreen(initialEmail: state.extra as String?),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
         branches: [
@@ -64,6 +71,18 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.coupons, builder: (context, state) => const CouponsScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.banners, builder: (context, state) => const BannersScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.gigs, builder: (context, state) => const GigsScreen())]),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: RoutePaths.foodMenus,
+                builder: (context, state) => FoodMenusScreen(
+                  key: ValueKey(state.uri.queryParameters['restaurant']),
+                  restaurantId: state.uri.queryParameters['restaurant'],
+                ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.homeCategories, builder: (context, state) => const HomeCategoriesScreen())]),
         ],
       ),
     ],

@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -67,11 +68,10 @@ class MenuListScreen extends ConsumerWidget {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(
                     children: [
-                      AppNetworkImage(
-                        url: food.imageUrl,
-                        width: 56,
-                        height: 56,
-                        borderRadius: BorderRadius.circular(10),
+                      _DishPhoto(
+                        restaurantId: restaurant.id,
+                        foodId: food.id,
+                        imageUrl: food.imageUrl,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -116,6 +116,103 @@ class MenuListScreen extends ConsumerWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Dish thumbnail; tap to add or replace the photo (#85).
+class _DishPhoto extends ConsumerStatefulWidget {
+  const _DishPhoto({
+    required this.restaurantId,
+    required this.foodId,
+    required this.imageUrl,
+  });
+
+  final String restaurantId;
+  final String foodId;
+  final String imageUrl;
+
+  @override
+  ConsumerState<_DishPhoto> createState() => _DishPhotoState();
+}
+
+class _DishPhotoState extends ConsumerState<_DishPhoto> {
+  bool _uploading = false;
+
+  Future<void> _pickAndUpload() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.image,
+      withData: true,
+    );
+    final file = result?.files.single;
+    if (file == null || file.bytes == null) return;
+    setState(() => _uploading = true);
+    try {
+      await ref
+          .read(menuProvider(widget.restaurantId).notifier)
+          .uploadImage(widget.foodId, file.bytes!, file.name);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(Failure.fromException(e).message)));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(10);
+    final hasPhoto = widget.imageUrl.isNotEmpty;
+    return Tooltip(
+      message: hasPhoto ? 'Change photo' : 'Add photo',
+      child: InkWell(
+        onTap: _uploading ? null : _pickAndUpload,
+        borderRadius: radius,
+        child: SizedBox(
+          width: 56,
+          height: 56,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (hasPhoto)
+                AppNetworkImage(
+                  url: widget.imageUrl,
+                  width: 56,
+                  height: 56,
+                  borderRadius: radius,
+                )
+              else
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.divider,
+                    borderRadius: radius,
+                  ),
+                  child: const Icon(
+                    Icons.add_a_photo_outlined,
+                    color: AppColors.textSecondary,
+                    size: 22,
+                  ),
+                ),
+              if (_uploading)
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.surface.withValues(alpha: 0.7),
+                    borderRadius: radius,
+                  ),
+                  child: const Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -149,21 +149,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
               ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Text("What's on your mind?", style: AppTextStyles.titleLarge),
-                ),
-              ),
+              // The whole section (heading included) only shows once #14 returns categories;
+              // an empty list or a failed load hides it rather than leaving a bare heading.
               SliverToBoxAdapter(
                 child: categoriesAsync.when(
                   loading: () => const SizedBox(height: 100, child: LoadingIndicator(size: 24)),
                   error: (error, _) => const SizedBox.shrink(),
-                  data: (categories) => CategoryChipList(
-                    categories: categories,
-                    selectedSlug: listState.filters.category,
-                    onTap: (category) => _toggleCategory(category.slug),
-                  ),
+                  data: (categories) => categories.isEmpty
+                      ? const SizedBox.shrink()
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                              child: Text("What's on your mind?", style: AppTextStyles.titleLarge),
+                            ),
+                            CategoryChipList(
+                              categories: categories,
+                              selectedSlug: listState.filters.category,
+                              onTap: (category) => _toggleCategory(category.slug),
+                            ),
+                          ],
+                        ),
                 ),
               ),
               SliverToBoxAdapter(

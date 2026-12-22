@@ -22,6 +22,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isSubmitting = false;
+  bool _hidePassword = true;
   Map<String, dynamic> _fieldErrors = const {};
 
   @override
@@ -91,9 +92,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 const SizedBox(height: 28),
                 TextFormField(
                   controller: _fullNameController,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Full name is required'
-                      : null,
+                  validator: (v) =>
+                      Validators.fullName(v) ?? _serverError('full_name'),
                   decoration: const InputDecoration(
                     labelText: 'Your full name',
                     prefixIcon: Icon(Icons.person_outline, size: 20),
@@ -103,9 +103,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 TextFormField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Email is required'
-                      : _serverError('email'),
+                  validator: (v) =>
+                      Validators.email(v) ?? _serverError('email'),
                   decoration: const InputDecoration(
                     labelText: 'Email',
                     prefixIcon: Icon(Icons.email_outlined, size: 20),
@@ -126,14 +125,24 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _passwordController,
-                  obscureText: true,
-                  validator: (v) => (v == null || v.length < 8)
-                      ? 'Password must be at least 8 characters'
-                      : null,
+                  obscureText: _hidePassword,
+                  validator: (v) =>
+                      Validators.newPassword(v) ?? _serverError('password'),
                   onFieldSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Password',
-                    prefixIcon: Icon(Icons.lock_outline, size: 20),
+                    prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                    suffixIcon: IconButton(
+                      tooltip: _hidePassword ? 'Show password' : 'Hide password',
+                      icon: Icon(
+                        _hidePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 20,
+                      ),
+                      onPressed: () =>
+                          setState(() => _hidePassword = !_hidePassword),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 24),

@@ -25,6 +25,33 @@ class AuthRemoteDataSource {
   });
 
   /// #6 POST /auth/logout/ `{ refresh }`: revokes this device's refresh token.
+  /// #77 POST /auth/password/forgot/ → always `null`. Emails a 6-digit code when the email
+  /// belongs to an active admin account; the answer is the same either way.
+  Future<void> forgotPassword(String email) => apiCall(() async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.forgotPassword,
+      data: {'email': email.trim(), 'role': 'admin'},
+    );
+  });
+
+  /// #78 POST /auth/password/reset/ → `null`. A wrong or expired code is a 400 with a `code`
+  /// field error; success signs the account out on every device.
+  Future<void> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) => apiCall(() async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.resetPassword,
+      data: {
+        'email': email.trim(),
+        'code': code.trim(),
+        'new_password': newPassword,
+        'role': 'admin',
+      },
+    );
+  });
+
   Future<void> logout(String refreshToken) => apiCall(() async {
     await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.logout,

@@ -17,6 +17,10 @@ class ApiEndpoints {
 
   // Auth (#4, #5, #6, #7). Admins are never self-registered, so there is no register path.
   static const String login = '/auth/login/';
+
+  /// #77 / #78 - Forgot password: email a 6-digit code, then reset with it (no token).
+  static const String forgotPassword = '/auth/password/forgot/';
+  static const String resetPassword = '/auth/password/reset/';
   static const String tokenRefresh = '/auth/token/refresh/';
   static const String logout = '/auth/logout/';
   static const String me = '/auth/me/';
@@ -66,6 +70,20 @@ class ApiEndpoints {
   static const String createCoupon = '/coupons/admin/';
   static String adminCoupon(String id) => '/coupons/admin/$id/';
 
+  // Home categories ("What's on your mind?") CRUD + photo (#88-#92)
+  static const String homeCategories = '/restaurants/admin/categories/';
+  static String homeCategory(String id) => '/restaurants/admin/categories/$id/';
+  static String homeCategoryImage(String id) => '/restaurants/admin/categories/$id/image/';
+
+  // Home categories a restaurant appears under (#86 GET, #87 PUT)
+  static String restaurantCategories(String restaurantId) => '/restaurants/admin/$restaurantId/categories/';
+
+  // Food menus: admin menu editor (#79-#84)
+  static String adminMenu(String restaurantId) => '/menu/admin/restaurants/$restaurantId/foods/';
+  static String adminMenuCategories(String restaurantId) => '/menu/admin/restaurants/$restaurantId/categories/';
+  static String adminFood(String foodId) => '/menu/admin/foods/$foodId/';
+  static String adminFoodImage(String foodId) => '/menu/admin/foods/$foodId/image/';
+
   // Banners admin CRUD (#59-#62) and image upload (#65)
   static const String adminBanners = '/banners/admin/all/';
   static const String createBanner = '/banners/admin/';
@@ -74,5 +92,5 @@ class ApiEndpoints {
 
   /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
   /// not an expired session, so the interceptor must not try to refresh.
-  static const Set<String> public = {login, tokenRefresh};
+  static const Set<String> public = {login, tokenRefresh, forgotPassword, resetPassword};
 }

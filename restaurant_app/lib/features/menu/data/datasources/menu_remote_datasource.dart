@@ -56,4 +56,34 @@ class MenuRemoteDataSource {
     );
     return FoodModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
+
+  /// #85 POST /menu/restaurants/{id}/foods/{foodId}/image/ (multipart `file`) → the dish with
+  /// its new `image_url`. PNG/JPEG/WEBP/GIF up to 5 MB; a dish not in this restaurant gives 404.
+  Future<FoodModel> uploadImage({
+    required String restaurantId,
+    required String foodId,
+    required List<int> bytes,
+    required String filename,
+  }) => apiCall(() async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(
+        bytes,
+        filename: filename,
+        contentType: DioMediaType.parse(_imageType(filename)),
+      ),
+    });
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.foodImage(restaurantId, foodId),
+      data: form,
+    );
+    return FoodModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  static String _imageType(String filename) =>
+      switch (filename.split('.').last.toLowerCase()) {
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        'gif' => 'image/gif',
+        _ => 'image/jpeg',
+      };
 }

@@ -11,6 +11,7 @@ from app.modules.orders import service
 from app.modules.orders.schemas import (
     OrderCancelIn,
     OrderCreateIn,
+    OrderMessageIn,
     OrderReviewIn,
     OrderStatusName,
     OrderStatusPatch,
@@ -111,6 +112,33 @@ async def order_tracking(
     """#71: C14 / D10 tracking map: restaurant, drop-off and the rider's latest point (only while
     out for delivery). The order's customer or its assigned rider; anyone else 404. Polled."""
     return ok(await service.tracking(db, user, order_id))
+
+
+@router.get("/orders/{order_id}/messages/")
+async def order_messages(
+    order_id: UUID,
+    after: UUID | None = None,
+    user: User = Depends(tracker_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#75: C14 / D9 chat between the order's customer and its assigned rider, oldest first.
+    `after` = the last message id the app has, so polls return only new ones. Anyone else 404."""
+    return ok(await service.chat(db, user, order_id, after))
+
+
+@router.post(
+    "/orders/{order_id}/messages/",
+    status_code=201,
+    dependencies=[Depends(limit_by_ip("order_message", 30, 60))],
+)
+async def send_order_message(
+    order_id: UUID,
+    body: OrderMessageIn,
+    user: User = Depends(tracker_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#76: send a chat message while a rider is assigned and the order isn't finished (else 409)."""
+    return ok(await service.send_message(db, user, order_id, body))
 
 
 @router.post("/orders/{order_id}/cancel/")

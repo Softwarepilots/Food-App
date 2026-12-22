@@ -11,6 +11,7 @@ import '../../features/checkout/presentation/screens/checkout_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/menu/data/models/food_model.dart';
 import '../../features/menu/presentation/screens/food_details_screen.dart';
+import '../../features/orders/presentation/screens/order_chat_screen.dart';
 import '../../features/orders/presentation/screens/order_detail_screen.dart';
 import '../../features/orders/presentation/screens/order_list_screen.dart';
 import '../../features/profile/presentation/screens/address_list_screen.dart';
@@ -155,6 +156,13 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: '${RoutePaths.orders}/:id',
         builder: (context, state) =>
             OrderDetailScreen(orderId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '${RoutePaths.orders}/:id/chat',
+        builder: (context, state) => OrderChatScreen(
+          orderId: state.pathParameters['id']!,
+          partnerName: state.extra as String?,
+        ),
       ),
       GoRoute(
         path: RoutePaths.editProfile,

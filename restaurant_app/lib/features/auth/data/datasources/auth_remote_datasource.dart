@@ -61,6 +61,33 @@ class AuthRemoteDataSource {
   /// The server stamps `refresh_tokens.revoked_at` on this device's token only, so the
   /// owner's other devices stay signed in. Needs the Bearer access token too: the server
   /// only revokes a refresh token that belongs to the signed-in user.
+  /// #77 POST /auth/password/forgot/ → always `null`. Emails a 6-digit code when the email
+  /// belongs to an active restaurant_owner account; the answer is the same either way.
+  Future<void> forgotPassword(String email) => apiCall(() async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.forgotPassword,
+      data: {'email': email.trim(), 'role': 'restaurant_owner'},
+    );
+  });
+
+  /// #78 POST /auth/password/reset/ → `null`. A wrong or expired code is a 400 with a `code`
+  /// field error; success signs the account out on every device.
+  Future<void> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) => apiCall(() async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.resetPassword,
+      data: {
+        'email': email.trim(),
+        'code': code.trim(),
+        'new_password': newPassword,
+        'role': 'restaurant_owner',
+      },
+    );
+  });
+
   Future<void> logout(String refreshToken) => apiCall(() async {
     await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.logout,

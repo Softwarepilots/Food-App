@@ -76,6 +76,26 @@ class MenuNotifier extends FamilyAsyncNotifier<List<FoodModel>, String> {
     final current = state.value ?? [];
     state = AsyncValue.data([...current, created]);
   }
+
+  /// #85: uploads a dish photo and swaps the returned dish into the list.
+  Future<void> uploadImage(
+    String foodId,
+    List<int> bytes,
+    String filename,
+  ) async {
+    final updated = await ref
+        .read(menuRemoteDataSourceProvider)
+        .uploadImage(
+          restaurantId: arg,
+          foodId: foodId,
+          bytes: bytes,
+          filename: filename,
+        );
+    final current = state.value ?? [];
+    state = AsyncValue.data([
+      for (final food in current) food.id == updated.id ? updated : food,
+    ]);
+  }
 }
 
 final menuProvider =

@@ -1,4 +1,5 @@
 import '../../../../core/network/api_response.dart';
+import '../../data/models/order_message_model.dart';
 import '../../data/models/order_model.dart';
 import '../../data/models/order_tracking_model.dart';
 
@@ -17,6 +18,10 @@ abstract class OrderRepository {
   Future<OrderModel> getOrderDetail(String id);
 
   Future<OrderTrackingModel> getTracking(String id);
+
+  Future<OrderChatModel> getChat(String id, {String? after});
+
+  Future<OrderMessageModel> sendMessage(String id, String body);
 
   Future<OrderModel> cancelOrder(String id, {String? reason});
 

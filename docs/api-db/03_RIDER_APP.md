@@ -42,8 +42,7 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 ## D2 · Login and D3 · Register
 
 These are the same as Restaurant R2 and R3, with `"role":"delivery_partner"`. Differences:
-- Login's email has no format check.
-- Register's phone has no format check in the app (the DB regex still applies).
+- Same validation as R2/R3 (email format, password 8–128 on Register, name, phone), the 👁 show/hide on passwords, and the same **Forgot password?** → Reset password flow (#77/#78, `"role":"delivery_partner"`).
 - Register leads to **Rider Setup**.
 
 | Item | Login (#4) | Register (#3) |
@@ -157,9 +156,9 @@ Tabs: Available `/available`, Gigs `/gigs`, Deliveries `/deliveries`, Profile `/
 |---|---|---|
 | 1 | Screen | MyDeliveriesScreen, `/deliveries` |
 | 2 | Purpose | Finish active deliveries; see history |
-| 3 | Layout | Tabs **Active** / **History**. Cards include the customer's name and phone, a 📞 button (`tel:`) and, on Active, **Mark delivered**.; **Map** (D10) while out for delivery |
+| 3 | Layout | Tabs **Active** / **History**. Cards include the customer's name and phone, a 📞 button (`tel:`) and, on Active, **Mark delivered**.; **Map** (D10) while out for delivery; **Chat** with the customer (`/deliveries/{id}/chat`: bubbles, quick replies "I'm on my way" / "I've arrived" / "Please come to the gate" / "Can't find the address, please call me", read-only after delivery) |
 | 4 | User actions | Call the customer; Mark delivered (no confirmation); refresh |
-| 5–6 | API | **GET** `/delivery/orders/mine/` (#42); **POST** `/delivery/orders/{id}/deliver/` (#43) |
+| 5–6 | API | **GET** `/delivery/orders/mine/` (#42); **POST** `/delivery/orders/{id}/deliver/` (#43); Chat: **GET** `/orders/{id}/messages/?after=` (#75) every 4 s while open, **POST** `/orders/{id}/messages/` (#76) |
 | 7 | Request | No body |
 | 8 | Response | `Order` with `"status":"delivered","payment_status":"paid"` |
 | 9 | Backend | **#42:** `orders WHERE delivery_partner_id=caller ORDER BY created_at DESC` (`orders_partner_idx`) + customer. **#43 (one transaction):** `SET LOCAL app.user_id` → `UPDATE orders SET status='delivered', payment_status = CASE WHEN payment_method='cod' THEN 'paid' ELSE payment_status END WHERE id AND delivery_partner_id=caller` → the trigger stamps `delivered_at` and logs → `UPDATE delivery_partners SET total_deliveries=total_deliveries+1, status='online'` |

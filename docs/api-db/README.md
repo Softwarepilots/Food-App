@@ -116,6 +116,8 @@ R = restaurant, D = rider, A = admin.
 | 7 | GET | `/auth/me/` | all | — | `User` |
 | 8 | PATCH | `/auth/me/` | C | `{ "full_name", "phone_number", "otp"? }` | `User`. A **different** `phone_number` needs `otp`: the code #1 sent to the new number (checked like #2: attempts, expiry, single use). Missing → 400 `details.otp`; number taken → 400 `details.phone_number`. |
 | 66 | POST | `/auth/firebase/` | C | `{ "id_token", "full_name"? }` | `{ "user": User, "access", "refresh" }`. Customer login/registration: the app signs in with the Firebase Phone Auth SDK client-side (SMS send+verify happens entirely on-device), then exchanges the resulting Firebase ID token here. The server verifies the token (`firebase-admin`), reads the `phone_number` claim, and creates/finds the `users` row — same shape and same JWT issuance as the old #2. `full_name` only matters for a brand-new number. Invalid/expired/revoked token → 401 `not_authenticated`. |
+| 77 | POST | `/auth/password/forgot/` | R, D, A | `{ "email", "role"? }` | `null`, always (never reveals whether the email has an account). An active partner/admin account (matching `role` when sent) gets a 6-digit code by email (Resend), valid 10 min, stored hashed in Redis (no table); a new request replaces the old code. Limits: 10/h per IP, 3 per 15 min per email, fail closed without Redis. Without `RESEND_API_KEY` the code is logged as `DEV password reset code for <email>: <code>` (non-production only) |
+| 78 | POST | `/auth/password/reset/` | R, D, A | `{ "email", "code": "123456", "new_password" (8–128), "role"? }` | `null`. Wrong code → 400 with `details.code`; 5 wrong tries kill the code; expired/unknown → 400. Success sets the password and revokes every refresh token (signed out everywhere); the code works once |
 
 `User` = `{ id, email, phone_number, full_name, role, profile_image_url, is_phone_verified, is_email_verified, is_active, created_at }`
 
@@ -135,7 +137,7 @@ R = restaurant, D = rider, A = admin.
 | # | Method | Endpoint | Request | Response `data` |
 |---|---|---|---|---|
 | 13 | GET | `/restaurants/` | `?page&search&category&cuisine&city&lat&lng&only_open&veg` | `RestaurantCard[]` + `meta` |
-| 14 | GET | `/restaurants/categories/` | — | `[{ id, slug, name, icon_url }]` |
+| 14 | GET | `/restaurants/categories/` | — | `[{ id, slug, name, icon_url }]`: every category (seeded by migration 0007), always shown. #13's `?category=<slug>` matches restaurants an admin linked via #87 **or** with a dish name / cuisine tag containing one of the category's keywords (`CATEGORY_KEYWORDS` in `modules/restaurants/service.py`, e.g. `tiffin` → dosa, idli, pongal, poori…) |
 | 15 | GET | `/restaurants/{id}/` | — | `RestaurantCard` + `business_hours[]`, `description`, `delivery_radius_km` |
 | 16 | GET | `/restaurants/favorites/` | — | `RestaurantCard[]` |
 | 17 | POST | `/restaurants/{id}/favorite/` | — | `{ "is_favorite": true }` |
@@ -152,6 +154,15 @@ R = restaurant, D = rider, A = admin.
 | 21 | GET | `/menu/restaurants/{id}/foods/` | R | — | `Food[]` (owner view) |
 | 22 | POST | `/menu/restaurants/{id}/foods/` | R | `{ name, base_price, food_type }` | `Food` |
 | 23 | PATCH | `/menu/restaurants/{id}/foods/{foodId}/availability/` | R | `{ "is_available": false }` | `Food` |
+| 85 | POST | `/menu/restaurants/{id}/foods/{foodId}/image/` | R | multipart `file` (PNG/JPEG/WEBP/GIF, ≤5 MB) | `Food` (owner view) with the new `image_url`. Uploads to Supabase Storage's public `foods` bucket (`<restaurant_id>/<food_id>-<random>.<ext>`, auto-created on first use). Another owner's restaurant or a dish not in it → 404 |
+| 79 | GET | `/menu/admin/restaurants/{id}/foods/` | A | — | `AdminMenu` = `{ restaurant_id, restaurant_name, categories:[{ id, name, sort_order }], foods: AdminFood[] }`. Any restaurant, any approval status; every dish, available or not |
+| 80 | POST | `/menu/admin/restaurants/{id}/foods/` | A | `{ name, base_price, discount_amount?=0, gst_rate?=5, food_type?="veg", description?, category_id?, is_available?=true, is_bestseller?=false }` | `AdminFood` (201). `discount_amount < base_price`, `gst_rate` 0–28, `category_id` must belong to the restaurant (else 400 `details.category_id`). Audited (`food.create`) |
+| 81 | PATCH | `/menu/admin/foods/{foodId}/` | A | any of #80's fields plus `is_in_stock`; `category_id: null` removes the category | `AdminFood`. Only sent fields change; the discount must stay below the (new or saved) price (400 `details.discount_amount`). Audited (`food.update`, old and new values) |
+| 82 | DELETE | `/menu/admin/foods/{foodId}/` | A | — | `null`. Hard delete; variants, add-ons and dish reviews cascade, past `order_items` keep their copied name/price (`food_id` → NULL). Audited (`food.delete`) |
+| 83 | POST | `/menu/admin/foods/{foodId}/image/` | A | multipart `file` (PNG/JPEG/WEBP/GIF, ≤5 MB) | `AdminFood` with the new `image_url` (same bucket and path scheme as #85). Audited (`food.image`, old and new URL) |
+| 84 | POST | `/menu/admin/restaurants/{id}/categories/` | A | `{ name }` (1–100 chars) | `{ id, name, sort_order }` (201), appended last. Same name (case-insensitive) in the restaurant → 409. Audited (`menu_category.create`) |
+
+`AdminFood` = `{ id, restaurant_id, category_id, name, description, image_url, food_type, base_price, discount_amount, gst_rate, is_available, is_in_stock, is_bestseller, sort_order, average_rating, total_reviews, updated_at }`. Replaced photos stay in storage (`# ponytail:` cleanup job if it grows).
 
 `Food` = `{ id, name, description, image_url, primary_image_url, food_type, base_price, gst_rate, pricing:{ unit_price, discount_amount, price_after_discount, gst_rate, gst_amount, final_price }, is_available, is_in_stock, is_bestseller, is_orderable, calories, preparation_time_minutes, average_rating, total_reviews, variants:[{ id, name, price, is_default, is_available, is_in_stock, is_orderable }], addons:[{ id, name, price, is_available, max_quantity }] }`
 
@@ -166,6 +177,8 @@ R = restaurant, D = rider, A = admin.
 | 28 | POST | `/orders/{id}/review/` | C | `{ rating, delivery_rating?, comment? }` | `null` |
 | 29 | GET | `/orders/restaurant-orders/` | R | `?page&page_size` (the app asks for 100) | `Order[]` + `meta` (with `customer_name`, `customer_phone`, `accept_deadline`) |
 | 71 | GET | `/orders/{id}/tracking/` | C, D | — | `OrderTracking`. The order's customer or its assigned rider; anyone else → 404. Polled by C14 every 10 s while out for delivery |
+| 75 | GET | `/orders/{id}/messages/` | C, D | `?after=<message id>` (optional polling cursor) | `OrderChat`. Chat between the order's customer and its assigned rider; anyone else → 404 (other roles 403). Oldest first, max 200 per call; polled every 4 s while `can_send` |
+| 76 | POST | `/orders/{id}/messages/` | C, D | `{ "body": "…" }` (1–500 chars after trimming) | `OrderMessage` (201). Only while a rider is assigned and the order is `ready_for_pickup`/`out_for_delivery`, else 409 `conflict`. Rate limit 30/min per IP. Pushes `{ "type": "chat_message", id }` on `/ws/orders/{id}` after commit |
 | 30 | PATCH | `/orders/{id}/status/` | R | `{ "status": "accepted", "prep_time_minutes": 20 }`; reject: `{ "status": "cancelled", "reason"? }` | `Order` |
 
 Place-order request (`POST /orders/`):
@@ -190,6 +203,7 @@ Place-order request (`POST /orders/`):
 
 `Order` = `{ id, order_number:"GRD-1001", restaurant_id, restaurant_name, restaurant_image_url, items:[{ id, food_name, variant_name, addon_names[], quantity, unit_price, line_total, notes }], delivery_address_text, status, payment_status, payment_method, subtotal, delivery_fee, tax_amount, discount_amount, coupon_code, total_amount, notes, created_at, accept_deadline, estimated_prep_minutes, estimated_delivery_at, delivery_partner_name, delivery_partner_phone, customer_name, customer_phone, review }`. `review` = `{ rating, delivery_rating, comment, updated_at }` once the customer has rated the order (#28), else `null`; C14 shows it instead of the rating form.
 `OrderTracking` (#71) = `{ order_id, status, restaurant:{ latitude, longitude }, delivery:{ latitude, longitude } | null, rider:{ latitude, longitude, heading, recorded_at } | null }`. Coordinates are decimal strings (numeric(9,6)). `delivery` is null for addresses saved without coordinates; `rider` is set only while `out_for_delivery` and after the rider's first #70 point. The same point is pushed live on `/ws/orders/{id}` as `{ "type": "rider_location", latitude, longitude, heading, recorded_at }`.
+`OrderChat` (#75) = `{ order_id, status, can_send, messages: OrderMessage[] }`; `OrderMessage` = `{ id, sender_role: "customer"|"delivery_partner", body, created_at, is_mine }`. `can_send` is false before a rider is assigned and once the order is delivered or cancelled; the history stays readable. `is_mine` is computed for the caller, so the apps never need their own user id. Table `order_messages` (migration 0006).
 
 ### 2.6 Restaurant management (partner)
 
@@ -253,6 +267,13 @@ Place-order request (`POST /orders/`):
 | 61 | GET | `/delivery/admin/partners/{id}/documents/` | — | `RiderKyc` = `{ license_number, account_number, ifsc_code, documents: [RiderDocument + file_url, download_url] }`. Links last 5 minutes; bank fields are `null` when never given; no profile → 404 |
 | 52 | GET | `/orders/admin/all/` | `?status&page&page_size` | `[{ id, order_number, restaurant_name, customer_name, status, total_amount, created_at }]` + `meta` |
 | 63 | PATCH | `/restaurants/{id}/commission/` | `{ "commission_rate_percent": 12.5 }` | admin-restaurant row (#45), with the new rate |
+| 86 | GET | `/restaurants/admin/{id}/categories/` | — | `[{ id, slug, name, icon_url, selected }]`: every Home category, `selected` when this restaurant is linked. Unknown restaurant → 404 |
+| 87 | PUT | `/restaurants/admin/{id}/categories/` | `{ "category_ids": [uuid, …] }` (≤20, duplicates ignored, `[]` clears) | Same shape as #86, after replacing the restaurant's `restaurant_category_links`. Unknown id → 400 `details.category_ids`. Audited (`restaurant.categories`, old/new slugs) |
+| 88 | GET | `/restaurants/admin/categories/` | — | `HomeCategory[]` = `[{ id, slug, name, icon_url, sort_order, restaurant_count }]` in display order (`restaurant_count` = admin links via #87) |
+| 89 | POST | `/restaurants/admin/categories/` | `{ name (1–60), sort_order? (0–1000, default last) }` | `HomeCategory` (201). Slug derived from the name; a name whose slug exists → 409. Audited (`category.create`) |
+| 90 | PATCH | `/restaurants/admin/categories/{id}/` | `{ name?, sort_order? }` | `HomeCategory`. The slug never changes (filters and links use it). Audited (`category.update`) |
+| 91 | DELETE | `/restaurants/admin/categories/{id}/` | — | `null`. Restaurant links cascade; restaurants and dishes are untouched. Audited (`category.delete`) |
+| 92 | POST | `/restaurants/admin/categories/{id}/image/` | multipart `file` (PNG/JPEG/WEBP/GIF, ≤5 MB) | `HomeCategory` with the new `icon_url` (public Supabase Storage `categories` bucket, `<slug>-<random>.<ext>`, auto-created). This is the photo customers see on #14. Audited (`category.image`) |
 | 64 | GET | `/restaurants/admin/top/` | `?limit` | `TopRestaurant[]` (see §2.6) |
 | 55 | GET | `/restaurants/admin/{id}/documents/` | — | `RestaurantDocument[]` of any restaurant (empty when nothing was uploaded; unknown id → 404) |
 | 56 | POST | `/restaurants/admin/{id}/documents/{documentId}/approve/` | `{ "updated_at": "<as received>" }` | `RestaurantDocument`. Replaced since it was loaded, or already approved → 409 |
@@ -328,6 +349,7 @@ What each table is, who writes it, and which endpoints touch it.
 | `food_reviews` | Per-dish reviews | none (no UI writes them) | 20 |
 | `delivery_partners` | Rider profile, verification, status | 38, 39, 43 (`total_deliveries`), 51 | 26 (partner name), 37, 44, 50 |
 | `delivery_partner_locations` | Rider's latest position (one row per rider, upserted) | #70 writes, #71 reads | D7 sharing, C14 / D7 maps |
+| `order_messages` | Customer ↔ rider chat per order (immutable) | 76 | 75 |
 | `shifts`, `shift_bookings` | Gig slots and bookings (`booked_count` kept by trigger) | P3, P4 | P1, P2 |
 | `restaurant_today_stats` (view) | Partner dashboard figures | — | 33 |
 | `admin_dashboard_stats` (view) | The admin figures, plus all-time delivered revenue and commission | — | 44 |
@@ -366,7 +388,7 @@ What each table is, who writes it, and which endpoints touch it.
 | | C11 Food Details | 20 |
 | | C12 Checkout | 9, 24, 53, 54 (online only, best-effort) |
 | | C13 Add Address | 10 |
-| | C14 Order Detail | 26, 27, 28, 53, 54 (Complete/Retry Payment) |
+| | C14 Order Detail | 26, 27, 28, 53, 54 (Complete/Retry Payment), 71 (map), 75/76 (chat with the rider) |
 | | C15 Edit Profile | 8 |
 | | C16 Address List | 9, 11, 12 |
 | | C17 Favorites | 16, 18 |
@@ -376,7 +398,7 @@ What each table is, who writes it, and which endpoints touch it.
 | | R4 Setup | 32 |
 | | R6 Dashboard | 33, 34 |
 | | R7 Orders (+ R7a prep sheet) | 29, 30 |
-| | R8 Menu | 21, 23 |
+| | R8 Menu | 21, 23, 85 |
 | | R9 Add Dish | 22 |
 | | R10 Settings | 34, 6 |
 | | R11 Business Hours | 35, 36 |
@@ -386,17 +408,19 @@ What each table is, who writes it, and which endpoints touch it.
 | | D4 Rider Setup | 38 |
 | | D6 Available | 39, 40, 41 |
 | | D7 Gigs | P1, P2, P3, P4 |
-| | D8 Deliveries | 42, 43 |
+| | D8 Deliveries | 42, 43, 75/76 (chat with the customer) |
 | | D9 Profile | 37, 39, 6 |
 | Admin | A1 Splash | 7 |
 | | A2 Login | 4 |
 | | A4 Dashboard | 44, 64 |
-| | A5 Restaurants (+ reject dialog, commission edit) | 45, 46, 47, 63 |
+| | A5 Restaurants (+ reject dialog, commission edit, Home categories) | 45, 46, 47, 63, 86, 87 |
 | | A6 Users | 48, 49 |
 | | A7 Delivery | 50, 51 |
 | | A8 Orders | 52 |
 | | A9 Coupons | 53, 55, 56, 57 |
 | | A10 Banners | 58, 59, 60, 61, 62 |
+| | A12 Food Menus (+ Restaurants row "Menu" button) | 45, 79, 80, 81, 82, 83, 84, 86, 87 |
+| | A13 Home Categories | 88, 89, 90, 91, 92 |
 | | Rail · Log out | 6 |
 
 ---
@@ -413,6 +437,8 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 4 | POST login | users R U (`last_login_at`) · refresh_tokens I |
 | 5 | POST token/refresh | refresh_tokens R U (`revoked_at` on the old one) I (the new one) |
 | 6 | POST logout | refresh_tokens U (`revoked_at`) |
+| 77 | POST forgot password | users R (Redis holds the hashed code; no table) |
+| 78 | POST reset password | users U (`password_hash`) · refresh_tokens U (`revoked_at`, all of the user's) |
 | 7 | GET me | users R |
 | 8 | PATCH me | users U (`full_name`, `phone_number`) |
 | 9 | GET addresses | addresses R |
@@ -429,6 +455,13 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 21 | GET owner foods | foods R |
 | 22 | POST food | foods I |
 | 23 | PATCH availability | foods U (`is_available`) |
+| 85 | POST owner food image | restaurants R (ownership) · foods U (`image_url`); file in Supabase Storage `foods` bucket |
+| 79 | GET admin menu | restaurants R · menu_categories R · foods R |
+| 80 | POST admin food | restaurants R · menu_categories R · foods I · admin_audit_logs I |
+| 81 | PATCH admin food | foods U · menu_categories R · admin_audit_logs I |
+| 82 | DELETE admin food | foods D (cascades food_variants, food_addons, food_reviews; order_items.food_id → NULL) · admin_audit_logs I |
+| 83 | POST admin food image | foods U (`image_url`) · admin_audit_logs I; file in Supabase Storage `foods` bucket |
+| 84 | POST admin menu category | restaurants R · menu_categories I · admin_audit_logs I |
 | 24 | POST orders | restaurants R · business_hours R · addresses R · foods R · food_variants R · food_addons R · coupons R U (`FOR UPDATE`, `times_used` + 1, optional) · orders I · order_items I · order_item_addons I · order_status_history I (T) |
 | 25 | GET orders | orders R · order_items R · order_item_addons R · restaurants R · delivery_partners ⋈ users R |
 | 26 | GET order | as #25 + order_status_history R |
@@ -472,6 +505,13 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 61 | PATCH banner | banners U · admin_audit_logs I |
 | 62 | DELETE banner | banners D · admin_audit_logs I |
 | 63 | PATCH commission | restaurants U (`commission_rate_percent`) · admin_audit_logs I |
+| 86 | GET restaurant categories | restaurants R · restaurant_categories R · restaurant_category_links R |
+| 87 | PUT restaurant categories | restaurants R · restaurant_categories R · restaurant_category_links D + I · admin_audit_logs I |
+| 88 | GET home categories | restaurant_categories R · restaurant_category_links R (count) |
+| 89 | POST home category | restaurant_categories I · admin_audit_logs I |
+| 90 | PATCH home category | restaurant_categories U (`name`, `sort_order`) · admin_audit_logs I |
+| 91 | DELETE home category | restaurant_categories D (cascades restaurant_category_links) · admin_audit_logs I |
+| 92 | POST home category image | restaurant_categories U (`icon_url`) · admin_audit_logs I; file in Supabase Storage `categories` bucket |
 | 64 | GET admin top restaurants | restaurants R ⋈ users R (owner phone) ⋈ orders R (delivered count) |
 | 65 | POST banner image | no DB write — uploads to Supabase Storage, returns a `url` for #60/#61 |
 | 66 | POST firebase | users R I/U (`is_phone_verified`, `last_login_at`) · refresh_tokens I. No `otp_requests` row — Firebase verifies the SMS code itself. |
@@ -480,6 +520,8 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 70 | PUT rider location | orders R (the rider's `out_for_delivery` order) · delivery_partner_locations I/U (upsert on `partner_id`) |
 | 72 | PATCH restaurant location | restaurants U (`address_line`, `city`, `latitude`, `longitude`) |
 | 71 | GET order tracking | orders R · restaurants R (lat/lng) · delivery_partner_locations R (only while out for delivery) |
+| 75 | GET order chat | orders R (ownership) · order_messages R |
+| 76 | POST order message | orders R (ownership, status, rider) · order_messages I |
 | 69 | POST payments webhook | payment_webhook_events I (dedupe) · payments R U · orders U (`payment_status`) |
 | 73 | GET admin gigs | shifts R · shift_bookings R |
 | 74 | POST admin gig | shifts I · admin_audit_logs I |

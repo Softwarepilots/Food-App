@@ -5,6 +5,7 @@ import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/restaurant_admin_model.dart';
 import '../models/restaurant_document_model.dart';
+import '../models/restaurant_category_model.dart';
 
 class RestaurantAdminRemoteDataSource {
   RestaurantAdminRemoteDataSource(this._dio);
@@ -12,12 +13,14 @@ class RestaurantAdminRemoteDataSource {
   final Dio _dio;
 
   /// #45 GET /restaurants/admin/all/ `?approval_status` → first page, newest first.
+  /// `pageSize` (max 100) lets the Food Menus picker load a bigger first page.
   Future<PaginatedResult<RestaurantAdminModel>> getRestaurants({
     String? approvalStatus,
+    int? pageSize,
   }) => apiCall(() async {
     final res = await _dio.get<Map<String, dynamic>>(
       ApiEndpoints.adminRestaurants,
-      queryParameters: {'approval_status': ?approvalStatus},
+      queryParameters: {'approval_status': ?approvalStatus, 'page_size': ?pageSize},
     );
     final body = res.data!;
     final items = (body['data'] as List<dynamic>)
@@ -119,4 +122,25 @@ class RestaurantAdminRemoteDataSource {
       res.data!['data'] as Map<String, dynamic>,
     );
   });
+
+  /// #86 GET /restaurants/admin/{id}/categories/ → every Home category, `selected` for this restaurant.
+  Future<List<RestaurantCategoryModel>> getCategories(String restaurantId) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.restaurantCategories(restaurantId));
+    return (res.data!['data'] as List<dynamic>)
+        .map((json) => RestaurantCategoryModel.fromJson(json as Map<String, dynamic>))
+        .toList();
+  });
+
+  /// #87 PUT /restaurants/admin/{id}/categories/ `{category_ids}` → the same list, updated. Replaces
+  /// the whole set. Audited.
+  Future<List<RestaurantCategoryModel>> setCategories(String restaurantId, List<String> categoryIds) =>
+      apiCall(() async {
+        final res = await _dio.put<Map<String, dynamic>>(
+          ApiEndpoints.restaurantCategories(restaurantId),
+          data: {'category_ids': categoryIds},
+        );
+        return (res.data!['data'] as List<dynamic>)
+            .map((json) => RestaurantCategoryModel.fromJson(json as Map<String, dynamic>))
+            .toList();
+      });
 }

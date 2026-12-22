@@ -18,6 +18,10 @@ class ApiEndpoints {
   // Auth (#3-#7)
   static const String login = '/auth/login/';
   static const String register = '/auth/register/';
+
+  /// #77 / #78 - Forgot password: email a 6-digit code, then reset with it (no token).
+  static const String forgotPassword = '/auth/password/forgot/';
+  static const String resetPassword = '/auth/password/reset/';
   static const String tokenRefresh = '/auth/token/refresh/';
   static const String logout = '/auth/logout/';
   static const String me = '/auth/me/';
@@ -46,6 +50,9 @@ class ApiEndpoints {
   /// #71 GET - restaurant, drop-off and rider pins for the tracking map.
   static String orderTracking(String orderId) => '/orders/$orderId/tracking/';
 
+  /// #75 GET (thread, `?after=` to poll) / #76 POST - chat with the customer.
+  static String orderMessages(String orderId) => '/orders/$orderId/messages/';
+
   // Gigs (P1-P4)
   static const String shifts = '/delivery/shifts/';
   static const String myShifts = '/delivery/shifts/mine/';
@@ -54,5 +61,5 @@ class ApiEndpoints {
 
   /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
   /// not an expired session, so the interceptor must not try to refresh.
-  static const Set<String> public = {login, register, tokenRefresh};
+  static const Set<String> public = {login, register, tokenRefresh, forgotPassword, resetPassword};
 }

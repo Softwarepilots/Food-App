@@ -147,3 +147,31 @@ class OrderTrackingOut(BaseModel):
     restaurant: MapPointOut
     delivery: MapPointOut | None
     rider: RiderPointOut | None
+
+
+ChatText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class OrderMessageIn(BaseModel):
+    """#76. Length mirrors the order_messages.body CHECK (1-500 after trimming)."""
+
+    body: ChatText
+
+
+class OrderMessageOut(BaseModel):
+    id: UUID
+    sender_role: Literal["customer", "delivery_partner"]
+    body: str
+    created_at: datetime
+    is_mine: bool
+
+
+class OrderChatOut(BaseModel):
+    """#75 `OrderChat`: the customer <-> rider thread of one order. `can_send` is true only while a
+    rider is assigned and the order is not finished (ready_for_pickup / out_for_delivery);
+    afterwards the history stays readable."""
+
+    order_id: UUID
+    status: str
+    can_send: bool
+    messages: list[OrderMessageOut]

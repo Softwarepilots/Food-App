@@ -85,6 +85,11 @@ class _MyDeliveriesScreenState extends ConsumerState<MyDeliveriesScreen> {
             onShowMap: order.status == OrderStatus.outForDelivery
                 ? () => context.push(RoutePaths.deliveryMap(order.id))
                 : null,
+            // History stays readable after delivery; the screen shows it as closed.
+            onChat: () => context.push(
+              RoutePaths.deliveryChat(order.id),
+              extra: order.customerName.isEmpty ? null : order.customerName,
+            ),
           );
         },
       ),

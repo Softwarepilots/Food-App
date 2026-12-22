@@ -38,13 +38,13 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 
 ## A2 · Login
 
-The same endpoint as Restaurant R2 (#4), sent with `"role":"admin"`. **The server refuses non-admins** with 403 `permission_denied` ("This account does not have access to this app.") and issues no tokens, so the app just shows the SnackBar; there is nothing to log out. The role is checked after the password: a wrong password is still 401. Tables: `users` (R, U `last_login_at` on success only) and `refresh_tokens` (I on success only).
+The same endpoint as Restaurant R2 (#4), sent with `"role":"admin"`. Same email-format check, 👁 show/hide and **Forgot password?** → Reset password flow as R2 (#77/#78 with `"role":"admin"`). **The server refuses non-admins** with 403 `permission_denied` ("This account does not have access to this app.") and issues no tokens, so the app just shows the SnackBar; there is nothing to log out. The role is checked after the password: a wrong password is still 401. Tables: `users` (R, U `last_login_at` on success only) and `refresh_tokens` (I on success only).
 
 ---
 
 ## A3 · Main shell (navigation rail)
 
-Dashboard, Restaurants, Users, Delivery, Orders, plus a **Log out** icon at the bottom: **POST** `/auth/logout/` (#6), which sets `refresh_tokens.revoked_at`, with no confirmation. Every section keeps its filters while switching (indexedStack).
+Dashboard, Orders, Restaurants, Food Menus (A12), Delivery Partners, Customers, Gigs, Coupons, Banners, plus a **Log out** icon at the bottom: **POST** `/auth/logout/` (#6), which sets `refresh_tokens.revoked_at`, with no confirmation. Every section keeps its filters while switching (indexedStack).
 
 ---
 
@@ -258,6 +258,47 @@ Sidebar → USERS & FLEET → Gigs. Lists upcoming gigs (date, time, rate, booke
 | Create gig | #74 `POST /delivery/admin/shifts/` | `shifts` insert + `admin_audit_logs` (`shift.create`) |
 
 Riders see new gigs on D7 (P1). There is no edit or delete yet.
+
+---
+
+## A12 · Food Menus (restaurant menus and dish photos)
+
+Sidebar → MANAGEMENT → Food Menus (`/food-menus`), or the **Menu** button on any A5 Restaurants row (`/food-menus?restaurant=<id>`).
+
+| # | Item | Detail |
+|---|---|---|
+| 1 | Screen | FoodMenusScreen: restaurant picker without `?restaurant`, menu editor with it |
+| 2 | Purpose | Let admins build and fix any restaurant's menu, including dish photos |
+| 3 | Layout | Picker: search box (name or city, client-side) + restaurant cards with approval badge. Editor: "All restaurants" back link, header with Refresh and **Add dish**, a counts line (dishes, available, without a photo), then one section per category (+ "No category") of dish cards: photo (tap to add/replace), veg/non-veg dot, price after discount with the struck-through base price, Bestseller, description, availability switch, edit, delete |
+| 4 | User actions | Search/pick a restaurant; add a dish (dialog: photo, name, price, discount, GST %, type, category with "New category", description, available, bestseller); edit a dish (only changed fields are sent); upload or replace a photo; toggle availability; delete (confirm dialog) |
+| 5–6 | API | Picker: **GET** `/restaurants/admin/all/?page_size=100` (#45). Editor: **GET** `/menu/admin/restaurants/{id}/foods/` (#79) · **POST** same path (#80) · **PATCH** `/menu/admin/foods/{foodId}/` (#81) · **DELETE** same (#82) · **POST** `/menu/admin/foods/{foodId}/image/` (#83, multipart) · **POST** `/menu/admin/restaurants/{id}/categories/` (#84) |
+| 7 | Request | #80 `{name, base_price, discount_amount, gst_rate, food_type, description, category_id, is_available, is_bestseller}` (decimals sent as strings); #81 only the changed keys; #83 multipart `file`; #84 `{name}` |
+| 8 | Response | `AdminMenu` / `AdminFood` (§2.4 of the shared README) |
+| 9 | Backend | `modules/menu/` admin section; images via `core/storage.upload_image` into the public `foods` bucket |
+| 10 | Tables | `foods`, `menu_categories`, `restaurants`, `admin_audit_logs` |
+| 12–13 | Insert / update | #80 inserts `foods`; #81 updates the sent columns; #82 deletes; #83 sets `image_url`; #84 inserts `menu_categories`. Every write adds an `admin_audit_logs` row in the same transaction (`food.create`, `food.update`, `food.delete`, `food.image`, `menu_category.create`) |
+| 15 | Validation | Form mirrors the DB CHECKs: name required, price > 0 (2 decimals), discount < price, GST 0–28 %; server repeats them (400 `details`) and checks the category belongs to the restaurant; duplicate category name → 409 |
+| 16 | Business rules | Any restaurant, approved or not. A dish marked unavailable stays listed for customers but can't be ordered. Deleting a dish never changes past orders (they keep their own name and price) |
+| 17 | Data flow | Add: dialog → #80 → (if a photo was picked) #83 → card appears. If the photo fails the dish is still saved and a SnackBar says so; retry from the card |
+| 18 | Errors | SnackBar for write failures (loaded menu stays); ErrorView when the first load fails |
+| 19 | Loading | Spinner on first load; per-dish spinner on its photo while a request for it runs; Add dish button spinner |
+| 23 | Status | **Built.** The owner-side photo upload (#85) is wired into R8 in the restaurant app. A **Home categories** button opens the category picker (#86/#87; also on each A5 Restaurants row as a category icon): FilterChips of the seeded categories, Save replaces the set. These are the customer Home "What's on your mind?" tiles. Tagging is optional: a tile also finds restaurants whose dishes match its keywords; tagging adds restaurants the keywords miss |
+
+---
+
+## A13 · Home Categories ("What's on your mind?")
+
+Sidebar → MARKETING & CONFIG → Home Categories (`/home-categories`). Manages the round tiles on the customer Home screen.
+
+| Action | Endpoint | Data |
+|---|---|---|
+| Open / refresh | #88 `GET /restaurants/admin/categories/` | `restaurant_categories` read (+ link counts) |
+| Upload / replace photo (tap the circle) | #92 `POST /restaurants/admin/categories/{id}/image/` | Supabase Storage `categories` bucket; `icon_url` update + `admin_audit_logs` (`category.image`) |
+| Add category | #89 `POST /restaurants/admin/categories/` | insert + audit (`category.create`) |
+| Rename / reorder | #90 `PATCH /restaurants/admin/categories/{id}/` | update `name`/`sort_order` + audit |
+| Delete (confirm dialog) | #91 `DELETE /restaurants/admin/categories/{id}/` | delete (links cascade) + audit |
+
+Cards show the photo (or "Upload photo"), name, display order and how many restaurants are tagged (#87); a banner counts categories still without a photo. Tiles without a photo show an emoji in the customer app. A new category's tile finds restaurants by its name in dish names until restaurants are tagged.
 
 ---
 

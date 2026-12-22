@@ -375,3 +375,58 @@ async def tracking_row(db: AsyncSession, order_id: UUID, user_id: UUID, role: st
     sql = _TRACKING_BY_CUSTOMER if role == "customer" else _TRACKING_BY_RIDER
     m = (await db.execute(text(sql), {"o": order_id, "u": user_id})).mappings().first()
     return dict(m) if m else None
+
+
+_CHAT_ORDER = "SELECT o.id, o.status::text AS status, o.delivery_partner_id FROM orders o WHERE o.id = :o"
+_CHAT_BY_CUSTOMER = _CHAT_ORDER + " AND o.customer_id = :u"
+_CHAT_BY_RIDER = _CHAT_ORDER + " AND o.delivery_partner_id = :u"
+
+
+async def chat_order(db: AsyncSession, order_id: UUID, user_id: UUID, role: str) -> dict | None:
+    """Ownership in the WHERE, as for tracking: the order's customer or its assigned rider, else
+    no row (404)."""
+    sql = _CHAT_BY_CUSTOMER if role == "customer" else _CHAT_BY_RIDER
+    m = (await db.execute(text(sql), {"o": order_id, "u": user_id})).mappings().first()
+    return dict(m) if m else None
+
+
+_MESSAGES = """
+SELECT m.id, m.sender_id, m.sender_role::text AS sender_role, m.body, m.created_at
+FROM order_messages m
+WHERE m.order_id = :o
+ORDER BY m.created_at, m.id
+LIMIT :limit
+"""
+# Row-value compare on (created_at, id) so two messages in the same microsecond are never skipped.
+_MESSAGES_AFTER = """
+SELECT m.id, m.sender_id, m.sender_role::text AS sender_role, m.body, m.created_at
+FROM order_messages m
+WHERE m.order_id = :o
+  AND (m.created_at, m.id) > (
+    SELECT a.created_at, a.id FROM order_messages a WHERE a.id = :after AND a.order_id = :o
+  )
+ORDER BY m.created_at, m.id
+LIMIT :limit
+"""
+
+
+async def messages(db: AsyncSession, order_id: UUID, after: UUID | None, limit: int) -> list[dict]:
+    """Oldest first. With `after`, only newer messages (the polling cursor); an unknown `after`
+    returns nothing rather than the whole thread."""
+    sql = _MESSAGES_AFTER if after else _MESSAGES
+    params: dict = {"o": order_id, "limit": limit}
+    if after:
+        params["after"] = after
+    return [dict(m) for m in (await db.execute(text(sql), params)).mappings().all()]
+
+
+async def insert_message(
+    db: AsyncSession, order_id: UUID, sender_id: UUID, sender_role: str, body: str
+) -> dict:
+    sql = """
+    INSERT INTO order_messages (order_id, sender_id, sender_role, body)
+    VALUES (:o, :s, CAST(:r AS user_role), :b)
+    RETURNING id, sender_id, sender_role::text AS sender_role, body, created_at
+    """
+    m = (await db.execute(text(sql), {"o": order_id, "s": sender_id, "r": sender_role, "b": body})).mappings()
+    return dict(m.one())
