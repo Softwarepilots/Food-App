@@ -1,0 +1,54 @@
+# One workflow per Flutter app; each builds Android (APK) and iOS (unsigned).
+# Signing is not set up: add Codemagic code-signing / App Store Connect integrations
+# in the Codemagic UI before publishing. Backend URL defaults to live (see api_endpoints.dart).
+definitions:
+  instance: &instance
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+  steps: &build_steps
+    - name: Get packages
+      script: flutter pub get
+    - name: Analyze
+      script: flutter analyze
+    - name: Build Android APK
+      script: flutter build apk --release
+    - name: Build iOS (no codesign)
+      script: |
+        find . -name "Podfile" -execdir pod install \;
+        flutter build ios --release --no-codesign
+  artifacts: &artifacts
+    - build/app/outputs/flutter-apk/*.apk
+    - build/ios/iphoneos/*.app
+
+workflows:
+  customer-app:
+    name: Customer app (mobile)
+    <<: *instance
+    working_directory: mobile
+    environment: { flutter: stable }
+    scripts: *build_steps
+    artifacts: *artifacts
+
+  restaurant-app:
+    name: Restaurant partner app
+    <<: *instance
+    working_directory: restaurant_app
+    environment: { flutter: stable }
+    scripts: *build_steps
+    artifacts: *artifacts
+
+  delivery-app:
+    name: Delivery rider app
+    <<: *instance
+    working_directory: delivery_app
+    environment: { flutter: stable }
+    scripts: *build_steps
+    artifacts: *artifacts
+
+  admin-app:
+    name: Admin app
+    <<: *instance
+    working_directory: admin_app
+    environment: { flutter: stable }
+    scripts: *build_steps
+    artifacts: *artifacts

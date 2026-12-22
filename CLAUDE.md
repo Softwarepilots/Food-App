@@ -271,7 +271,7 @@ Agreed in `restaurant_app/API_DELETION_PLAN.md`. Same files in each app when its
 
 | File | Purpose |
 |---|---|
-| `core/network/api_endpoints.dart` | Every path in one place; base URL from `--dart-define=API_URL=...` (emulator `http://10.0.2.2:8000/api/v1`, web `http://localhost:8000/api/v1`) |
+| `core/network/api_endpoints.dart` | Every path in one place; base URL from `--dart-define=API_URL=...`; default is the live backend (`https://api.191.215.53.171.sslip.io/api/v1`), `--dart-define=USE_LOCAL=true` switches to local (emulator `http://10.0.2.2:8000/api/v1`, web `http://localhost:8000/api/v1`) |
 | `core/network/dio_client.dart` | One shared `Dio` (timeouts: connect 15 s, send/receive 20 s; JSON) + its Riverpod provider |
 | `core/network/auth_interceptor.dart` | Adds `Authorization: Bearer <access>`. On 401: **one** shared `POST /auth/token/refresh/` `{refresh}`, save the new tokens, retry once; if refresh fails, clear storage → logged out |
 | `core/network/api_error.dart` | `DioException`/envelope error → existing `AppException` types (`ValidationException` with `details`, `UnauthorizedException`, `NetworkException`, `TimeoutAppException`, `ServerException(code:)`) |
