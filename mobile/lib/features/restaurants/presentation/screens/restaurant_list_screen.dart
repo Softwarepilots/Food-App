@@ -202,14 +202,12 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
 
     return RefreshIndicator(
       onRefresh: () => ref.read(restaurantListProvider.notifier).refresh(),
-      child: GridView.builder(
+      // A list, not a 1-column grid: a fixed aspect ratio cut cards off below the photo
+      // (the card's height comes from its photo plus the name/rating rows).
+      child: ListView.separated(
         controller: _scrollController,
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 1,
-          childAspectRatio: 2.2,
-          mainAxisSpacing: 14,
-        ),
+        separatorBuilder: (_, _) => const SizedBox(height: 14),
         itemCount: sorted.length + (state.hasMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index >= sorted.length) {

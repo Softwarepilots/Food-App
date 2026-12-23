@@ -4,12 +4,10 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 
-/// Shared frame for the sign-in screens: a maroon brand panel (eagle, app badge) and a white
+/// Shared frame for the sign-in screens: the Garuda brand artwork and a white
 /// form card that always reaches the bottom of the screen, so short forms don't leave an
 /// empty band under them. On wide screens (web, tablets) the two sit side by side.
 class AuthShell extends StatelessWidget {
-  /// Small gold pill on the brand panel, e.g. "RESTAURANT PARTNER".
-  final String badge;
   final String title;
   final String subtitle;
   final Widget child;
@@ -22,7 +20,6 @@ class AuthShell extends StatelessWidget {
 
   const AuthShell({
     super.key,
-    required this.badge,
     required this.title,
     required this.subtitle,
     required this.child,
@@ -41,13 +38,7 @@ class AuthShell extends StatelessWidget {
           if (constraints.maxWidth >= _wideBreakpoint) {
             return Row(
               children: [
-                Expanded(
-                  child: _BrandPanel(
-                    badge: badge,
-                    showBack: showBack,
-                    large: true,
-                  ),
-                ),
+                Expanded(child: _BrandPanel(showBack: showBack, large: true)),
                 SizedBox(
                   width: 520,
                   child: ColoredBox(
@@ -78,7 +69,7 @@ class AuthShell extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _BrandPanel(badge: badge, showBack: showBack),
+                    _BrandPanel(showBack: showBack),
                     Expanded(
                       child: Container(
                         decoration: const BoxDecoration(
@@ -179,129 +170,58 @@ class _FormContent extends StatelessWidget {
   }
 }
 
+/// The Garuda brand artwork (`assets/images/login_brand.jpg`: eagle "G", GARUDA, "Good
+/// Food... Good Mood..."), with only a back button on top when needed. The artwork's own maroon background
+/// matches [AppColors.primaryDark], so on wide screens it sits centred on that colour.
 class _BrandPanel extends StatelessWidget {
-  final String badge;
   final bool showBack;
   final bool large;
 
-  const _BrandPanel({
-    required this.badge,
-    required this.showBack,
-    this.large = false,
-  });
+  const _BrandPanel({required this.showBack, this.large = false});
+
+  /// Width / height of the cropped artwork (778 x 718).
+  static const double _artAspect = 778 / 718;
 
   @override
   Widget build(BuildContext context) {
-    final logoHeight = large ? 200.0 : 120.0;
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primary, AppColors.primaryDark],
+    final art = Image.asset(
+      'assets/images/login_brand.jpg',
+      fit: large ? BoxFit.contain : BoxFit.cover,
+    );
+    final overlay = SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: showBack
+              ? IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.arrow_back, color: AppColors.surface),
+                )
+              : const SizedBox.shrink(),
         ),
-      ),
-      child: Stack(
-        children: [
-          // Soft gold rings: depth without another image asset.
-          Positioned(
-            top: -60,
-            right: -40,
-            child: _Ring(size: large ? 320 : 200),
-          ),
-          Positioned(
-            bottom: large ? -80 : -30,
-            left: -50,
-            child: _Ring(size: large ? 260 : 150),
-          ),
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(24, large ? 48 : 12, 24, 32),
-              child: Column(
-                mainAxisAlignment: large
-                    ? MainAxisAlignment.center
-                    : MainAxisAlignment.start,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (showBack)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: IconButton(
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(
-                          Icons.arrow_back,
-                          color: AppColors.surface,
-                        ),
-                      ),
-                    )
-                  else
-                    SizedBox(height: large ? 0 : 16),
-                  Center(
-                    child: Image.asset(
-                      'assets/images/logo.png',
-                      height: logoHeight,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.secondary.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: AppColors.secondary.withValues(alpha: 0.6),
-                        ),
-                      ),
-                      child: Text(
-                        badge,
-                        style: AppTextStyles.caption.copyWith(
-                          color: AppColors.secondary,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 2,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    AppConstants.appTagline,
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.surface.withValues(alpha: 0.85),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
       ),
     );
-  }
-}
 
-class _Ring extends StatelessWidget {
-  final double size;
-
-  const _Ring({required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: AppColors.secondary.withValues(alpha: 0.18),
-          width: 18,
+    if (large) {
+      return ColoredBox(
+        color: AppColors.primaryDark,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Padding(padding: const EdgeInsets.all(48), child: art),
+            ),
+            overlay,
+          ],
         ),
+      );
+    }
+    return ColoredBox(
+      color: AppColors.primaryDark,
+      child: AspectRatio(
+        aspectRatio: _artAspect,
+        child: Stack(fit: StackFit.expand, children: [art, overlay]),
       ),
     );
   }

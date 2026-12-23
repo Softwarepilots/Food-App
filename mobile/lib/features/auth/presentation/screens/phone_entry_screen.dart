@@ -68,7 +68,6 @@ class _PhoneEntryScreenState extends ConsumerState<PhoneEntryScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthShell(
-      badge: 'FOOD DELIVERY',
       title: 'Log in or sign up',
       subtitle: "Enter your mobile number and we'll send you a one-time code.",
       footer: Text(

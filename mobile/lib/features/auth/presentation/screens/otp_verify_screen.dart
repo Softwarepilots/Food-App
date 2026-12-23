@@ -96,7 +96,6 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthShell(
-      badge: 'VERIFY',
       title: 'Verify your number',
       subtitle:
           'Enter the ${AppConstants.otpLength}-digit code sent to ${widget.phoneNumber}',
