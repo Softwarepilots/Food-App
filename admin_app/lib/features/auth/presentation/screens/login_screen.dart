@@ -51,7 +51,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthShell(
-      badge: 'ADMIN CONSOLE',
       title: 'Garuda Admin',
       subtitle: 'Sign in to manage the platform.',
       footer: Text(
