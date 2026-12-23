@@ -1,81 +1,54 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:garuda_delivery/core/error/app_exception.dart';
-import 'package:garuda_delivery/features/auth/presentation/providers/auth_provider.dart';
+import 'package:garuda_delivery/features/auth/presentation/providers/phone_auth_provider.dart';
 import 'package:garuda_delivery/features/auth/presentation/screens/register_screen.dart';
 
-/// Skips the session restore and answers #3 like the server does for a taken email.
-class _EmailTakenAuth extends AuthNotifier {
-  static final List<String> sentEmails = [];
+/// Records what Register asks to send instead of calling Firebase.
+class _RecordingPhoneAuth extends PhoneAuthNotifier {
+  static final List<Map<String, String?>> sent = [];
 
   @override
-  AuthState build() => const AuthState.unauthenticated();
-
-  @override
-  Future<void> register({
-    required String email,
-    required String phoneNumber,
-    required String fullName,
-    required String password,
-  }) async {
-    sentEmails.add(email);
-    if (email != 'taken@x.in') return;
-    throw const ValidationException(
-      'Please check the highlighted fields.',
-      fieldErrors: {
-        'email': ['Already in use.'],
-      },
-    );
+  Future<bool> sendCode({required String phoneNumber, String? fullName, String? gender}) async {
+    sent.add({'phone': phoneNumber, 'name': fullName, 'gender': gender});
+    return false;
   }
 }
 
+Future<void> _pump(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(1080, 2400);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [phoneAuthProvider.overrideWith(_RecordingPhoneAuth.new)],
+      child: const MaterialApp(home: RegisterScreen()),
+    ),
+  );
+}
+
 void main() {
-  testWidgets('a server field error shows under its field', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [authProvider.overrideWith(_EmailTakenAuth.new)],
-        child: const MaterialApp(home: RegisterScreen()),
-      ),
-    );
+  setUp(_RecordingPhoneAuth.sent.clear);
 
-    final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), 'Karthik Raja');
-    await tester.enterText(fields.at(1), 'taken@x.in');
-    await tester.enterText(fields.at(2), '+919840012345');
-    await tester.enterText(fields.at(3), 'longpassword');
-    await tester.tap(find.text('Create account'));
-    await tester.pumpAndSettle();
+  testWidgets('gender is required before an OTP is sent', (tester) async {
+    await _pump(tester);
+    await tester.enterText(find.byType(TextFormField).at(0), 'Priya S');
+    await tester.enterText(find.byType(TextFormField).at(1), '9840012345');
+    await tester.tap(find.text('Get OTP'));
+    await tester.pump();
 
-    expect(find.text('Already in use.'), findsOneWidget);
-
-    // The old error must not block the retry with a corrected value.
-    await tester.enterText(fields.at(1), 'free@x.in');
-    await tester.tap(find.text('Create account'));
-    await tester.pumpAndSettle();
-    expect(_EmailTakenAuth.sentEmails, ['taken@x.in', 'free@x.in']);
-    expect(find.text('Already in use.'), findsNothing);
+    expect(find.text('Please choose your gender'), findsOneWidget);
+    expect(_RecordingPhoneAuth.sent, isEmpty);
   });
 
-  testWidgets('a malformed phone number is caught before sending', (
-    tester,
-  ) async {
-    _EmailTakenAuth.sentEmails.clear();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [authProvider.overrideWith(_EmailTakenAuth.new)],
-        child: const MaterialApp(home: RegisterScreen()),
-      ),
-    );
-    final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), 'Karthik Raja');
-    await tester.enterText(fields.at(1), 'free@x.in');
-    await tester.enterText(fields.at(2), '0123');
-    await tester.enterText(fields.at(3), 'longpassword');
-    await tester.tap(find.text('Create account'));
-    await tester.pumpAndSettle();
+  testWidgets('sends the +91 number, name and chosen gender', (tester) async {
+    await _pump(tester);
+    await tester.enterText(find.byType(TextFormField).at(0), 'Priya S');
+    await tester.enterText(find.byType(TextFormField).at(1), '9840012345');
+    await tester.tap(find.text('Female'));
+    await tester.tap(find.text('Get OTP'));
+    await tester.pump();
 
-    expect(find.textContaining('Enter a valid phone number'), findsOneWidget);
-    expect(_EmailTakenAuth.sentEmails, isEmpty);
+    expect(_RecordingPhoneAuth.sent.single, {'phone': '+919840012345', 'name': 'Priya S', 'gender': 'female'});
   });
 }

@@ -3,18 +3,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/presentation/providers/auth_provider.dart';
-import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/auth/presentation/screens/otp_verify_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
+import '../../features/earnings/presentation/screens/earnings_screen.dart';
 import '../../features/gigs/presentation/screens/gigs_screen.dart';
+import '../../features/home/presentation/screens/home_screen.dart';
+import '../../features/notifications/presentation/screens/notifications_screen.dart';
+import '../../features/orders/data/models/order_model.dart';
 import '../../features/orders/presentation/screens/available_orders_screen.dart';
 import '../../features/orders/presentation/screens/delivery_map_screen.dart';
-import '../../features/orders/presentation/screens/order_chat_screen.dart';
 import '../../features/orders/presentation/screens/my_deliveries_screen.dart';
+import '../../features/orders/presentation/screens/new_order_request_screen.dart';
+import '../../features/orders/presentation/screens/order_chat_screen.dart';
+import '../../features/orders/presentation/screens/order_details_screen.dart';
 import '../../features/profile/presentation/providers/partner_provider.dart';
 import '../../features/profile/presentation/screens/partner_setup_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
+import '../../features/settings/presentation/screens/more_screen.dart';
+import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
+import '../../features/support/presentation/screens/support_screen.dart';
 import 'main_shell.dart';
 import 'route_paths.dart';
 
@@ -39,7 +48,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       final currentPath = state.matchedLocation;
-      final isAuthRoute = currentPath == RoutePaths.login || currentPath == RoutePaths.register || currentPath == RoutePaths.forgotPassword;
+      final isAuthRoute = currentPath == RoutePaths.login || currentPath == RoutePaths.register || currentPath == RoutePaths.otp;
 
       if (authState.status == AuthStatus.unknown) {
         return currentPath == RoutePaths.splash ? null : RoutePaths.splash;
@@ -63,19 +72,28 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         return currentPath == RoutePaths.setup ? null : RoutePaths.setup;
       }
       if (currentPath == RoutePaths.splash || isAuthRoute || currentPath == RoutePaths.setup) {
-        return RoutePaths.available;
+        return RoutePaths.home;
       }
       return null;
     },
     routes: [
       GoRoute(path: RoutePaths.splash, builder: (context, state) => const SplashScreen()),
       GoRoute(path: RoutePaths.login, builder: (context, state) => const LoginScreen()),
-      GoRoute(
-        path: RoutePaths.forgotPassword,
-        builder: (context, state) => ForgotPasswordScreen(initialEmail: state.extra as String?),
-      ),
       GoRoute(path: RoutePaths.register, builder: (context, state) => const RegisterScreen()),
+      GoRoute(path: RoutePaths.otp, builder: (context, state) => const OtpVerifyScreen()),
       GoRoute(path: RoutePaths.setup, builder: (context, state) => const PartnerSetupScreen()),
+      GoRoute(path: RoutePaths.available, builder: (context, state) => const AvailableOrdersScreen()),
+      GoRoute(
+        path: RoutePaths.newOrderPattern,
+        builder: (context, state) =>
+            NewOrderRequestScreen(orderId: state.pathParameters['id']!, order: state.extra as OrderModel?),
+      ),
+      GoRoute(path: RoutePaths.deliveries, builder: (context, state) => const MyDeliveriesScreen()),
+      GoRoute(
+        path: RoutePaths.deliveryDetailPattern,
+        builder: (context, state) =>
+            OrderDetailsScreen(orderId: state.pathParameters['id']!, order: state.extra as OrderModel?),
+      ),
       GoRoute(
         path: RoutePaths.deliveryMapPattern,
         builder: (context, state) => DeliveryMapScreen(orderId: state.pathParameters['id']!),
@@ -84,13 +102,17 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.deliveryChatPattern,
         builder: (context, state) => OrderChatScreen(orderId: state.pathParameters['id']!, customerName: state.extra as String?),
       ),
+      GoRoute(path: RoutePaths.gigs, builder: (context, state) => const GigsScreen()),
+      GoRoute(path: RoutePaths.profile, builder: (context, state) => const ProfileScreen()),
+      GoRoute(path: RoutePaths.notifications, builder: (context, state) => const NotificationsScreen()),
+      GoRoute(path: RoutePaths.settings, builder: (context, state) => const SettingsScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
         branches: [
-          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.available, builder: (context, state) => const AvailableOrdersScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.gigs, builder: (context, state) => const GigsScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.deliveries, builder: (context, state) => const MyDeliveriesScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.profile, builder: (context, state) => const ProfileScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.home, builder: (context, state) => const HomeScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.earnings, builder: (context, state) => const EarningsScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.support, builder: (context, state) => const SupportScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.more, builder: (context, state) => const MoreScreen())]),
         ],
       ),
     ],

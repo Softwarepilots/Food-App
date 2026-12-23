@@ -210,3 +210,15 @@ class OrderModel extends Equatable {
         deliveryPartnerPhone,
       ];
 }
+
+extension OrderEtaX on OrderModel {
+  /// Whole minutes (rounded up) until the server's `estimated_delivery_at`. Null when the
+  /// order has no estimate or it has already passed, so screens show an ETA only when it's real.
+  int? minutesUntilEstimatedDelivery([DateTime? now]) {
+    final eta = estimatedDeliveryAt;
+    if (eta == null) return null;
+    final seconds = eta.difference(now ?? DateTime.now()).inSeconds;
+    if (seconds <= 0) return null;
+    return (seconds / 60).ceil();
+  }
+}

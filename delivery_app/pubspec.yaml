@@ -43,6 +43,9 @@ dependencies:
   dio: ^5.11.1
   file_picker: ^11.0.3
   camera: ^0.11.0
+  # Garuda Pilot logs in with phone + Firebase OTP (#66, role delivery_partner).
+  firebase_core: ^3.8.0
+  firebase_auth: ^5.3.3
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -80,6 +83,9 @@ flutter:
 
   assets:
     - assets/images/logo.png
+    - assets/images/login_brand.jpg
+    - assets/images/pilot_hero.jpg
+    - assets/images/pilot_splash.jpg
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

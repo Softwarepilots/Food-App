@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
-import '../widgets/auth_shell.dart';
-import '../providers/auth_provider.dart';
+import '../providers/phone_auth_provider.dart';
+import '../widgets/pilot_auth_layout.dart';
 
+/// Pilot login: enter the mobile number, get an OTP. A number with no Pilot account is
+/// sent to Register by #66's 404 (see [PhoneAuthNotifier]).
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -19,110 +21,87 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  bool _isSubmitting = false;
-  bool _hidePassword = true;
+  final _phoneController = TextEditingController();
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _getOtp() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isSubmitting = true);
-    try {
-      await ref.read(authProvider.notifier).login(
-            email: _emailController.text.trim(),
-            password: _passwordController.text,
-          );
-    } catch (e) {
-      if (!mounted) return;
-      final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
-    } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+    FocusScope.of(context).unfocus();
+    final sent = await ref
+        .read(phoneAuthProvider.notifier)
+        .sendCode(phoneNumber: '+91${_phoneController.text.trim()}');
+    if (!mounted) return;
+    if (sent) {
+      context.push(RoutePaths.otp);
+    } else {
+      final failure = ref.read(phoneAuthProvider).failure;
+      if (failure != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return AuthShell(
-      badge: 'DELIVERY PARTNER',
-      title: 'Welcome back',
-      subtitle: 'Log in to pick up orders and start earning.',
-      footer: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text('New delivery partner?', style: AppTextStyles.bodyMedium),
-          TextButton(
-            onPressed: () => context.push(RoutePaths.register),
-            child: const Text('Sign up'),
-          ),
-        ],
-      ),
-      child: AutofillGroup(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextFormField(
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                textInputAction: TextInputAction.next,
-                validator: Validators.email,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  prefixIcon: Icon(Icons.email_outlined, size: 20),
-                ),
+    final isSending = ref.watch(phoneAuthProvider.select((s) => s.isSending));
+    return PilotAuthLayout(
+      child: Form(
+        key: _formKey,
+        child: Column(
+          children: [
+            TextFormField(
+              controller: _phoneController,
+              keyboardType: TextInputType.phone,
+              maxLength: 10,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: AppTextStyles.titleMedium.copyWith(color: AppColors.surface, letterSpacing: 1.2),
+              cursorColor: AppColors.secondary,
+              validator: Validators.indianMobile,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _getOtp(),
+              decoration: pilotFieldDecoration(
+                label: 'Mobile number',
+                icon: Icons.phone_iphone_rounded,
+                prefix: Text('+91  ', style: AppTextStyles.titleMedium.copyWith(color: AppColors.surface)),
               ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _passwordController,
-                obscureText: _hidePassword,
-                autofillHints: const [AutofillHints.password],
-                validator: Validators.loginPassword,
-                onFieldSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                  suffixIcon: IconButton(
-                    tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                    icon: Icon(
-                      _hidePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 20,
+            ),
+            const SizedBox(height: 16),
+            PilotGoldButton(
+              label: 'Login with Mobile',
+              icon: Icons.phone_iphone_rounded,
+              isLoading: isSending,
+              onPressed: _getOtp,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              "We'll text you a 6-digit OTP to log in.",
+              style: AppTextStyles.caption.copyWith(color: AppColors.surface.withValues(alpha: 0.7)),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                Text('New Pilot? ', style: AppTextStyles.bodyMedium.copyWith(color: AppColors.surface)),
+                GestureDetector(
+                  onTap: () => context.push(RoutePaths.register),
+                  child: Text(
+                    'Register Here',
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: AppColors.secondary,
+                      fontWeight: FontWeight.w700,
+                      decoration: TextDecoration.underline,
+                      decorationColor: AppColors.secondary,
                     ),
-                    onPressed: () =>
-                        setState(() => _hidePassword = !_hidePassword),
                   ),
                 ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => context.push(
-                    RoutePaths.forgotPassword,
-                    extra: _emailController.text.trim(),
-                  ),
-                  child: const Text('Forgot password?'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              AppButton(
-                label: 'Log in',
-                onPressed: _submit,
-                isLoading: _isSubmitting,
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ),
       ),
     );

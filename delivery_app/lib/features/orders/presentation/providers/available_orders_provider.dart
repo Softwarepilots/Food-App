@@ -11,9 +11,10 @@ import '../../data/datasources/delivery_order_remote_datasource.dart';
 import '../../data/models/order_model.dart';
 import 'my_deliveries_provider.dart';
 
-final deliveryOrderRemoteDataSourceProvider = Provider<DeliveryOrderRemoteDataSource>((ref) {
-  return DeliveryOrderRemoteDataSource(ref.watch(dioProvider));
-});
+final deliveryOrderRemoteDataSourceProvider =
+    Provider<DeliveryOrderRemoteDataSource>((ref) {
+      return DeliveryOrderRemoteDataSource(ref.watch(dioProvider));
+    });
 
 class AvailableOrdersState extends Equatable {
   final List<OrderModel> orders;
@@ -21,9 +22,19 @@ class AvailableOrdersState extends Equatable {
   final Failure? failure;
   final bool isOnline;
 
-  const AvailableOrdersState({this.orders = const [], this.isLoading = false, this.failure, this.isOnline = false});
+  const AvailableOrdersState({
+    this.orders = const [],
+    this.isLoading = false,
+    this.failure,
+    this.isOnline = false,
+  });
 
-  AvailableOrdersState copyWith({List<OrderModel>? orders, bool? isLoading, Failure? failure, bool clearFailure = false}) {
+  AvailableOrdersState copyWith({
+    List<OrderModel>? orders,
+    bool? isLoading,
+    Failure? failure,
+    bool clearFailure = false,
+  }) {
     return AvailableOrdersState(
       orders: orders ?? this.orders,
       isLoading: isLoading ?? this.isLoading,
@@ -54,7 +65,10 @@ class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
     }
 
     Future.microtask(refresh);
-    _timer = Timer.periodic(AppConstants.availableOrdersPollInterval, (_) => refresh());
+    _timer = Timer.periodic(
+      AppConstants.availableOrdersPollInterval,
+      (_) => refresh(),
+    );
     return const AvailableOrdersState(isOnline: true, isLoading: true);
   }
 
@@ -62,16 +76,26 @@ class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
     if (!state.isOnline) return;
     state = state.copyWith(isLoading: true, clearFailure: true);
     try {
-      final result = await ref.read(deliveryOrderRemoteDataSourceProvider).getAvailableOrders();
+      final result = await ref
+          .read(deliveryOrderRemoteDataSourceProvider)
+          .getAvailableOrders();
       state = state.copyWith(orders: result.items, isLoading: false);
     } catch (e) {
-      state = state.copyWith(isLoading: false, failure: Failure.fromException(e));
+      state = state.copyWith(
+        isLoading: false,
+        failure: Failure.fromException(e),
+      );
     }
   }
 
-  Future<void> accept(String orderId) async {
+  /// Claims the order (#41) and returns it as the server now has it (out for delivery),
+  /// so the caller can open Order Details without another fetch.
+  Future<OrderModel> accept(String orderId) async {
+    final OrderModel accepted;
     try {
-      await ref.read(deliveryOrderRemoteDataSourceProvider).acceptOrder(orderId);
+      accepted = await ref
+          .read(deliveryOrderRemoteDataSourceProvider)
+          .acceptOrder(orderId);
     } catch (_) {
       // e.g. 409: another rider was faster. Reload so the card disappears.
       unawaited(refresh());
@@ -82,14 +106,21 @@ class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
     unawaited(ref.read(myPartnerProfileProvider.notifier).refresh());
     // Claimed orders drop off the job board immediately rather than waiting
     // for the next poll tick.
-    state = state.copyWith(orders: [for (final order in state.orders) if (order.id != orderId) order]);
+    state = state.copyWith(
+      orders: [
+        for (final order in state.orders)
+          if (order.id != orderId) order,
+      ],
+    );
     // "My Deliveries" is a separate provider that only fetches on its own
     // load/pull-to-refresh — without this the newly accepted order wouldn't
     // show up there until the rider manually refreshes.
     await ref.read(myDeliveriesProvider.notifier).refresh();
+    return accepted;
   }
 }
 
-final availableOrdersProvider = NotifierProvider<AvailableOrdersNotifier, AvailableOrdersState>(
-  AvailableOrdersNotifier.new,
-);
+final availableOrdersProvider =
+    NotifierProvider<AvailableOrdersNotifier, AvailableOrdersState>(
+      AvailableOrdersNotifier.new,
+    );
