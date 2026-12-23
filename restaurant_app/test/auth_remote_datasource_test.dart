@@ -39,151 +39,67 @@ AuthRemoteDataSource _datasource(_FakeAdapter adapter) => AuthRemoteDataSource(
 );
 
 void main() {
-  test('login posts email + password and unwraps the envelope', () async {
+  test('login (#66) sends the Firebase token and role, and no name', () async {
     final adapter = _FakeAdapter(200, {
       'success': true,
       'data': {
-        'user': {
-          'id': 'u1',
-          'email': 'owner@x.in',
-          'phone_number': '+919800000001',
-          'full_name': 'Ravi',
-          'role': 'restaurant_owner',
-        },
-        'access': 'acc',
-        'refresh': 'ref',
+        'user': {'id': 'u-1', 'role': 'restaurant_owner', 'phone_number': '+919840012345', 'full_name': 'Ravi'},
+        'access': 'a',
+        'refresh': 'r',
       },
     });
 
-    final result = await _datasource(
-      adapter,
-    ).login(email: ' owner@x.in ', password: 'secret123');
+    final result = await _datasource(adapter).firebaseLogin(idToken: 'fb-token');
 
-    expect(adapter.requests.single.path, '/auth/login/');
-    expect(adapter.requests.single.method, 'POST');
-    expect(adapter.requests.single.data, {
-      'email': 'owner@x.in',
-      'password': 'secret123',
-      'role': 'restaurant_owner',
-    });
+    expect(adapter.requests.single.path, '/auth/firebase/');
+    expect(adapter.requests.single.data, {'id_token': 'fb-token', 'role': 'restaurant_owner'});
     expect(result.user.isRestaurantOwner, isTrue);
-    expect(result.accessToken, 'acc');
-    expect(result.refreshToken, 'ref');
+    expect(result.accessToken, 'a');
   });
 
-  test(
-    'wrong password surfaces the server message as UnauthorizedException',
-    () async {
-      final adapter = _FakeAdapter(401, {
-        'success': false,
-        'error': {
-          'code': 'not_authenticated',
-          'message': 'Invalid email or password.',
-          'details': {},
-        },
-      });
-
-      await expectLater(
-        _datasource(adapter).login(email: 'owner@x.in', password: 'nope'),
-        throwsA(
-          isA<UnauthorizedException>().having(
-            (e) => e.message,
-            'message',
-            'Invalid email or password.',
-          ),
-        ),
-      );
-    },
-  );
-
-  test('register posts the owner fields with role restaurant_owner', () async {
-    final adapter = _FakeAdapter(201, {
+  test('register (#66) also sends the trimmed owner name and the gender', () async {
+    final adapter = _FakeAdapter(200, {
       'success': true,
       'data': {
-        'user': {
-          'id': 'u2',
-          'email': 'new@x.in',
-          'phone_number': '+919800000002',
-          'full_name': 'Meena',
-          'role': 'restaurant_owner',
-        },
-        'access': 'acc2',
-        'refresh': 'ref2',
+        'user': {'id': 'u-1', 'role': 'restaurant_owner', 'gender': 'male'},
+        'access': 'a',
+        'refresh': 'r',
       },
     });
 
-    final result = await _datasource(adapter).register(
-      email: ' new@x.in ',
-      phoneNumber: ' +919800000002 ',
-      fullName: ' Meena ',
-      password: 'longpassword',
-    );
+    final result = await _datasource(adapter).firebaseLogin(idToken: 'fb-token', fullName: ' Ravi K ', gender: 'male');
 
-    expect(adapter.requests.single.path, '/auth/register/');
-    expect(adapter.requests.single.method, 'POST');
     expect(adapter.requests.single.data, {
-      'email': 'new@x.in',
-      'phone_number': '+919800000002',
-      'full_name': 'Meena',
-      'password': 'longpassword',
+      'id_token': 'fb-token',
       'role': 'restaurant_owner',
+      'full_name': 'Ravi K',
+      'gender': 'male',
     });
-    expect(result.user.isRestaurantOwner, isTrue);
-    expect(result.refreshToken, 'ref2');
+    expect(result.user.gender, 'male');
   });
 
-  test('register duplicate email/phone maps to field errors', () async {
-    final adapter = _FakeAdapter(400, {
+  test('a number with no Partner account (404) is a not_found error', () async {
+    final adapter = _FakeAdapter(404, {
       'success': false,
-      'error': {
-        'code': 'validation_error',
-        'message': 'Email or phone number already in use.',
-        'details': {
-          'email': ['Already in use.'],
-          'phone_number': ['Already in use.'],
-        },
-      },
+      'error': {'code': 'not_found', 'message': 'No Garuda Partner account for this number.', 'details': {}},
     });
 
-    await expectLater(
-      _datasource(adapter).register(
-        email: 'a@x.in',
-        phoneNumber: '+919800000001',
-        fullName: 'A',
-        password: 'longpassword',
-      ),
-      throwsA(
-        isA<ValidationException>().having(
-          (e) => e.fieldErrors.keys,
-          'fields',
-          containsAll(['email', 'phone_number']),
-        ),
-      ),
+    expect(
+      () => _datasource(adapter).firebaseLogin(idToken: 'fb-token'),
+      throwsA(isA<AppException>().having((e) => e.code, 'code', 'not_found')),
     );
   });
 
-  test('validation errors keep field details for the form', () async {
-    final adapter = _FakeAdapter(400, {
-      'success': false,
-      'error': {
-        'code': 'validation_error',
-        'message': 'value is not a valid email address',
-        'details': {
-          'email': ['value is not a valid email address'],
-        },
-      },
+  test('getCurrentUser reads #7 /auth/me/ (session restore)', () async {
+    final adapter = _FakeAdapter(200, {
+      'success': true,
+      'data': {'id': 'u-1', 'role': 'restaurant_owner', 'phone_number': '+919840012345', 'full_name': 'Ravi'},
     });
 
-    await expectLater(
-      _datasource(adapter).login(email: 'bad', password: 'x'),
-      throwsA(
-        isA<ValidationException>().having(
-          (e) => e.fieldErrors.keys,
-          'fields',
-          contains('email'),
-        ),
-      ),
-    );
+    final user = await _datasource(adapter).getCurrentUser();
+
+    expect(adapter.requests.single.path, '/auth/me/');
+    expect(user.fullName, 'Ravi');
   });
 
   test('logout posts this device\'s refresh token', () async {

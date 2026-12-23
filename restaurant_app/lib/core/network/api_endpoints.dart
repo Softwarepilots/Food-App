@@ -23,9 +23,11 @@ class ApiEndpoints {
         : 'http://10.0.2.2:8000/api/v1';
   }
 
-  // Auth (#3-#7)
+  // Auth. Partners sign in with phone + Firebase OTP (#66), then #5-#8 with the issued tokens.
+  static const String firebaseAuth = '/auth/firebase/';
+
+  /// #4 - email + password, kept for owners who have one.
   static const String login = '/auth/login/';
-  static const String register = '/auth/register/';
 
   /// #77 / #78 - Forgot password: email a 6-digit code, then reset with it (no token).
   static const String forgotPassword = '/auth/password/forgot/';
@@ -37,6 +39,10 @@ class ApiEndpoints {
   // Restaurant management (#31-#36)
   static const String myRestaurants = '/restaurants/mine/';
   static const String restaurants = '/restaurants/';
+
+  /// #98 GET `?period=today|week|month` - payout (delivered food sales minus Garuda's
+  /// commission) and a 7-day trend.
+  static String restaurantEarnings(String id) => '/restaurants/$id/earnings/';
 
   /// #33 GET /restaurants/{id}/dashboard/ - today's figures.
   static String restaurantDashboard(String id) => '/restaurants/$id/dashboard/';
@@ -73,13 +79,13 @@ class ApiEndpoints {
   /// #30 PATCH - accept / start preparing / mark ready / reject.
   static String orderStatus(String orderId) => '/orders/$orderId/status/';
 
+  // Notifications (#94-#97)
+  static const String notifications = '/notifications/';
+  static const String notificationsUnreadCount = '/notifications/unread-count/';
+  static String readNotification(String id) => '/notifications/$id/read/';
+  static const String readAllNotifications = '/notifications/read-all/';
+
   /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
   /// not an expired session, so the interceptor must not try to refresh.
-  static const Set<String> public = {
-    login,
-    register,
-    tokenRefresh,
-    forgotPassword,
-    resetPassword,
-  };
+  static const Set<String> public = {firebaseAuth, login, forgotPassword, resetPassword, tokenRefresh};
 }

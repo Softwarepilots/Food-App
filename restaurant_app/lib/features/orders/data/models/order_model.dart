@@ -6,12 +6,25 @@ double _parseDecimal(dynamic value, {double fallback = 0}) {
   return double.tryParse(value.toString()) ?? fallback;
 }
 
+/// Bill lines are optional on the phone so an older payload (or a test fixture without
+/// them) hides the row instead of showing a made-up ₹0.
+double? _parseOptionalDecimal(dynamic value) =>
+    value == null ? null : _parseDecimal(value);
+
 DateTime _parseDate(dynamic value) {
   if (value == null) return DateTime.now();
   return DateTime.tryParse(value.toString()) ?? DateTime.now();
 }
 
-enum OrderStatus { placed, accepted, preparing, readyForPickup, outForDelivery, delivered, cancelled }
+enum OrderStatus {
+  placed,
+  accepted,
+  preparing,
+  readyForPickup,
+  outForDelivery,
+  delivered,
+  cancelled,
+}
 
 OrderStatus _parseStatus(String? value) {
   switch (value) {
@@ -72,7 +85,8 @@ extension OrderStatusX on OrderStatus {
     }
   }
 
-  bool get isActive => this != OrderStatus.delivered && this != OrderStatus.cancelled;
+  bool get isActive =>
+      this != OrderStatus.delivered && this != OrderStatus.cancelled;
 
   /// The single next status this owner app lets you move to (mirrors the
   /// backend's `ALLOWED_STATUS_TRANSITIONS`) — null when there's no forward
@@ -101,6 +115,9 @@ class OrderItemModel extends Equatable {
   final String? variantName;
   final List<String> addonNames;
   final int quantity;
+
+  /// Price of one, as charged (#29 `unit_price`); null if the payload has none.
+  final double? unitPrice;
   final double lineTotal;
   final String? notes;
 
@@ -109,21 +126,33 @@ class OrderItemModel extends Equatable {
     this.variantName,
     this.addonNames = const [],
     required this.quantity,
+    this.unitPrice,
     required this.lineTotal,
     this.notes,
   });
 
   factory OrderItemModel.fromJson(Map<String, dynamic> json) => OrderItemModel(
-        foodName: json['food_name'] as String? ?? '',
-        variantName: json['variant_name'] as String?,
-        addonNames: (json['addon_names'] as List<dynamic>? ?? []).map((e) => e.toString()).toList(),
-        quantity: json['quantity'] as int? ?? 1,
-        lineTotal: _parseDecimal(json['line_total']),
-        notes: json['notes'] as String?,
-      );
+    foodName: json['food_name'] as String? ?? '',
+    variantName: json['variant_name'] as String?,
+    addonNames: (json['addon_names'] as List<dynamic>? ?? [])
+        .map((e) => e.toString())
+        .toList(),
+    quantity: json['quantity'] as int? ?? 1,
+    unitPrice: _parseOptionalDecimal(json['unit_price']),
+    lineTotal: _parseDecimal(json['line_total']),
+    notes: json['notes'] as String?,
+  );
 
   @override
-  List<Object?> get props => [foodName, variantName, addonNames, quantity, lineTotal, notes];
+  List<Object?> get props => [
+    foodName,
+    variantName,
+    addonNames,
+    quantity,
+    unitPrice,
+    lineTotal,
+    notes,
+  ];
 }
 
 class OrderModel extends Equatable {
@@ -136,6 +165,13 @@ class OrderModel extends Equatable {
   final OrderStatus status;
   final String paymentStatus;
   final String paymentMethod;
+
+  /// The server's bill breakdown (#29/#30 `Order`). Shown as sent, never recomputed:
+  /// `totalAmount` is the authoritative figure.
+  final double? subtotal;
+  final double? deliveryFee;
+  final double? taxAmount;
+  final double? discountAmount;
   final double totalAmount;
   final String? notes;
   final DateTime createdAt;
@@ -152,6 +188,10 @@ class OrderModel extends Equatable {
     required this.status,
     required this.paymentStatus,
     required this.paymentMethod,
+    this.subtotal,
+    this.deliveryFee,
+    this.taxAmount,
+    this.discountAmount,
     required this.totalAmount,
     this.notes,
     required this.createdAt,
@@ -160,37 +200,49 @@ class OrderModel extends Equatable {
   });
 
   factory OrderModel.fromJson(Map<String, dynamic> json) => OrderModel(
-        id: json['id'] as String,
-        orderNumber: json['order_number'] as String? ?? '',
-        items: (json['items'] as List<dynamic>? ?? []).map((e) => OrderItemModel.fromJson(e as Map<String, dynamic>)).toList(),
-        customerName: json['customer_name'] as String? ?? '',
-        customerPhone: json['customer_phone'] as String? ?? '',
-        deliveryAddressText: json['delivery_address_text'] as String? ?? '',
-        status: _parseStatus(json['status'] as String?),
-        paymentStatus: json['payment_status'] as String? ?? 'pending',
-        paymentMethod: json['payment_method'] as String? ?? 'cod',
-        totalAmount: _parseDecimal(json['total_amount']),
-        notes: json['notes'] as String?,
-        createdAt: _parseDate(json['created_at']),
-        estimatedPrepMinutes: json['estimated_prep_minutes'] as int?,
-        acceptDeadline: json['accept_deadline'] != null ? DateTime.tryParse(json['accept_deadline'].toString()) : null,
-      );
+    id: json['id'] as String,
+    orderNumber: json['order_number'] as String? ?? '',
+    items: (json['items'] as List<dynamic>? ?? [])
+        .map((e) => OrderItemModel.fromJson(e as Map<String, dynamic>))
+        .toList(),
+    customerName: json['customer_name'] as String? ?? '',
+    customerPhone: json['customer_phone'] as String? ?? '',
+    deliveryAddressText: json['delivery_address_text'] as String? ?? '',
+    status: _parseStatus(json['status'] as String?),
+    paymentStatus: json['payment_status'] as String? ?? 'pending',
+    paymentMethod: json['payment_method'] as String? ?? 'cod',
+    subtotal: _parseOptionalDecimal(json['subtotal']),
+    deliveryFee: _parseOptionalDecimal(json['delivery_fee']),
+    taxAmount: _parseOptionalDecimal(json['tax_amount']),
+    discountAmount: _parseOptionalDecimal(json['discount_amount']),
+    totalAmount: _parseDecimal(json['total_amount']),
+    notes: json['notes'] as String?,
+    createdAt: _parseDate(json['created_at']),
+    estimatedPrepMinutes: json['estimated_prep_minutes'] as int?,
+    acceptDeadline: json['accept_deadline'] != null
+        ? DateTime.tryParse(json['accept_deadline'].toString())
+        : null,
+  );
 
   @override
   List<Object?> get props => [
-        id,
-        orderNumber,
-        items,
-        customerName,
-        customerPhone,
-        deliveryAddressText,
-        status,
-        paymentStatus,
-        paymentMethod,
-        totalAmount,
-        notes,
-        createdAt,
-        estimatedPrepMinutes,
-        acceptDeadline,
-      ];
+    id,
+    orderNumber,
+    items,
+    customerName,
+    customerPhone,
+    deliveryAddressText,
+    status,
+    paymentStatus,
+    paymentMethod,
+    subtotal,
+    deliveryFee,
+    taxAmount,
+    discountAmount,
+    totalAmount,
+    notes,
+    createdAt,
+    estimatedPrepMinutes,
+    acceptDeadline,
+  ];
 }

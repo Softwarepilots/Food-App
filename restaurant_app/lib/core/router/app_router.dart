@@ -5,18 +5,25 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/auth/presentation/screens/otp_verify_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
+import '../../features/earnings/presentation/screens/earnings_screen.dart';
 import '../../features/menu/presentation/screens/menu_list_screen.dart';
+import '../../features/notifications/presentation/screens/notifications_screen.dart';
+import '../../features/orders/data/models/order_model.dart';
+import '../../features/orders/presentation/screens/order_details_screen.dart';
 import '../../features/orders/presentation/screens/order_list_screen.dart';
 import '../../features/restaurant/data/models/place_address_model.dart';
 import '../../features/restaurant/data/models/restaurant_model.dart';
 import '../../features/restaurant/presentation/providers/restaurant_provider.dart';
 import '../../features/restaurant/presentation/screens/business_hours_screen.dart';
 import '../../features/restaurant/presentation/screens/location_picker_screen.dart';
+import '../../features/restaurant/presentation/screens/restaurant_profile_screen.dart';
 import '../../features/restaurant/presentation/screens/restaurant_location_screen.dart';
 import '../../features/restaurant/presentation/screens/restaurant_settings_screen.dart';
 import '../../features/restaurant/presentation/screens/restaurant_setup_screen.dart';
+import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
 import 'main_shell.dart';
 import 'route_paths.dart';
@@ -42,7 +49,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final authState = ref.read(authProvider);
       final currentPath = state.matchedLocation;
-      final isAuthRoute = currentPath == RoutePaths.login || currentPath == RoutePaths.register || currentPath == RoutePaths.forgotPassword;
+      final isAuthRoute = currentPath == RoutePaths.login || currentPath == RoutePaths.register ||
+          currentPath == RoutePaths.otp ||
+          currentPath == RoutePaths.forgotPassword;
 
       if (authState.status == AuthStatus.unknown) {
         return currentPath == RoutePaths.splash ? null : RoutePaths.splash;
@@ -73,11 +82,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: RoutePaths.splash, builder: (context, state) => const SplashScreen()),
       GoRoute(path: RoutePaths.login, builder: (context, state) => const LoginScreen()),
+      GoRoute(path: RoutePaths.register, builder: (context, state) => const RegisterScreen()),
+      GoRoute(path: RoutePaths.otp, builder: (context, state) => const OtpVerifyScreen()),
       GoRoute(
         path: RoutePaths.forgotPassword,
         builder: (context, state) => ForgotPasswordScreen(initialEmail: state.extra as String?),
       ),
-      GoRoute(path: RoutePaths.register, builder: (context, state) => const RegisterScreen()),
       GoRoute(path: RoutePaths.setup, builder: (context, state) => const RestaurantSetupScreen()),
       GoRoute(
         path: RoutePaths.locationPicker,
@@ -91,13 +101,21 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.businessHours,
         builder: (context, state) => BusinessHoursScreen(restaurantId: state.extra as String),
       ),
+      GoRoute(path: RoutePaths.earnings, builder: (context, state) => const EarningsScreen()),
+      GoRoute(path: RoutePaths.notifications, builder: (context, state) => const NotificationsScreen()),
+      GoRoute(path: RoutePaths.settings, builder: (context, state) => const SettingsScreen()),
+      GoRoute(path: RoutePaths.restaurantDetails, builder: (context, state) => const RestaurantSettingsScreen()),
+      GoRoute(
+        path: RoutePaths.orderDetailPattern,
+        builder: (context, state) => OrderDetailsScreen(order: state.extra as OrderModel),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
         branches: [
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.dashboard, builder: (context, state) => const DashboardScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.orders, builder: (context, state) => const OrderListScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.menu, builder: (context, state) => const MenuListScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.settings, builder: (context, state) => const RestaurantSettingsScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.profile, builder: (context, state) => const RestaurantProfileScreen())]),
         ],
       ),
     ],

@@ -5,9 +5,16 @@ class AppConstants {
   static const Duration splashMinDuration = Duration(milliseconds: 2500);
 
   static const String appName = 'Garuda Partner';
-  static const String appTagline = 'Manage your restaurant on Garuda.';
+  static const String appTagline = 'Together We Deliver...';
   static const int defaultPageSize = 20;
   static const Duration orderPollInterval = Duration(seconds: 15);
+
+  /// How often the bell badge re-reads #95 (unread count) while the app is open.
+  static const Duration notificationsPollInterval = Duration(seconds: 30);
+
+  /// ponytail: placeholder support line until Garuda has a real partner helpline.
+  static const String supportPhone = '+914412345678';
+  static const String supportPhoneDisplay = '+91 44 1234 5678';
   static const String currencySymbol = '₹';
   static const String currencyCode = 'INR';
 

@@ -1,93 +1,149 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-import '../../../../core/error/failure.dart';
+import '../../../../core/router/route_paths.dart';
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
-import '../../data/models/order_model.dart';
+import '../../../../core/widgets/partner_app_bar.dart';
 import '../providers/order_list_provider.dart';
-import '../widgets/order_card.dart';
-import '../widgets/prep_time_picker.dart';
+import '../widgets/order_history_card.dart';
 
-class OrderListScreen extends ConsumerStatefulWidget {
+/// Orders tab = Order History: every polled order (#29), filtered by chip, each opening
+/// Order Details where the owner accepts / moves it on.
+class OrderListScreen extends ConsumerWidget {
   const OrderListScreen({super.key});
 
-  @override
-  ConsumerState<OrderListScreen> createState() => _OrderListScreenState();
-}
-
-class _OrderListScreenState extends ConsumerState<OrderListScreen> {
-  String? _updatingOrderId;
-
-  Future<void> _advance(String orderId, OrderStatus status) async {
-    int? prepTimeMinutes;
-    if (status == OrderStatus.accepted) {
-      prepTimeMinutes = await showPrepTimePicker(context);
-      if (prepTimeMinutes == null) return; // owner backed out of the picker
-    }
-    if (!mounted) return;
-    setState(() => _updatingOrderId = orderId);
-    try {
-      await ref.read(orderListProvider.notifier).advanceStatus(orderId, status, prepTimeMinutes: prepTimeMinutes);
-    } catch (e) {
-      if (!mounted) return;
-      final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
-    } finally {
-      if (mounted) setState(() => _updatingOrderId = null);
+  static String _emptyMessage(OrderHistoryFilter filter) {
+    switch (filter) {
+      case OrderHistoryFilter.all:
+        return 'Orders will show up here as customers place them.';
+      case OrderHistoryFilter.newOrders:
+        return 'No orders waiting to be accepted.';
+      case OrderHistoryFilter.preparing:
+        return 'Nothing in the kitchen right now.';
+      case OrderHistoryFilter.delivered:
+        return 'No delivered orders yet.';
     }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(orderListProvider);
+    final filter = ref.watch(orderHistoryFilterProvider);
+    final waiting = ref.watch(activeOrderCountsProvider).waiting;
+    final orders = filter.apply(state.orders);
+    final notifier = ref.read(orderListProvider.notifier);
 
-    final active = state.orders.where((o) => o.status.isActive).toList();
-    final history = state.orders.where((o) => !o.status.isActive).toList();
+    final Widget body;
+    if (state.isLoading && state.orders.isEmpty) {
+      body = const LoadingIndicator();
+    } else if (state.failure != null && state.orders.isEmpty) {
+      body = ErrorView(failure: state.failure!, onRetry: notifier.refresh);
+    } else {
+      body = RefreshIndicator(
+        onRefresh: notifier.refresh,
+        child: orders.isEmpty
+            // Scrollable even when empty so pull-to-refresh still works.
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  const SizedBox(height: 60),
+                  EmptyView(
+                    title: 'Nothing here',
+                    message: _emptyMessage(filter),
+                    icon: Icons.receipt_long_outlined,
+                  ),
+                ],
+              )
+            : ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                itemCount: orders.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
+                itemBuilder: (context, index) {
+                  final order = orders[index];
+                  return OrderHistoryCard(
+                    order: order,
+                    onTap: () => context.push(
+                      RoutePaths.orderDetail(order.id),
+                      extra: order,
+                    ),
+                  );
+                },
+              ),
+      );
+    }
 
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Orders'),
-          bottom: const TabBar(tabs: [Tab(text: 'Active'), Tab(text: 'History')]),
-        ),
-        body: TabBarView(
-          children: [
-            _buildList(state, active, emptyMessage: 'No active orders right now.'),
-            _buildList(state, history, emptyMessage: 'No past orders yet.'),
-          ],
-        ),
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: const PartnerAppBar(title: 'Order History'),
+      body: Column(
+        children: [
+          SizedBox(
+            height: 60,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              children: [
+                for (final f in OrderHistoryFilter.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: _FilterChip(
+                      label: f == OrderHistoryFilter.newOrders && waiting > 0
+                          ? '${f.label} ($waiting)'
+                          : f.label,
+                      selected: f == filter,
+                      onTap: () => ref
+                          .read(orderHistoryFilterProvider.notifier)
+                          .select(f),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(child: body),
+        ],
       ),
     );
   }
+}
 
-  Widget _buildList(OrderListState state, List<OrderModel> orders, {required String emptyMessage}) {
-    if (state.isLoading && state.orders.isEmpty) {
-      return const LoadingIndicator();
-    }
-    if (state.failure != null && state.orders.isEmpty) {
-      return ErrorView(failure: state.failure!, onRetry: () => ref.read(orderListProvider.notifier).refresh());
-    }
-    if (orders.isEmpty) {
-      return EmptyView(title: 'Nothing here', message: emptyMessage, icon: Icons.receipt_long_outlined);
-    }
-    return RefreshIndicator(
-      onRefresh: () => ref.read(orderListProvider.notifier).refresh(),
-      child: ListView.separated(
-        padding: const EdgeInsets.all(16),
-        itemCount: orders.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
-          final order = orders[index];
-          return OrderCard(
-            order: order,
-            isUpdating: _updatingOrderId == order.id,
-            onAdvance: (status) => _advance(order.id, status),
-            onReject: () => _advance(order.id, OrderStatus.cancelled),
-          );
-        },
+/// Maroon when selected, white with a border otherwise (the mock's All / Preparing pills).
+class _FilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Ink(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.border,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTextStyles.labelLarge.copyWith(
+            color: selected ? AppColors.surface : AppColors.textPrimary,
+          ),
+        ),
       ),
     );
   }

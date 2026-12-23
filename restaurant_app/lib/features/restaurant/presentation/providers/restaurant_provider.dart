@@ -151,3 +151,10 @@ class BusinessHoursNotifier extends FamilyAsyncNotifier<List<BusinessHoursEntry>
 final businessHoursProvider = AsyncNotifierProvider.family<BusinessHoursNotifier, List<BusinessHoursEntry>, String>(
   BusinessHoursNotifier.new,
 );
+
+/// Profile → GST / Documents (#53): the owner's FSSAI / PAN / GSTIN rows and their admin
+/// review status. Their `file_url`s expire within minutes, so this is never cached past
+/// the page (autoDispose).
+final restaurantDocumentsProvider = FutureProvider.autoDispose.family<List<RestaurantDocumentModel>, String>(
+  (ref, restaurantId) => ref.watch(restaurantRemoteDataSourceProvider).getDocuments(restaurantId),
+);

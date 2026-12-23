@@ -1,0 +1,157 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:garuda_partner/features/dashboard/data/models/dashboard_model.dart';
+import 'package:garuda_partner/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:garuda_partner/features/dashboard/presentation/screens/dashboard_screen.dart';
+import 'package:garuda_partner/features/earnings/data/models/earnings_model.dart';
+import 'package:garuda_partner/features/earnings/presentation/providers/earnings_provider.dart';
+import 'package:garuda_partner/features/notifications/presentation/providers/notifications_provider.dart';
+import 'package:garuda_partner/features/orders/data/models/order_model.dart';
+import 'package:garuda_partner/features/orders/presentation/providers/order_list_provider.dart';
+import 'package:garuda_partner/features/restaurant/data/models/restaurant_model.dart';
+import 'package:garuda_partner/features/restaurant/presentation/providers/restaurant_provider.dart';
+
+const _restaurant = RestaurantModel(
+  id: 'r-1',
+  name: 'Hotel Sri Murugan',
+  coverImageUrl: '',
+  addressLine: 'No.12 Gandhi Nagar',
+  city: 'Karaikal',
+  averageRating: 4.5,
+  totalReviews: 120,
+  isActive: true,
+  isAcceptingOrders: true,
+  approvalStatus: 'approved',
+  displayStatus: 'open',
+);
+
+OrderModel _order(String id, OrderStatus status) => OrderModel(
+  id: id,
+  orderNumber: 'GD$id',
+  items: const [
+    OrderItemModel(foodName: 'Masala Dosa', quantity: 1, lineTotal: 120),
+  ],
+  customerName: 'Ramesh Kumar',
+  customerPhone: '',
+  deliveryAddressText: 'No.12 Gandhi Nagar, Karaikal',
+  status: status,
+  paymentStatus: 'pending',
+  paymentMethod: 'cod',
+  totalAmount: 320,
+  notes: 'Less spicy please',
+  createdAt: DateTime(2026, 12, 23, 9, 20),
+);
+
+class _MyRestaurant extends MyRestaurantNotifier {
+  @override
+  Future<RestaurantModel?> build() async => _restaurant;
+}
+
+class _Dashboard extends DashboardNotifier {
+  @override
+  Future<DashboardModel?> build() async => const DashboardModel(
+    restaurantName: 'Hotel Sri Murugan',
+    displayStatus: 'open',
+    todayOrdersCount: 15,
+    pendingOrdersCount: 2,
+    completedOrdersCount: 12,
+    cancellationRatePercent: 0,
+    rating: 4.5,
+  );
+}
+
+class _Unread extends UnreadCountNotifier {
+  @override
+  int build() => 2;
+}
+
+/// The order list without the API or its poll timer; [emit] stands in for a poll.
+class _Orders extends OrderListNotifier {
+  @override
+  OrderListState build() => OrderListState(
+    orders: [
+      _order('1', OrderStatus.preparing),
+      _order('2', OrderStatus.outForDelivery),
+    ],
+  );
+
+  @override
+  Future<void> refresh() async {}
+
+  void emit(List<OrderModel> orders) => state = OrderListState(orders: orders);
+}
+
+void main() {
+  testWidgets('Home shows the tiles, then pops a new order as a request', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final container = ProviderContainer(
+      overrides: [
+        myRestaurantProvider.overrideWith(_MyRestaurant.new),
+        dashboardProvider.overrideWith(_Dashboard.new),
+        unreadNotificationsCountProvider.overrideWith(_Unread.new),
+        orderListProvider.overrideWith(_Orders.new),
+        earningsProvider.overrideWith(
+          (ref, period) async => const EarningsModel(
+            period: 'today',
+            total: 2850,
+            sales: 3000,
+            commission: 150,
+            completedOrders: 12,
+            previousTotal: 0,
+            changePercent: null,
+            daily: [],
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Hotel Sri Murugan'), findsOneWidget);
+    expect(find.text('Online'), findsOneWidget);
+    expect(find.text('15'), findsOneWidget); // today's orders (#33)
+    expect(find.text('12'), findsOneWidget); // delivered today (#33)
+    expect(find.text('Preparing'), findsOneWidget);
+    expect(find.text('Out for Delivery'), findsOneWidget);
+    expect(find.textContaining('2,850'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget); // bell badge
+    expect(find.text('New Order!'), findsNothing);
+
+    // A poll brings a new placed order: it pops once as the New Order Request.
+    (container.read(orderListProvider.notifier) as _Orders).emit([
+      _order('3', OrderStatus.placed),
+      _order('1', OrderStatus.preparing),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('New Order!'), findsOneWidget);
+    expect(find.text('Order #GD3'), findsOneWidget);
+    expect(find.text('Less spicy please'), findsOneWidget);
+    expect(find.text('Decline'), findsOneWidget);
+    expect(find.text('Accept'), findsOneWidget);
+
+    await tester.tap(find.text('Decide later'));
+    await tester.pumpAndSettle();
+    expect(find.text('New Order!'), findsNothing);
+
+    // The same order on the next poll doesn't pop again.
+    (container.read(orderListProvider.notifier) as _Orders).emit([
+      _order('3', OrderStatus.placed),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('New Order!'), findsNothing);
+  });
+}

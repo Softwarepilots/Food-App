@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
-import '../widgets/auth_shell.dart';
-import '../providers/auth_provider.dart';
+import '../providers/phone_auth_provider.dart';
+import '../widgets/email_login_form.dart';
+import '../widgets/partner_auth_layout.dart';
 
+/// Partner login: mobile number + OTP (#66) by default, or email + password (#4) for owners
+/// who signed up with an email. A number with no Partner account is sent to Register by
+/// #66's 404 (see [PhoneAuthNotifier]).
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -19,115 +23,183 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  bool _isSubmitting = false;
-  bool _hidePassword = true;
+  final _phoneController = TextEditingController();
+  bool _useEmail = false;
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _getOtp() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isSubmitting = true);
-    try {
-      await ref
-          .read(authProvider.notifier)
-          .login(
-            email: _emailController.text.trim(),
-            password: _passwordController.text,
-          );
-    } catch (e) {
-      if (!mounted) return;
-      final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(failure.message)));
-    } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+    FocusScope.of(context).unfocus();
+    final sent = await ref
+        .read(phoneAuthProvider.notifier)
+        .sendCode(phoneNumber: '+91${_phoneController.text.trim()}');
+    if (!mounted) return;
+    if (sent) {
+      context.push(RoutePaths.otp);
+    } else {
+      final failure = ref.read(phoneAuthProvider).failure;
+      if (failure != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(failure.message)));
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return AuthShell(
-      badge: 'RESTAURANT PARTNER',
-      title: 'Welcome back',
-      subtitle: 'Log in to manage your orders, menu and restaurant.',
-      footer: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
+    final isSending = ref.watch(phoneAuthProvider.select((s) => s.isSending));
+    return PartnerAuthLayout(
+      child: Column(
         children: [
-          Text('New restaurant partner?', style: AppTextStyles.bodyMedium),
-          TextButton(
-            onPressed: () => context.push(RoutePaths.register),
-            child: const Text('Sign up'),
+          _LoginMethodSwitch(
+            useEmail: _useEmail,
+            onChanged: (v) => setState(() => _useEmail = v),
           ),
-        ],
-      ),
-      child: AutofillGroup(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          const SizedBox(height: 18),
+          if (_useEmail) const EmailLoginForm() else _phoneForm(isSending),
+          const SizedBox(height: 18),
+          Wrap(
+            alignment: WrapAlignment.center,
             children: [
-              TextFormField(
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                textInputAction: TextInputAction.next,
-                validator: Validators.email,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  prefixIcon: Icon(Icons.email_outlined, size: 20),
+              Text(
+                'New Restaurant Partner? ',
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.surface,
                 ),
               ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _passwordController,
-                obscureText: _hidePassword,
-                autofillHints: const [AutofillHints.password],
-                validator: Validators.loginPassword,
-                onFieldSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                  suffixIcon: IconButton(
-                    tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                    icon: Icon(
-                      _hidePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 20,
-                    ),
-                    onPressed: () =>
-                        setState(() => _hidePassword = !_hidePassword),
+              GestureDetector(
+                onTap: () => context.push(RoutePaths.register),
+                child: Text(
+                  'Register Here',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.secondary,
+                    fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.underline,
+                    decorationColor: AppColors.secondary,
                   ),
                 ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => context.push(
-                    RoutePaths.forgotPassword,
-                    extra: _emailController.text.trim(),
-                  ),
-                  child: const Text('Forgot password?'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              AppButton(
-                label: 'Log in',
-                onPressed: _submit,
-                isLoading: _isSubmitting,
               ),
             ],
           ),
-        ),
+        ],
+      ),
+    );
+  }
+
+  Widget _phoneForm(bool isSending) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        children: [
+          TextFormField(
+            controller: _phoneController,
+            keyboardType: TextInputType.phone,
+            maxLength: 10,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            style: AppTextStyles.titleMedium.copyWith(
+              color: AppColors.surface,
+              letterSpacing: 1.2,
+            ),
+            cursorColor: AppColors.secondary,
+            validator: Validators.indianMobile,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _getOtp(),
+            decoration: partnerFieldDecoration(
+              label: 'Mobile number',
+              icon: Icons.phone_iphone_rounded,
+              prefix: Text(
+                '+91  ',
+                style: AppTextStyles.titleMedium.copyWith(
+                  color: AppColors.surface,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          PartnerGoldButton(
+            label: 'Login with Mobile',
+            icon: Icons.phone_iphone_rounded,
+            isLoading: isSending,
+            onPressed: _getOtp,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            "We'll text you a 6-digit OTP to log in.",
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.surface.withValues(alpha: 0.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Mobile / Email pill toggle above the form.
+class _LoginMethodSwitch extends StatelessWidget {
+  final bool useEmail;
+  final ValueChanged<bool> onChanged;
+
+  const _LoginMethodSwitch({required this.useEmail, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(String label, IconData icon, bool selected, bool value) =>
+        Expanded(
+          child: GestureDetector(
+            onTap: () => onChanged(value),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.secondary : null,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: selected ? AppColors.primaryDeep : AppColors.surface,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: selected
+                            ? AppColors.primaryDeep
+                            : AppColors.surface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.primaryDeep.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: AppColors.surface.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          option('Mobile', Icons.phone_iphone_rounded, !useEmail, false),
+          option('Email', Icons.alternate_email_rounded, useEmail, true),
+        ],
       ),
     );
   }

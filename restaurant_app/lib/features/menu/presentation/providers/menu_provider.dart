@@ -15,7 +15,9 @@ class MenuNotifier extends FamilyAsyncNotifier<List<FoodModel>, String> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncValue.loading();
+    // Keep the dishes on screen during a pull-to-refresh (its own spinner shows); only a
+    // retry from the error view needs the full-screen loader.
+    if (!state.hasValue) state = const AsyncValue.loading();
     state = await AsyncValue.guard(
       () => ref.read(menuRemoteDataSourceProvider).getFoods(arg),
     );
@@ -102,3 +104,20 @@ final menuProvider =
     AsyncNotifierProvider.family<MenuNotifier, List<FoodModel>, String>(
       MenuNotifier.new,
     );
+
+/// Menu Management's Veg / Non-Veg tabs and search box. Vegan dishes count as veg (see
+/// [FoodModel.isVeg]); egg and non-veg go under Non-Veg. Search is a case-insensitive
+/// substring match on the dish name.
+List<FoodModel> filterMenu(
+  List<FoodModel> foods, {
+  required bool veg,
+  String query = '',
+}) {
+  final q = query.trim().toLowerCase();
+  return [
+    for (final food in foods)
+      if (food.isVeg == veg &&
+          (q.isEmpty || food.name.toLowerCase().contains(q)))
+        food,
+  ];
+}
