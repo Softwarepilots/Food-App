@@ -1,11 +1,12 @@
 import json
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import NotAuthenticated, PermissionDenied, ValidationFailed
+from app.core.exceptions import NotAuthenticated, NotFound, PermissionDenied, ValidationFailed
 from app.core.rate_limit import hit
 from app.core.security import (
     create_access_token,
@@ -32,6 +33,7 @@ from app.modules.auth.schemas import (
     TokensOut,
     UserOut,
 )
+from app.modules.notifications import service as notifications
 from app.modules.notifications.email import send_password_reset_email
 from app.modules.notifications.sms import send_otp_sms
 
@@ -124,28 +126,65 @@ async def verify_otp(db: AsyncSession, redis: Redis, body: OtpVerifyIn) -> AuthO
     return await _auth_response(db, user)
 
 
-# ---------- customer: phone sign-in (Firebase Phone Auth or MSG91 OTP Widget) ----------
-async def _phone_sign_in(db: AsyncSession, phone: str, full_name: str | None) -> AuthOut:
+# ---------- phone sign-in: customers, Garuda Pilots and Garuda Partners (Firebase or MSG91) ----------
+PhoneRole = Literal["customer", "delivery_partner", "restaurant_owner"]
+# Partner apps: an unknown number must register first (404), and a new account gets a welcome.
+_PARTNER_APP_NAMES = {"delivery_partner": "Garuda Pilot", "restaurant_owner": "Garuda Partner"}
+
+
+async def _phone_sign_in(
+    db: AsyncSession,
+    phone: str,
+    full_name: str | None,
+    role: PhoneRole = "customer",
+    gender: str | None = None,
+) -> AuthOut:
     """Shared by every phone-verification provider: the SMS send+verify step is already done
-    client-side by the time this runs, so this only signs in / creates the `users` row."""
+    client-side by the time this runs, so this only signs in / creates the `users` row.
+    `role` is the app asking: the customer app, Garuda Pilot (riders, migration 0008) or
+    Garuda Partner (restaurant owners, migration 0009)."""
     user = await repo.user_by_phone(db, phone)
     if user is None:
-        user = User(role="customer", phone_number=phone, full_name=full_name or "")
-        db.add(user)
-        await db.flush()
-    elif user.role != "customer":
-        raise PermissionDenied("This number belongs to a partner account.")
+        if role in _PARTNER_APP_NAMES:
+            if not full_name:
+                # The partner apps key on 404 not_found to offer "Register here".
+                raise NotFound(
+                    f"No {_PARTNER_APP_NAMES[role]} account for this number. Please register first."
+                )
+            user = User(role=role, phone_number=phone, full_name=full_name, gender=gender)
+            db.add(user)
+            await db.flush()
+            if role == "delivery_partner":
+                notifications.notify_pilot_welcome(db, user.id)
+            else:
+                notifications.notify_partner_welcome(db, user.id)
+        else:
+            user = User(role="customer", phone_number=phone, full_name=full_name or "", gender=gender)
+            db.add(user)
+            await db.flush()
+    elif user.role != role:
+        if role == "customer":
+            raise PermissionDenied("This number belongs to a partner account.")
+        raise PermissionDenied("This number is registered with a different Garuda account.")
     elif not user.is_active:
         raise PermissionDenied("This account has been deactivated.")
+    elif gender is not None and user.gender is None:
+        user.gender = gender
 
     user.is_phone_verified = True
     user.last_login_at = _now()
     return await _auth_response(db, user)
 
 
-async def firebase_login(db: AsyncSession, id_token: str, full_name: str | None) -> AuthOut:
+async def firebase_login(
+    db: AsyncSession,
+    id_token: str,
+    full_name: str | None,
+    role: PhoneRole = "customer",
+    gender: str | None = None,
+) -> AuthOut:
     """Verifies a Firebase ID token (SMS send+verify already done client-side by the Firebase
-    SDK) and signs the customer in, creating the `users` row on first login."""
+    SDK) and signs the customer, Pilot or Partner in, creating the `users` row on first login."""
     claims = verify_firebase_id_token(id_token)
     phone = claims.get("phone_number")
     if not phone:
@@ -153,7 +192,7 @@ async def firebase_login(db: AsyncSession, id_token: str, full_name: str | None)
             "This sign-in token has no verified phone number.",
             {"id_token": ["Missing phone_number claim."]},
         )
-    return await _phone_sign_in(db, phone, full_name)
+    return await _phone_sign_in(db, phone, full_name, role, gender)
 
 
 async def msg91_login(db: AsyncSession, access_token: str, full_name: str | None) -> AuthOut:
@@ -324,6 +363,8 @@ async def update_me(db: AsyncSession, redis: Redis, user: User, body: MeUpdateIn
         user.is_phone_verified = True
     if body.full_name is not None:
         user.full_name = body.full_name
+    if body.gender is not None:
+        user.gender = body.gender
     await db.commit()
     await db.refresh(user)
     return user

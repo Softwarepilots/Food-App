@@ -12,6 +12,7 @@ from app.core.responses import Page
 from app.modules.auth.models import User
 from app.modules.coupons import service as coupons_service
 from app.modules.menu import repository as menu_repo
+from app.modules.notifications import service as notifications
 from app.modules.orders import repository as repo
 from app.modules.orders.schemas import (
     AdminOrderOut,
@@ -202,6 +203,9 @@ async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> 
                     "quantity": qty,
                 },
             )
+    if body.payment_method == "cod":
+        # An online order stays hidden from the restaurant until it's paid; it is told then (#68/#69).
+        await notifications.notify_order_received(db, order_id)
     await db.commit()
     # No publish_order_event here: nobody can be subscribed to an order that didn't exist.
     # The restaurant app finds new orders through #29.
@@ -261,6 +265,7 @@ async def cancel_by_customer(
         raise Conflict(f"This order is already {current.replace('_', ' ')} and can't be cancelled.")
     await set_actor(db, customer.id)  # the trigger stamps cancelled_by/cancelled_at and logs history
     await repo.set_status(db, order_id, "cancelled", None, body.reason or None)
+    await notifications.notify_order_cancelled(db, order_id)
     # ponytail: no payment_refunds row yet — cancelling a paid online order doesn't refund it
     # (Razorpay refunds are a follow-up; most cancellations happen before payment anyway).
     await db.commit()
@@ -341,6 +346,9 @@ async def set_status(db: AsyncSession, owner: User, order_id: UUID, body: OrderS
         body.prep_time_minutes if body.status == "accepted" else None,
         body.reason if body.status == "cancelled" else None,
     )
+    if body.status == "ready_for_pickup":
+        # Same transaction: the riders' "New order available" rows exist only if the step did.
+        await notifications.notify_order_available(db, order_id)
     await db.commit()
     await publish_status(order_id, body.status)
     return await order_out(db, order_id)

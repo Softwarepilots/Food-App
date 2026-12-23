@@ -49,9 +49,11 @@ async def otp_verify(
 
 @router.post("/firebase/", dependencies=[Depends(limit_by_ip("firebase-auth", 30, 3600))])
 async def firebase_auth(body: FirebaseAuthIn, db: AsyncSession = Depends(get_db)):
-    """Customer login/registration: verifies a Firebase Phone Auth ID token (SMS send+verify
-    already done client-side) and issues Garuda's own tokens."""
-    return ok(await service.firebase_login(db, body.id_token, body.full_name))
+    """#66 customer, Garuda Pilot and Garuda Partner login/registration: verifies a Firebase Phone
+    Auth ID token (SMS send+verify already done client-side) and issues Garuda's own tokens.
+    `role` = "delivery_partner" (Pilot) or "restaurant_owner" (Partner): unknown number without
+    `full_name` -> 404."""
+    return ok(await service.firebase_login(db, body.id_token, body.full_name, body.role, body.gender))
 
 
 @router.post("/msg91/", dependencies=[Depends(limit_by_ip("msg91-auth", 30, 3600))])

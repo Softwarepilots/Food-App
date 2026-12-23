@@ -9,6 +9,17 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 - There are four tabs: Home, Orders, Menu, Settings.
 - The Orders tab polls every 20 s.
 
+> **Garuda Partner redesign (Dec 2026, backend ready):** owners move to **phone + Firebase OTP** login, like
+> Garuda Pilot. The screen sections below still describe the email build until the app is rebuilt. Backend
+> contract for the new screens (details in [README.md](README.md) §2.1, §2.6, §2.12):
+>
+> | Screen | API | Notes |
+> |---|---|---|
+> | Login with mobile / OTP | **POST** `/auth/firebase/` (#66) `{"id_token","role":"restaurant_owner"}` | Unknown number → **404 `not_found`** ("No Garuda Partner account for this number. Please register first.") → show "Register here". Number of another role → 403. Email owners can still use #4, or OTP if their stored phone matches exactly. |
+> | Sign up (name, gender) | **POST** `/auth/firebase/` (#66) `{"id_token","role":"restaurant_owner","full_name","gender"?}` | Creates the `restaurant_owner` user with no email/password (migration 0009) and a `welcome` notification; then Setup (#32, #53/#54) as before. |
+> | Earnings (Today / This Week / This Month, chart) | **GET** `/restaurants/{id}/earnings/?period=today\|week\|month` (#98) | `RestaurantEarnings` in README §2.6: `total` = payout after commission (`sales − commission`), `completed_orders`, `previous_total`, `change_percent` (null when previous is 0), `daily` = 7 days of payout + order count. Commission uses the same formula as the admin dashboard. |
+> | Notifications (bell + list) | #94 list, #95 unread count, #96 read one, #97 read all | Types the owner gets: `welcome`, `order_received`, `order_cancelled`, `rider_picked_up`, `order_delivered` (tap → `data.order_id`), `restaurant_approved`, `restaurant_rejected` (`data.restaurant_id`), `document_approved`, `document_rejected` (`data.restaurant_id`, `data.document_id`). An online order only notifies once it is paid. |
+
 ---
 
 ## R1 · Splash

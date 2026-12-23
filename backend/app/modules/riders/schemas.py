@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -126,3 +126,27 @@ class AdminRiderKycOut(BaseModel):
     account_number: str | None  # in full: admins pay this account. Null for riders from before #60
     ifsc_code: str | None
     documents: list[AdminRiderDocumentOut]
+
+
+# ---------- earnings (#93) ----------
+EarningsPeriod = Literal["today", "week", "month"]
+
+
+class EarningsDayOut(BaseModel):
+    date: date  # local (Asia/Kolkata) calendar day
+    amount: Decimal
+    deliveries: int
+
+
+class EarningsOut(BaseModel):
+    """#93 D-Earnings. total = delivery_fees + incentives + tips."""
+
+    period: EarningsPeriod
+    total: Decimal
+    deliveries: int
+    delivery_fees: Decimal
+    incentives: Decimal
+    tips: Decimal
+    previous_total: Decimal
+    change_percent: float | None  # vs previous_total; null when that is 0
+    daily: list[EarningsDayOut]  # always 7: the last 7 local days ending today, oldest first

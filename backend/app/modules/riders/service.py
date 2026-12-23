@@ -1,5 +1,7 @@
 import asyncio
 import logging
+from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from fastapi import UploadFile
@@ -9,10 +11,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import set_actor
 from app.core.exceptions import Conflict, NotFound, PermissionDenied, ValidationFailed
+from app.core.periods import (
+    IST,  # noqa: F401  re-exported: tests and older imports use riders.service.IST
+    ZERO,
+    change_percent,
+    day_start,
+    earnings_window,
+    last_7_days,
+    money,
+)
 from app.core.rate_limit import hit
 from app.core.responses import Page
 from app.modules.admin.models import AdminAuditLog
 from app.modules.auth.models import User
+from app.modules.notifications import service as notifications
 from app.modules.orders import repository as orders_repo
 from app.modules.orders import service as orders_service
 from app.modules.orders.schemas import OrderOut
@@ -25,6 +37,9 @@ from app.modules.riders.schemas import (
     AdminRiderKycOut,
     BankAccountIn,
     BankAccountOut,
+    EarningsDayOut,
+    EarningsOut,
+    EarningsPeriod,
     LocationIn,
     LocationOut,
     PartnerCreateIn,
@@ -188,6 +203,7 @@ async def accept_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderOu
     await set_actor(db, rider.id)  # history records the rider as the one who picked it up
     await orders_repo.assign_rider(db, order_id, rider.id)
     await repo.set_on_delivery(db, rider.id)
+    await notifications.notify_rider_picked_up(db, order_id, rider.full_name)
     await db.commit()
     await orders_service.publish_status(order_id, "out_for_delivery")
     return await orders_service.order_out(db, order_id)  # now the rider may see who to deliver to
@@ -216,6 +232,9 @@ async def deliver_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderO
     await set_actor(db, rider.id)
     await orders_repo.mark_delivered(db, order_id)
     await repo.finish_delivery(db, rider.id)
+    fee = await orders_repo.delivery_fee_of(db, order_id)
+    notifications.notify_delivery_completed(db, rider.id, order_id, fee or Decimal("0.00"))
+    await notifications.notify_order_delivered(db, order_id)
     await db.commit()
     await orders_service.publish_status(order_id, "delivered")
     order = await orders_service.order_out(db, order_id)
@@ -250,6 +269,40 @@ async def update_location(db: AsyncSession, redis: Redis, rider: User, body: Loc
     return LocationOut(order_id=order_id, recorded_at=recorded_at)
 
 
+# ---------- earnings (#93) ----------
+# The period helpers live in app/core/periods.py (shared with #98); re-exported here for callers.
+async def earnings(db: AsyncSession, rider: User, period: EarningsPeriod) -> EarningsOut:
+    """#93. A rider earns each delivered order's delivery_fee (decided Dec 2026)."""
+    if await repo.partner_of(db, rider.id) is None:
+        raise NotFound("You haven't set up your rider profile yet.")
+    now = datetime.now(UTC)
+    w = earnings_window(period, now)
+    total, count = await repo.delivered_totals(db, rider.id, w.start, None)
+    previous, _ = await repo.delivered_totals(db, rider.id, w.previous_start, w.previous_end)
+    days = last_7_days(now)
+    first = day_start(days[0])
+    by_day = await repo.delivered_by_day(db, rider.id, first)
+    daily = [
+        EarningsDayOut(
+            date=d, amount=money(by_day.get(d, (None, 0))[0]), deliveries=by_day.get(d, (None, 0))[1]
+        )
+        for d in days
+    ]
+    total, previous = money(total), money(previous)
+    return EarningsOut(
+        period=period,
+        total=total,
+        deliveries=count,
+        delivery_fees=total,
+        # ponytail: no incentive or tip data exists yet; always 0 until those are designed.
+        incentives=ZERO,
+        tips=ZERO,
+        previous_total=previous,
+        change_percent=change_percent(total, previous),
+        daily=daily,
+    )
+
+
 # ---------- admin (A7) ----------
 async def admin_list(
     db: AsyncSession, is_verified: bool | None, page: Page
@@ -281,6 +334,8 @@ async def set_verified(
                 ip_address=ip,
             )
         )
+        if value:
+            notifications.notify_rider_verified(db, rider_id)
         await db.commit()
     # Same value again: nothing changes and no audit row (a double click isn't a decision).
     return AdminPartnerOut(**await repo.admin_partner(db, rider_id))

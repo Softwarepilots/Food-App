@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import Conflict, NotFound, ValidationFailed
 from app.modules.auth.models import User
+from app.modules.notifications import service as notifications
 from app.modules.payments import razorpay_client
 from app.modules.payments import repository as repo
 from app.modules.payments.models import Payment
@@ -125,7 +126,10 @@ async def _mark_paid(db: AsyncSession, payment: Payment, order_id: UUID, provide
     payment.status = "paid"
     payment.provider_payment_id = provider_payment_id
     payment.paid_at = _now()
-    await repo.mark_order_payment_status(db, order_id, "paid")
+    if await repo.mark_order_paid(db, order_id):
+        # Only the call that actually flipped the order to paid tells the restaurant, so a
+        # confirm (#68) racing the webhook (#69), or a second payment row, never notifies twice.
+        await notifications.notify_order_received(db, order_id)
     await db.commit()
     await _publish(order_id, "paid")
 

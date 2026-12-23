@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -191,6 +192,11 @@ async def mark_delivered(db: AsyncSession, order_id: UUID) -> None:
         ),
         {"o": order_id},
     )
+
+
+async def delivery_fee_of(db: AsyncSession, order_id: UUID) -> Decimal | None:
+    """The rider's pay for the order (#43 "Delivery completed" notification)."""
+    return await db.scalar(text("SELECT delivery_fee FROM orders WHERE id = :o"), {"o": order_id})
 
 
 async def admin_orders(

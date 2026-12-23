@@ -17,6 +17,7 @@ from app.modules.restaurants.schemas import (
     DocumentApproveIn,
     DocumentRejectIn,
     DocumentType,
+    EarningsPeriod,
     HomeCategoryIn,
     HomeCategoryPatch,
     RestaurantCategoriesIn,
@@ -56,6 +57,18 @@ async def dashboard(
 ):
     """#33: R6 Dashboard figures for today (Asia/Kolkata). Another owner's id gives 404."""
     return ok(await service.dashboard(db, owner, restaurant_id))
+
+
+@router.get("/restaurants/{restaurant_id}/earnings/")
+async def earnings(
+    restaurant_id: UUID,
+    period: EarningsPeriod = Query("today"),
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#98: R-Earnings. Payout (sales - commission) of delivered orders for today / this week /
+    this month (Asia/Kolkata), vs the previous period, plus the last 7 days. Another owner's id: 404."""
+    return ok(await service.earnings(db, owner, restaurant_id, period))
 
 
 @router.patch("/restaurants/{restaurant_id}/status/")

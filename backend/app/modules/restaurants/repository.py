@@ -1,3 +1,4 @@
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -10,6 +11,50 @@ from app.modules.restaurants.models import Restaurant, RestaurantDocument
 async def by_owner(db: AsyncSession, owner_id: UUID) -> Restaurant | None:
     # owner_id is UNIQUE: 0 or 1 rows.
     return await db.scalar(select(Restaurant).where(Restaurant.owner_id == owner_id))
+
+
+async def owner_id_of(db: AsyncSession, restaurant_id: UUID) -> UUID | None:
+    return await db.scalar(select(Restaurant.owner_id).where(Restaurant.id == restaurant_id))
+
+
+# ---------- earnings (#98) ----------
+# Commission = subtotal x the restaurant's current commission_rate_percent, summed unrounded:
+# the same formula as admin_dashboard_stats.orders_total_commission (0002), so A1 and R agree.
+_EARNINGS_SELECT = (
+    "SELECT coalesce(sum(o.subtotal), 0) AS sales,"
+    " coalesce(sum(o.subtotal * r.commission_rate_percent / 100), 0) AS commission, count(*) AS n"
+    " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
+    " WHERE o.restaurant_id = :r AND o.status = 'delivered' AND o.delivered_at >= :s"
+)
+
+
+async def delivered_totals(
+    db: AsyncSession, restaurant_id: UUID, start: datetime, end: datetime | None
+) -> tuple[Decimal, Decimal, int]:
+    """(sales, commission, orders) for the restaurant's orders delivered in [start, end); no end = now."""
+    row = (
+        await db.execute(
+            text(_EARNINGS_SELECT + " AND (CAST(:e AS timestamptz) IS NULL OR o.delivered_at < :e)"),
+            {"r": restaurant_id, "s": start, "e": end},
+        )
+    ).one()
+    return row.sales, row.commission, row.n
+
+
+async def delivered_by_day(
+    db: AsyncSession, restaurant_id: UUID, start: datetime
+) -> dict[date, tuple[Decimal, Decimal, int]]:
+    """Per local (Asia/Kolkata) day since `start`: {day: (sales, commission, orders)}."""
+    rows = await db.execute(
+        text(
+            _EARNINGS_SELECT.replace(
+                "SELECT ", "SELECT (o.delivered_at AT TIME ZONE 'Asia/Kolkata')::date AS day, ", 1
+            )
+            + " GROUP BY 1"
+        ),
+        {"r": restaurant_id, "s": start},
+    )
+    return {r.day: (r.sales, r.commission, r.n) for r in rows}
 
 
 async def is_open_now(db: AsyncSession, restaurant_id: UUID) -> bool:

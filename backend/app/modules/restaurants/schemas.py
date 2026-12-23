@@ -84,6 +84,29 @@ class RestaurantStatusPatch(BaseModel):
     is_accepting_orders: bool
 
 
+# ---------- earnings (#98) ----------
+EarningsPeriod = Literal["today", "week", "month"]
+
+
+class RestaurantEarningsDayOut(BaseModel):
+    date: date  # local (Asia/Kolkata) calendar day
+    amount: Decimal  # payout that day = sales - commission
+    orders: int
+
+
+class RestaurantEarningsOut(BaseModel):
+    """#98 R-Earnings. total = payout = sales - commission, over delivered orders."""
+
+    period: EarningsPeriod
+    total: Decimal
+    sales: Decimal  # food subtotal (no delivery fee, tax or coupon discount)
+    commission: Decimal  # subtotal x restaurants.commission_rate_percent, as A1's commission card
+    completed_orders: int
+    previous_total: Decimal
+    change_percent: float | None  # vs previous_total; null when that is 0
+    daily: list[RestaurantEarningsDayOut]  # always 7: the last 7 local days ending today, oldest first
+
+
 class DashboardOut(BaseModel):
     """#33 response: today's figures from the restaurant_today_stats view ("today" = Asia/Kolkata)."""
 

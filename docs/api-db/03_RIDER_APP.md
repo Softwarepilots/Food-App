@@ -9,6 +9,18 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 - The Available tab polls every 15 s while the rider is online.
 - The gig endpoints P1–P4 were proposed (they never existed in the old app) and are now built.
 
+> **Garuda Pilot (Dec 2026, backend ready):** the app is being renamed **Garuda Pilot** and moves to
+> **phone + Firebase OTP** login. The screen sections below still describe the email build until the app
+> is rebuilt. Backend contract for the new screens (details in [README.md](README.md) §2.1, §2.7, §2.12):
+>
+> | Screen | API | Notes |
+> |---|---|---|
+> | Login with mobile / OTP | **POST** `/auth/firebase/` (#66) `{"id_token","role":"delivery_partner"}` | Unknown number → **404 `not_found`** → show "Register here". Number of another role → 403. Email riders can still use #4. |
+> | Sign up (name, gender) | **POST** `/auth/firebase/` (#66) `{"id_token","role":"delivery_partner","full_name","gender"?}` | Creates the `delivery_partner` user with no email/password (migration 0008) and a `welcome` notification; then Setup (#58–#60, #38) as before. `gender`: `male` \| `female` \| `other`. |
+> | Profile / Settings | #7 / **PATCH** `/auth/me/` (#8) | `User.gender`; #8 accepts `gender`. |
+> | Earnings | **GET** `/delivery/partners/me/earnings/?period=today\|week\|month` (#93) | Pay per order = its `delivery_fee`. `Earnings` shape in README §2.7. `incentives`/`tips` are always `"0.00"`. |
+> | Notifications (bell + list) | #94 list, #95 unread count, #96 read one, #97 read all | Types the rider gets: `order_available`, `delivery_completed`, `account_verified`, `welcome`. Tap `order_available` / `delivery_completed` → `data.order_id`. |
+
 ---
 
 ## D1 · Splash
@@ -52,7 +64,7 @@ These are the same as Restaurant R2 and R3, with `"role":"delivery_partner"`. Di
 | DB rules | Active account | Unique email and phone; phone regex; email and password required |
 | Error | SnackBar | SnackBar + field errors |
 | Next | Splash → Setup or Available | Splash → Setup |
-| Status | **Built.** Real #4 with `"role":"delivery_partner"` (other roles → 403, no tokens). | **Built.** Real #3. Server field errors (`email`, `phone_number`, `full_name`, `password`) show under their fields as well as in the SnackBar. |
+| Status | **Built** (email build). Real #4 with `"role":"delivery_partner"` (other roles → 403, no tokens). Being replaced by phone + OTP via #66 in Garuda Pilot (see the note at the top). | **Built.** Real #3. Server field errors (`email`, `phone_number`, `full_name`, `password`) show under their fields as well as in the SnackBar. |
 
 ---
 

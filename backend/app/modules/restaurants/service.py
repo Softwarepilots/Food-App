@@ -15,11 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import Conflict, NotFound, ValidationFailed
+from app.core.periods import Period, change_percent, day_start, earnings_window, last_7_days, money
 from app.core.rate_limit import hit
 from app.core.responses import Page
 from app.core.storage import upload_image
 from app.modules.admin.models import AdminAuditLog
 from app.modules.auth.models import User
+from app.modules.notifications import service as notifications
 from app.modules.restaurants import repository as repo
 from app.modules.restaurants import storage
 from app.modules.restaurants.models import Restaurant, RestaurantDocument
@@ -40,6 +42,8 @@ from app.modules.restaurants.schemas import (
     RestaurantCreateIn,
     RestaurantDetailOut,
     RestaurantDocumentOut,
+    RestaurantEarningsDayOut,
+    RestaurantEarningsOut,
     RestaurantImageOut,
     RestaurantLocationPatch,
     TopRestaurantOut,
@@ -142,6 +146,49 @@ async def dashboard(db: AsyncSession, owner: User, restaurant_id: UUID) -> Dashb
     return DashboardOut(**stats, display_status=await _display_status(db, r))
 
 
+# ---------- earnings (#98) ----------
+def payout(sales: Decimal | None, commission: Decimal | None) -> tuple[Decimal, Decimal, Decimal]:
+    """(sales, commission, payout) in rupees. Each is rounded first, so payout + commission ==
+    sales exactly on screen."""
+    s, c = money(sales), money(commission)
+    return s, c, s - c
+
+
+async def earnings(
+    db: AsyncSession, owner: User, restaurant_id: UUID, period: Period
+) -> RestaurantEarningsOut:
+    """#98 R-Earnings. What the restaurant earns from its delivered orders, by orders.delivered_at:
+    sales = sum of the food subtotal (delivery fee and GST excluded: the fee is the rider's, the tax
+    the government's; coupon discounts are Garuda's, so they aren't subtracted); commission = subtotal
+    x the restaurant's commission_rate_percent, the admin dashboard's (A1) definition; total = payout =
+    sales - commission. Same windows as the rider's #93 (app/core/periods.py)."""
+    r = await _owned(db, owner, restaurant_id)
+    now = datetime.now(UTC)
+    w = earnings_window(period, now)
+    sales, commission, count = await repo.delivered_totals(db, r.id, w.start, None)
+    prev_sales, prev_commission, _ = await repo.delivered_totals(db, r.id, w.previous_start, w.previous_end)
+    days = last_7_days(now)
+    by_day = await repo.delivered_by_day(db, r.id, day_start(days[0]))
+    daily = []
+    for d in days:
+        day_sales, day_commission, day_orders = by_day.get(d, (None, None, 0))
+        daily.append(
+            RestaurantEarningsDayOut(date=d, amount=payout(day_sales, day_commission)[2], orders=day_orders)
+        )
+    sales, commission, total = payout(sales, commission)
+    previous = payout(prev_sales, prev_commission)[2]
+    return RestaurantEarningsOut(
+        period=period,
+        total=total,
+        sales=sales,
+        commission=commission,
+        completed_orders=count,
+        previous_total=previous,
+        change_percent=change_percent(total, previous),
+        daily=daily,
+    )
+
+
 async def get_business_hours(db: AsyncSession, owner: User, restaurant_id: UUID) -> list[BusinessHoursEntry]:
     r = await _owned(db, owner, restaurant_id)
     # Days with no row are closed (restaurant_is_open_now treats them so); the app fills them in.
@@ -193,6 +240,7 @@ async def review(
             ip_address=ip,
         )
     )
+    notifications.notify_restaurant_reviewed(db, r.owner_id, r.id, decision, reason)
     await db.commit()
     await db.refresh(r)
     return AdminRestaurantOut.model_validate(r)
@@ -546,6 +594,11 @@ async def review_document(
             ip_address=ip,
         )
     )
+    owner_id = await repo.owner_id_of(db, restaurant_id)
+    if owner_id is not None:
+        notifications.notify_document_reviewed(
+            db, owner_id, restaurant_id, d.id, d.document_type, decision, reason
+        )
     await db.commit()
     await db.refresh(d)  # updated_at from the trigger
     return await _document_out(d)

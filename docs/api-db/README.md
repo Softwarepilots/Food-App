@@ -99,7 +99,8 @@ App ── HTTPS + Bearer ──► API view
 All 52 endpoints the four apps call, plus the 4 gig endpoints P1–P4 (proposed at first, now built), plus
 13 more added for commission tracking, admin coupons/banners and banner image uploads (#53–#65), plus
 #66 (`/auth/firebase/`, the customer app's Firebase Phone Auth login), plus #67–#69 (Razorpay online
-payments, proposed at first as #24's P6, now built), plus the restaurant and rider
+payments, proposed at first as #24's P6, now built), plus #93 (rider earnings), #98 (restaurant earnings) and #94–#97
+(in-app notifications, §2.12), plus the restaurant and rider
 documents endpoints (built on a separate branch, also numbered #53–#61; see the note in §2.6). **App** column: C = customer,
 R = restaurant, D = rider, A = admin.
 
@@ -114,12 +115,12 @@ R = restaurant, D = rider, A = admin.
 | 5 | POST | `/auth/token/refresh/` | all | `{ "refresh" }` | `{ "access", "refresh" }` |
 | 6 | POST | `/auth/logout/` | all | `{ "refresh" }` | `null` |
 | 7 | GET | `/auth/me/` | all | — | `User` |
-| 8 | PATCH | `/auth/me/` | C | `{ "full_name", "phone_number", "otp"? }` | `User`. A **different** `phone_number` needs `otp`: the code #1 sent to the new number (checked like #2: attempts, expiry, single use). Missing → 400 `details.otp`; number taken → 400 `details.phone_number`. |
-| 66 | POST | `/auth/firebase/` | C | `{ "id_token", "full_name"? }` | `{ "user": User, "access", "refresh" }`. Customer login/registration: the app signs in with the Firebase Phone Auth SDK client-side (SMS send+verify happens entirely on-device), then exchanges the resulting Firebase ID token here. The server verifies the token (`firebase-admin`), reads the `phone_number` claim, and creates/finds the `users` row — same shape and same JWT issuance as the old #2. `full_name` only matters for a brand-new number. Invalid/expired/revoked token → 401 `not_authenticated`. |
+| 8 | PATCH | `/auth/me/` | C, D | `{ "full_name", "phone_number", "otp"?, "gender"? }` | `User`. `gender` (`male` \| `female` \| `other`) is optional and only changes when sent. A **different** `phone_number` needs `otp`: the code #1 sent to the new number (checked like #2: attempts, expiry, single use). Missing → 400 `details.otp`; number taken → 400 `details.phone_number`. |
+| 66 | POST | `/auth/firebase/` | C, D, R | `{ "id_token", "full_name"?, "role"?: "customer" \| "delivery_partner" \| "restaurant_owner", "gender"?: "male" \| "female" \| "other" }` | `{ "user": User, "access", "refresh" }`. **Garuda Partner (R, Dec 2026)** sends `"role": "restaurant_owner"` and gets exactly the Pilot rules below: unknown number without `full_name` → 404 `not_found` ("No Garuda Partner account for this number. Please register first."); with `full_name` → creates a `restaurant_owner` user with no email/password (migration 0009) plus a `welcome` notification ("Welcome to Garuda Partner" / "Set up your restaurant to start receiving orders."); another role's number → 403 "This number is registered with a different Garuda account."; an owner registered by email (#3) can also sign in here when the stored phone matches exactly, and keeps using #4. **Garuda Pilot (D, Dec 2026)** sends `"role": "delivery_partner"` (default `"customer"`): unknown number **without** `full_name` → **404 `not_found`** ("No Garuda Pilot account for this number. Please register first.", the app shows "Register here"); unknown number **with** `full_name` → creates a `delivery_partner` user (no email/password, allowed since migration 0008, `gender` saved) plus a `welcome` notification; a number that belongs to another role → 403 `permission_denied` ("This number is registered with a different Garuda account."; from the customer app the message stays "This number belongs to a partner account."); deactivated → 403. `gender` also fills an existing account's gender once when it was never set. The phone match is exact (the token's E.164 `+91…`), so a rider registered by email with a phone stored without `+91` won't match. Customer login/registration: the app signs in with the Firebase Phone Auth SDK client-side (SMS send+verify happens entirely on-device), then exchanges the resulting Firebase ID token here. The server verifies the token (`firebase-admin`), reads the `phone_number` claim, and creates/finds the `users` row — same shape and same JWT issuance as the old #2. `full_name` only matters for a brand-new number. Invalid/expired/revoked token → 401 `not_authenticated`. |
 | 77 | POST | `/auth/password/forgot/` | R, D, A | `{ "email", "role"? }` | `null`, always (never reveals whether the email has an account). An active partner/admin account (matching `role` when sent) gets a 6-digit code by email (Resend), valid 10 min, stored hashed in Redis (no table); a new request replaces the old code. Limits: 10/h per IP, 3 per 15 min per email, fail closed without Redis. Without `RESEND_API_KEY` the code is logged as `DEV password reset code for <email>: <code>` (non-production only) |
 | 78 | POST | `/auth/password/reset/` | R, D, A | `{ "email", "code": "123456", "new_password" (8–128), "role"? }` | `null`. Wrong code → 400 with `details.code`; 5 wrong tries kill the code; expired/unknown → 400. Success sets the password and revokes every refresh token (signed out everywhere); the code works once |
 
-`User` = `{ id, email, phone_number, full_name, role, profile_image_url, is_phone_verified, is_email_verified, is_active, created_at }`
+`User` = `{ id, email, phone_number, full_name, role, profile_image_url, gender, is_phone_verified, is_email_verified, is_active, created_at }` (`gender`: `male` \| `female` \| `other` \| `null`, migration 0008)
 
 ### 2.2 Customer addresses
 
@@ -213,6 +214,7 @@ Place-order request (`POST /orders/`):
 | 32 | POST | `/restaurants/` | `{ name, description?, address_line, city, latitude, longitude, pan_number, fssai_number, shop_license_number, gst_number? }` | `OwnerRestaurant` |
 | 33 | GET | `/restaurants/{id}/dashboard/` | — | `{ restaurant_name, display_status, today_orders_count, pending_orders_count, completed_orders_count, cancellation_rate_percent, rating, today_sales, average_order_value }` |
 | 34 | PATCH | `/restaurants/{id}/status/` | `{ "is_accepting_orders": true }` | `OwnerRestaurant` |
+| 98 | GET | `/restaurants/{id}/earnings/` | `?period=today\|week\|month` (default `today`; anything else → 400 `validation_error`, `details.period`) | `RestaurantEarnings`. Owner only; another owner's (or an unknown) id → 404. Same windows as #93 (Asia/Kolkata, on `orders.delivered_at`, delivered orders only) |
 | 72 | PATCH | `/restaurants/{id}/location/` | `{ address_line, city, latitude, longitude }` (same rules as #32) | `OwnerRestaurant`. R10 Settings → Restaurant location; owner-only (another owner's id → 404). No re-approval needed |
 | 35 | GET | `/restaurants/{id}/business-hours/` | — | `[{ day_of_week, opening_time:"09:00:00", closing_time, is_closed }]` |
 | 36 | **PUT** | `/restaurants/{id}/business-hours/` | `{ "entries": [ 7 × { day_of_week, opening_time, closing_time, is_closed } ] }` | same as 35 |
@@ -222,6 +224,7 @@ Place-order request (`POST /orders/`):
 | 54 | POST | `/restaurants/{id}/documents/` | **multipart/form-data**: `document_type` (`fssai_license` \| `pan_card` \| `gstin_certificate`), `document_number`, `expiry_date` (`YYYY-MM-DD`, FSSAI only, must be in the future), `file` (PDF/JPG/PNG, ≤ 5 MB) | `RestaurantDocument` (201). Same type again replaces the file and goes back to `pending` |
 
 `OwnerRestaurant` = `{ id, name, cover_image_url, address_line, city, latitude, longitude, average_rating, total_reviews, is_active, is_accepting_orders, approval_status, display_status }`
+`RestaurantEarnings` = `{ period, total, sales, commission, completed_orders, previous_total, change_percent, daily: [{ date: "2026-12-17", amount, orders }] }`, e.g. `{"period":"today","total":"2850.00","sales":"3200.00","commission":"350.00","completed_orders":15,"previous_total":"2500.00","change_percent":14.0,"daily":[…7]}`. `sales` = sum of `orders.subtotal` (the food; delivery fee, GST and coupon discount are not the restaurant's); `commission` = `subtotal × restaurants.commission_rate_percent / 100` summed — the same formula as #44's `revenue.total_commission` (view `admin_dashboard_stats`, migration 0002), so A1 and the partner app agree. It uses the restaurant's **current** rate (no per-order snapshot exists), so changing the rate (#63) restates past periods. `total` = payout = `sales − commission` (each rounded to paisa first); `daily[].amount` is the payout of that day; `previous_total` is the payout of yesterday / last Mon–Sun week / last calendar month; `change_percent` 2 dp, `null` when `previous_total` is 0; `daily` always 7 entries, oldest first ending today, zero-filled. Money = decimal strings.
 `TopRestaurant` = `{ id, name, owner_phone, cuisine_tags[], city, average_rating, commission_rate_percent, completed_orders, is_active }` — approved restaurants only, ranked by delivered-order count.
 `RestaurantDocument` = `{ id, document_type, document_number, original_filename, content_type, file_size_bytes, expiry_date, verification_status: pending|approved|rejected, rejection_reason, reviewed_at, created_at, updated_at, file_url, download_url }`. Files live in the private Supabase Storage bucket `documents`; the table `restaurant_documents` (migration 0002) stores the object path only. `file_url` is a signed link valid for `SIGNED_URL_SECONDS` (300 s): open it right away, never store it. The number must match the restaurant's own `fssai_number` / `pan_number` / `gst_number` when that is set.
 
@@ -239,6 +242,7 @@ Place-order request (`POST /orders/`):
 | 41 | POST | `/delivery/orders/{id}/accept/` | — | `Order` |
 | 42 | GET | `/delivery/orders/mine/` | `?page&page_size` | `Order[]` + `meta` (newest first; `customer_phone` only while `out_for_delivery`) |
 | 43 | POST | `/delivery/orders/{id}/deliver/` | — | `Order` |
+| 93 | GET | `/delivery/partners/me/earnings/` | `?period=today\|week\|month` (default `today`; anything else → 400 `validation_error`, `details.period`) | `Earnings`. A rider earns each delivered order's `delivery_fee`. Windows in Asia/Kolkata time on `orders.delivered_at`: today = midnight→now, week = Monday 00:00→now, month = the 1st 00:00→now; `previous_total` = all of yesterday / last Mon–Sun week / last calendar month. No rider profile → 404 |
 | 70 | PUT | `/delivery/partners/me/location/` | `{ latitude, longitude, heading? }` (decimal strings or numbers; bounds = the table's CHECKs) | `{ order_id, recorded_at }`. Only while the rider has an order `out_for_delivery` (else 409); saves the latest point and pushes `rider_location` on that order's WebSocket. Max 30 per minute per rider |
 | 58 | GET | `/delivery/partners/me/documents/` | — | `RiderDocument[]` (the Setup files uploaded so far) |
 | 59 | POST | `/delivery/partners/me/documents/` | **multipart/form-data**: `document_type` (`aadhaar` \| `voter_id` \| `pan_card` \| `driving_licence` \| `selfie`), `file` (PDF/JPG/PNG, ≤ 5 MB; the selfie must be a photo) | `RiderDocument` (201). Same type again replaces the file. Verified rider → 409 |
@@ -251,6 +255,7 @@ Place-order request (`POST /orders/`):
 `Partner` = `{ user_id, vehicle_type, vehicle_number, license_number, status: offline|online|on_delivery, is_verified, rating_avg, total_deliveries }`
 `RiderDocument` = `{ document_type, original_filename, content_type, file_size_bytes, updated_at }`. Tables `rider_documents` and `rider_bank_accounts` (migration 0004); files under `riders/<user_id>/` in the private `documents` bucket. No Aadhaar number is stored.
 `Shift` = `{ id, date, start_time, end_time, rate_min_per_hour, rate_max_per_hour, is_peak, capacity, booked_count, is_full, is_booked_by_me }`
+`Earnings` = `{ period, total, deliveries, delivery_fees, incentives, tips, previous_total, change_percent, daily: [{ date: "2026-12-17", amount, deliveries }] }`. Money fields are decimal strings (`"850.00"`); `total` = `delivery_fees` (+ `incentives` + `tips`, both always `"0.00"` for now: no data yet); `change_percent` is a number with 2 dp vs `previous_total`, `null` when that is 0; `daily` always has exactly 7 entries, the last 7 local days ending today, oldest first, zero-filled.
 
 ### 2.8 Admin
 
@@ -310,6 +315,38 @@ Place-order request (`POST /orders/`):
 `Coupon` = `{ id, code, description, discount_type, discount_value, max_discount_amount, min_order_value, usage_limit, times_used, valid_from, valid_until, is_active, created_at }`. A percentage coupon's discount is capped by `max_discount_amount` (if set) and by the subtotal; a flat coupon is capped by the subtotal. Applying one at order placement (#24) locks the row (`FOR UPDATE`) and increments `times_used`, so two concurrent orders can't both slip past `usage_limit`.
 `Banner` = `{ id, title, subtitle, icon_name, background_color, image_url, sort_order, is_active, created_at }`. `icon_name` is one of a fixed set of Material icon names the apps already ship (`local_offer`, `delivery_dining`, `local_shipping_outlined`, `storefront_outlined`, `restaurant_menu`, `discount`, `celebration`, `fastfood`), mapped to an `IconData` client-side — never a free-form asset path. `image_url` is optional: when set, the apps render it instead of the icon tile (e.g. via #65's upload).
 
+### 2.12 Notifications (any signed-in user)
+
+In-app notifications from the `notifications` table; every route only sees the caller's own rows.
+
+| # | Method | Endpoint | App | Request | Response `data` |
+|---|---|---|---|---|---|
+| 94 | GET | `/notifications/` | all (D first) | `?page&page_size` | `Notification[]` + `meta`, newest first |
+| 95 | GET | `/notifications/unread-count/` | all | — | `{ "count": 3 }` |
+| 96 | POST | `/notifications/{id}/read/` | all | — | `Notification` (already read: unchanged). Someone else's or unknown → 404 |
+| 97 | POST | `/notifications/read-all/` | all | — | `{ "updated": 2 }` (how many were unread) |
+
+`Notification` = `{ id, title, body, notification_type, data, read_at, created_at, is_read }`.
+Rows are written by the action that causes them, in the same transaction (no row if it rolls back; no recipients is fine):
+
+| `notification_type` | When | To | `title` / `body` | `data` |
+|---|---|---|---|---|
+| `order_available` | #30 moves an order to `ready_for_pickup` | every rider who is `online`, verified and active | "New order available" / "<restaurant name> · ₹<delivery_fee>" | `{ order_id }` |
+| `delivery_completed` | #43 | that rider | "Delivery completed" / "₹<delivery_fee> credited" | `{ order_id }` |
+| `account_verified` | #51 with `is_verified: true` (an actual change) | that rider | "You're verified" / "You can now go online and accept orders." | `{}` |
+| `welcome` | #66 creates a Garuda Pilot account | the new rider | "Welcome to Garuda Pilot" / "Together We Deliver..." | `{}` |
+| `welcome` | #66 creates a Garuda Partner account | the new owner | "Welcome to Garuda Partner" / "Set up your restaurant to start receiving orders." | `{}` |
+| `order_received` | #24 places a **COD** order; an **online** order only when it is marked paid (#68 confirm or #69 webhook, whichever flips `payment_status` to `paid` first — exactly once) | the restaurant's owner | "New order received" / "Order #<order_number> · ₹<total_amount>" | `{ order_id }` |
+| `order_cancelled` | #27 (customer cancels), only if the restaurant could see the order (COD, or online and paid) | the restaurant's owner | "Order cancelled" / "Order #<order_number> was cancelled by the customer." | `{ order_id }` |
+| `rider_picked_up` | #41 (rider accepts → `out_for_delivery`) | the restaurant's owner | "Rider on the way" / "<rider full_name> picked up order #<order_number>." | `{ order_id }` |
+| `order_delivered` | #43 (the rider's `delivery_completed` is still written too) | the restaurant's owner | "Order delivered" / "Order #<order_number> was delivered." | `{ order_id }` |
+| `restaurant_approved` | #46 | the owner | "Restaurant approved" / "You can now start accepting orders." | `{ restaurant_id }` |
+| `restaurant_rejected` | #47 | the owner | "Restaurant not approved" / "Reason: <reason>" | `{ restaurant_id }` |
+| `document_approved` | #56 | the owner | "Document approved" / "Your <FSSAI licence \| PAN card \| GSTIN certificate> was approved." | `{ restaurant_id, document_id }` |
+| `document_rejected` | #57 | the owner | "Document rejected" / "Your <document> was rejected. Reason: <reason>" | `{ restaurant_id, document_id }` |
+
+In-app only: push (FCM, `user_device_tokens`) is not wired.
+
 ### 2.11 Request-type usage
 
 - **GET** reads. 28 endpoints, plus 2 proposed.
@@ -326,7 +363,7 @@ What each table is, who writes it, and which endpoints touch it.
 
 | Table / view | Purpose | Written by (endpoint #) | Read by (endpoint #) |
 |---|---|---|---|
-| `users` | Every account, one role each | 2, 3, 4 (`last_login_at`), 8, 49 | 2, 4, 7, 29 (customer name), 40–43, 45–52 |
+| `users` | Every account, one role each. Migration 0008: `delivery_partner` may have no email/password (phone login via #66) and optional `gender` text `CHECK (gender IN ('male','female','other'))`. Migration 0009 (`0009_partner_phone_login`): `restaurant_owner` may have none either, so only admins need credentials: `users_password_roles_have_credentials` = `role IN ('customer','delivery_partner','restaurant_owner') OR (email IS NOT NULL AND password_hash IS NOT NULL)` | 2, 3, 4 (`last_login_at`), 8, 49, 66 | 2, 4, 7, 29 (customer name), 40–43, 45–52 |
 | `otp_requests` | Hashed OTP codes, attempt counts | 1 (insert), 2 (`attempts`, `consumed_at`) | 1 (rate limit), 2 |
 | `refresh_tokens` | Revocable refresh tokens | 2, 3, 4, 5 (rotate), 6 (`revoked_at`) | 5 |
 | `addresses` | Customer delivery addresses | 10, 11, 12 | 9, 24 (snapshot) |
@@ -339,7 +376,7 @@ What each table is, who writes it, and which endpoints touch it.
 | `foods` | Dishes | 22, 23 | 19, 21, 24 |
 | `food_variants`, `food_addons` | Sizes and extras | not written by any app | 19, 24 |
 | `food_pricing` (view) | Price after discount and GST | — | 19, 24 |
-| `orders` | One row per order | 24, 27, 30, 41, 43, 68/69 (`payment_status`) | 25, 26, 29, 30, 33, 40, 42, 44, 52, 67/68 |
+| `orders` | One row per order | 24, 27, 30, 41, 43, 68/69 (`payment_status`) | 25, 26, 29, 30, 33, 40, 42, 44, 52, 67/68, 93 |
 | `coupons` | Admin-managed discount codes | 56, 57, 24 (`times_used`) | 24, 53, 54, 55 |
 | `order_items`, `order_item_addons` | Lines and extras, with prices copied in | 24 | 25, 26, 29, 40, 42 |
 | `order_status_history` | Every status change and its actor (written by trigger) | 24, 27, 30, 41, 43 (via trigger) | 26 (timeline) |
@@ -355,7 +392,7 @@ What each table is, who writes it, and which endpoints touch it.
 | `admin_dashboard_stats` (view) | The admin figures, plus all-time delivered revenue and commission | — | 44 |
 | `admin_audit_logs` | Admin actions, with before/after values | 46, 47, 49, 51, 56, 57, 60, 61, 62, 63 | none today |
 | `banners` | Admin-managed home-screen promo carousel | 60, 61, 62 | 58, 59 |
-| `notifications`, `user_device_tokens` | In-app and push notifications | none today (push was removed) | — |
+| `notifications`, `user_device_tokens` | In-app and push notifications | `notifications`: 30 (ready_for_pickup), 43, 51, 66 (I); 96, 97 (`read_at`). `user_device_tokens`: none (push not wired) | 94, 95 |
 
 ### 3.1 Triggers and what they do automatically
 
@@ -468,7 +505,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 27 | POST cancel | orders U (`status`, `cancellation_reason`; T stamps `cancelled_at` and `cancelled_by`) · order_status_history I (T) |
 | 28 | POST review | order_reviews I/U (T checks the order is delivered) · restaurants U (`average_rating`, `total_reviews`) · delivery_partners U (`rating_avg`) |
 | 29 | GET restaurant orders | orders R · order_items R · order_item_addons R · users R (customer) |
-| 30 | PATCH order status | orders U (`status`, `estimated_prep_minutes`; T stamps) · order_status_history I (T) |
+| 30 | PATCH order status | orders U (`status`, `estimated_prep_minutes`; T stamps) · order_status_history I (T) · notifications I (`ready_for_pickup`: one INSERT … SELECT for the online riders) |
 | 31 | GET my restaurant | restaurants R |
 | 32 | POST restaurant | restaurants I |
 | 33 | GET dashboard | restaurant_today_stats R (← orders, restaurants) |
@@ -481,7 +518,11 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 40 | GET available jobs | orders R (`orders_job_board_idx`) · order_items R · restaurants R |
 | 41 | POST accept | orders U (`delivery_partner_id`, `status` → out_for_delivery; T stamps `picked_up_at`) · order_status_history I (T) · delivery_partners U (`status` → on_delivery) |
 | 42 | GET my deliveries | orders R · order_items R · restaurants R · users R (customer) |
-| 43 | POST deliver | orders U (`status` → delivered, `payment_status` → paid for COD; T stamps `delivered_at`) · order_status_history I (T) · delivery_partners U (`total_deliveries` + 1, `status`) |
+| 43 | POST deliver | orders U (`status` → delivered, `payment_status` → paid for COD; T stamps `delivered_at`) · order_status_history I (T) · delivery_partners U (`total_deliveries` + 1, `status`) · notifications I |
+| 93 | GET earnings | delivery_partners R · orders R (delivered, by `delivered_at`) |
+| 98 | GET restaurant earnings | restaurants R (owner, `commission_rate_percent`) · orders R (delivered, by `delivered_at`) |
+| 94/95 | GET notifications / unread count | notifications R |
+| 96/97 | POST read / read all | notifications U (`read_at`) |
 | P1/P2 | GET shifts | shifts R · shift_bookings R |
 | P3 | POST book | shift_bookings I (T updates `shifts.booked_count`) |
 | P4 | POST cancel | shift_bookings U (`status`, `cancelled_at`; T updates `shifts.booked_count`) |
@@ -492,7 +533,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 48 | GET admin users | users R (`users_search_trgm_idx`) |
 | 49 | PATCH user status | users U (`is_active`; T protects the last admin) · refresh_tokens U (revoke on deactivate, designed) · admin_audit_logs I |
 | 50 | GET admin partners | delivery_partners R ⋈ users R |
-| 51 | POST verify | delivery_partners U (`is_verified`, `verified_by`, `verified_at`; `status` → offline on unverify) · admin_audit_logs I |
+| 51 | POST verify | delivery_partners U (`is_verified`, `verified_by`, `verified_at`; `status` → offline on unverify) · admin_audit_logs I · notifications I (on verify) |
 | 52 | GET admin orders | orders R ⋈ restaurants R ⋈ users R |
 | 53 | GET coupons | coupons R (active, currently valid) |
 | 54 | POST validate coupon | coupons R (unlocked preview; `FOR UPDATE` only when #24 consumes it) |
@@ -514,7 +555,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 92 | POST home category image | restaurant_categories U (`icon_url`) · admin_audit_logs I; file in Supabase Storage `categories` bucket |
 | 64 | GET admin top restaurants | restaurants R ⋈ users R (owner phone) ⋈ orders R (delivered count) |
 | 65 | POST banner image | no DB write — uploads to Supabase Storage, returns a `url` for #60/#61 |
-| 66 | POST firebase | users R I/U (`is_phone_verified`, `last_login_at`) · refresh_tokens I. No `otp_requests` row — Firebase verifies the SMS code itself. |
+| 66 | POST firebase | users R I/U (`is_phone_verified`, `last_login_at`, `gender`) · refresh_tokens I · notifications I (new Pilot or Partner: `welcome`). No `otp_requests` row — Firebase verifies the SMS code itself. |
 | 67 | POST payments create | orders R U (lock, FOR UPDATE) · payments R (resume pending) I |
 | 68 | POST payments confirm | orders R U (`payment_status`) · payments R U (`status`, `paid_at`, `provider_payment_id`) |
 | 70 | PUT rider location | orders R (the rider's `out_for_delivery` order) · delivery_partner_locations I/U (upsert on `partner_id`) |
