@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
+import '../../features/billing/presentation/screens/billing_settings_screen.dart';
 import '../../features/banners/presentation/screens/banners_screen.dart';
 import '../../features/food_menus/presentation/screens/food_menus_screen.dart';
 import '../../features/home_categories/presentation/screens/home_categories_screen.dart';
@@ -13,6 +14,7 @@ import '../../features/dashboard/presentation/screens/dashboard_home_screen.dart
 import '../../features/delivery_partners/presentation/screens/delivery_partners_screen.dart';
 import '../../features/gigs/presentation/screens/gigs_screen.dart';
 import '../../features/orders/presentation/screens/orders_screen.dart';
+import '../../features/payouts/presentation/screens/payouts_screen.dart';
 import '../../features/restaurants/presentation/screens/restaurants_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
 import '../../features/users/presentation/screens/users_screen.dart';
@@ -83,6 +85,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.homeCategories, builder: (context, state) => const HomeCategoriesScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.billing, builder: (context, state) => const BillingSettingsScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.payouts, builder: (context, state) => const PayoutsScreen())]),
         ],
       ),
     ],

@@ -6,6 +6,7 @@ import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/admin_page_header.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
@@ -57,36 +58,65 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
   }
 
   Future<void> _editCommission(RestaurantAdminModel restaurant) async {
-    final controller = TextEditingController(text: restaurant.commissionRatePercent.toStringAsFixed(2));
-    final rateText = await showDialog<String>(
+    final rateController = TextEditingController(text: restaurant.commissionRatePercent.toStringAsFixed(2));
+    final packingController = TextEditingController(text: restaurant.packingCharge.toStringAsFixed(2));
+    final result = await showDialog<(String, String)>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Commission rate'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Commission %', suffixText: '%'),
+        title: const Text('Commission & packing'),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: rateController,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Commission %', suffixText: '%'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: packingController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Packing charge (₹)',
+                  prefixText: '₹ ',
+                  helperText: 'Optional. Added to every order, with food GST.',
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            onPressed: () => Navigator.of(context).pop((rateController.text.trim(), packingController.text.trim())),
             child: const Text('Save'),
           ),
         ],
       ),
     );
-    if (rateText == null || rateText.isEmpty) return;
+    if (result == null) return;
+    final (rateText, packingText) = result;
+    if (rateText.isEmpty) return;
     final rate = double.tryParse(rateText);
     if (rate == null || rate < 0 || rate > 100) {
       _showError('Commission must be a number between 0 and 100.');
       return;
     }
+    // Blank packing leaves the current charge as it is (#63 only changes fields it's sent).
+    final packing = packingText.isEmpty ? null : double.tryParse(packingText);
+    if (packingText.isNotEmpty && (packing == null || packing < 0 || packing > 500)) {
+      _showError('Packing charge must be between ₹0 and ₹500.');
+      return;
+    }
 
     setState(() => _actingOnId = restaurant.id);
     try {
-      await ref.read(restaurantAdminListProvider.notifier).setCommission(restaurant.id, rate);
+      await ref
+          .read(restaurantAdminListProvider.notifier)
+          .setCommission(restaurant.id, rate, packingCharge: packing);
     } catch (e) {
       _showError(e);
     } finally {
@@ -217,7 +247,12 @@ class _RestaurantsScreenState extends ConsumerState<RestaurantsScreen> {
               DataCell(
                 TextButton(
                   onPressed: _actingOnId == restaurant.id ? null : () => _editCommission(restaurant),
-                  child: Text('${restaurant.commissionRatePercent.toStringAsFixed(2)}%'),
+                  child: Text(
+                    restaurant.packingCharge > 0
+                        ? '${restaurant.commissionRatePercent.toStringAsFixed(2)}% · '
+                              '${Formatters.currency(restaurant.packingCharge)} packing'
+                        : '${restaurant.commissionRatePercent.toStringAsFixed(2)}%',
+                  ),
                 ),
               ),
               DataCell(

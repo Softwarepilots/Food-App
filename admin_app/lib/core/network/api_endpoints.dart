@@ -92,6 +92,17 @@ class ApiEndpoints {
   static String adminFood(String foodId) => '/menu/admin/foods/$foodId/';
   static String adminFoodImage(String foodId) => '/menu/admin/foods/$foodId/image/';
 
+  /// #108 GET / #109 PUT - delivery slabs, GST rates, minimum order and rider pay (one row).
+  static const String billingSettings = '/billing/admin/settings/';
+
+  // Wallets & weekly payout statements (#113-#118)
+  static const String walletBalances = '/wallet/admin/balances/';
+  static const String walletEntries = '/wallet/admin/entries/';
+  static const String payoutStatements = '/wallet/admin/statements/';
+  static const String generateStatements = '/wallet/admin/statements/generate/';
+  static String payStatement(String id) => '/wallet/admin/statements/$id/pay/';
+  static const String exportStatements = '/wallet/admin/statements/export/';
+
   // Banners admin CRUD (#59-#62) and image upload (#65)
   static const String adminBanners = '/banners/admin/all/';
   static const String createBanner = '/banners/admin/';

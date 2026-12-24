@@ -108,15 +108,16 @@ class RestaurantAdminRemoteDataSource {
         );
       });
 
-  /// #63 PATCH /restaurants/{id}/commission/ `{ commission_rate_percent }` → the row, new rate.
-  /// Audited the same way as approve/reject.
+  /// #63 PATCH /restaurants/{id}/commission/ `{ commission_rate_percent, packing_charge? }` → the row,
+  /// new rate. `packing_charge` (₹0–500) is only sent when given. Audited the same way as approve/reject.
   Future<RestaurantAdminModel> setCommission(
     String restaurantId,
-    double rate,
-  ) => apiCall(() async {
+    double rate, {
+    double? packingCharge,
+  }) => apiCall(() async {
     final res = await _dio.patch<Map<String, dynamic>>(
       ApiEndpoints.restaurantCommission(restaurantId),
-      data: {'commission_rate_percent': rate},
+      data: {'commission_rate_percent': rate, 'packing_charge': ?packingCharge},
     );
     return RestaurantAdminModel.fromJson(
       res.data!['data'] as Map<String, dynamic>,

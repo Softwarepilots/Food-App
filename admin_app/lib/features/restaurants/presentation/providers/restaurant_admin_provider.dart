@@ -119,10 +119,10 @@ class RestaurantAdminListNotifier extends Notifier<RestaurantAdminListState> {
     _replace(updated);
   }
 
-  Future<void> setCommission(String restaurantId, double rate) async {
+  Future<void> setCommission(String restaurantId, double rate, {double? packingCharge}) async {
     final updated = await ref
         .read(restaurantAdminRemoteDataSourceProvider)
-        .setCommission(restaurantId, rate);
+        .setCommission(restaurantId, rate, packingCharge: packingCharge);
     _replace(updated);
   }
 
