@@ -14,7 +14,9 @@ import '../../data/models/tracking_model.dart';
 import '../providers/delivery_tracking_provider.dart';
 import '../providers/location_sharing_provider.dart';
 import '../providers/my_deliveries_provider.dart';
+import '../../../profile/presentation/providers/partner_provider.dart';
 import '../widgets/delivery_map_panel.dart';
+import '../widgets/navigate_sheet.dart';
 import '../widgets/tracking_map.dart';
 
 /// D10 / Navigation Map: the delivery on a map, with turn-by-turn handed off to the
@@ -31,13 +33,39 @@ class DeliveryMapScreen extends ConsumerStatefulWidget {
 class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
   bool _isDelivering = false;
 
-  /// Google Maps directions (app or browser) to [p]; OpenStreetMap has no navigation.
-  static Future<void> _navigateTo(MapPointModel p) => launchUrl(
-    Uri.parse(
-      'https://www.google.com/maps/dir/?api=1&destination=${p.latitude},${p.longitude}&travelmode=driving',
-    ),
-    mode: LaunchMode.externalApplication,
-  );
+  /// Navigate: pick the restaurant (pickup) or the customer (drop), then hand off to
+  /// Google Maps with the Pilot's vehicle as the travel mode.
+  Future<void> _navigate(OrderTrackingModel t) async {
+    final target = await showNavigateSheet(
+      context,
+      hasRestaurant: t.restaurant != null,
+      hasCustomer: t.delivery != null,
+    );
+    if (target == null || !mounted) return;
+    final point = target == NavigateTarget.restaurant
+        ? t.restaurant!
+        : t.delivery!;
+    final vehicle = ref.read(myPartnerProfileProvider).valueOrNull?.vehicleType;
+    final messenger = ScaffoldMessenger.of(context);
+    var opened = false;
+    try {
+      opened = await launchUrl(
+        directionsUri(point, vehicle),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            "Couldn't open Google Maps. Check that a maps app or browser is installed.",
+          ),
+        ),
+      );
+    }
+  }
 
   Future<void> _markDelivered() async {
     setState(() => _isDelivering = true);
@@ -126,9 +154,9 @@ class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
                 onCall: phone.isEmpty
                     ? null
                     : () => launchUrl(Uri(scheme: 'tel', path: phone)),
-                onNavigate: destination == null
+                onNavigate: t.restaurant == null && destination == null
                     ? null
-                    : () => _navigateTo(destination),
+                    : () => _navigate(t),
                 onChat: () => context.push(
                   RoutePaths.deliveryChat(orderId),
                   extra: (order?.customerName.isEmpty ?? true)
