@@ -2,13 +2,25 @@ import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../../../core/network/api_response.dart';
 import '../models/order_model.dart';
 
 class OrderRemoteDataSource {
-  OrderRemoteDataSource(this._dio);
+  OrderRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
+
+  static List<OrderModel> _parseOrders(Map<String, dynamic> body) =>
+      (body['data'] as List<dynamic>)
+          .map((json) => OrderModel.fromJson(json as Map<String, dynamic>))
+          .toList();
+
+  /// The last first page of #29; null when nothing is saved.
+  List<OrderModel>? cachedRestaurantOrders() =>
+      _cache.read(ApiEndpoints.restaurantOrders, _parseOrders);
 
   /// #29 GET /orders/restaurant-orders/ → the caller's restaurant's orders, newest first,
   /// with customer name and phone. [status] is not a server filter: the Active/History
@@ -22,9 +34,8 @@ class OrderRemoteDataSource {
       ApiEndpoints.restaurantOrders,
       queryParameters: {'page': page, 'page_size': 100},
     );
-    final items = (res.data!['data'] as List<dynamic>)
-        .map((json) => OrderModel.fromJson(json as Map<String, dynamic>))
-        .toList();
+    if (page == 1) _cache.write(ApiEndpoints.restaurantOrders, res.data);
+    final items = _parseOrders(res.data!);
     final meta = res.data!['meta'] as Map<String, dynamic>? ?? const {};
     return PaginatedResult(
       items: items,

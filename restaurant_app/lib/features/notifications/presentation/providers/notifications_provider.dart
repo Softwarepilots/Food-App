@@ -6,11 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/notification_remote_datasource.dart';
 import '../../data/models/notification_model.dart';
 
 final notificationRemoteDataSourceProvider = Provider<NotificationRemoteDataSource>((ref) {
-  return NotificationRemoteDataSource(ref.watch(dioProvider));
+  return NotificationRemoteDataSource(ref.watch(dioProvider), cache: ref.watch(apiCacheProvider));
 });
 
 /// The bell badge (#95). Polls while something watches it (Home's header); the timer is
@@ -23,7 +24,7 @@ class UnreadCountNotifier extends AutoDisposeNotifier<int> {
     _timer = Timer.periodic(AppConstants.notificationsPollInterval, (_) => refresh());
     ref.onDispose(() => _timer?.cancel());
     Future.microtask(refresh);
-    return 0;
+    return ref.read(notificationRemoteDataSourceProvider).cachedUnreadCount() ?? 0;
   }
 
   Future<void> refresh() async {
@@ -86,7 +87,13 @@ class NotificationListNotifier extends AutoDisposeNotifier<NotificationListState
   @override
   NotificationListState build() {
     Future.microtask(refresh);
-    return const NotificationListState(isLoading: true);
+    // The last saved page shows at once; the screen keeps it while the fresh one loads.
+    final cached = ref.read(notificationRemoteDataSourceProvider).cachedNotifications();
+    return NotificationListState(
+      items: cached?.items ?? const [],
+      hasMore: cached?.meta.hasMore ?? false,
+      isLoading: true,
+    );
   }
 
   Future<void> refresh() async {

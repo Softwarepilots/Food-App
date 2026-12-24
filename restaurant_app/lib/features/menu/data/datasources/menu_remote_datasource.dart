@@ -2,12 +2,24 @@ import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/food_model.dart';
 
 class MenuRemoteDataSource {
-  MenuRemoteDataSource(this._dio);
+  MenuRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
+
+  static List<FoodModel> _parseFoods(Map<String, dynamic> body) =>
+      (body['data'] as List<dynamic>)
+          .map((json) => FoodModel.fromJson(json as Map<String, dynamic>))
+          .toList();
+
+  /// The last #21 reply for [restaurantId]; null when nothing is saved.
+  List<FoodModel>? cachedFoods(String restaurantId) =>
+      _cache.read(ApiEndpoints.ownerFoods(restaurantId), _parseFoods);
 
   /// #21 GET /menu/restaurants/{id}/foods/ → every dish of the owner's restaurant,
   /// switched-off ones included, in menu order. Another owner's id gives 404.
@@ -15,9 +27,8 @@ class MenuRemoteDataSource {
     final res = await _dio.get<Map<String, dynamic>>(
       ApiEndpoints.ownerFoods(restaurantId),
     );
-    return (res.data!['data'] as List<dynamic>)
-        .map((json) => FoodModel.fromJson(json as Map<String, dynamic>))
-        .toList();
+    _cache.write(ApiEndpoints.ownerFoods(restaurantId), res.data);
+    return _parseFoods(res.data!);
   });
 
   /// #22 POST /menu/restaurants/{id}/foods/ `{ name, base_price, food_type, description? }`

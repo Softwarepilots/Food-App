@@ -214,7 +214,7 @@ void main() {
   Widget walletApp(_FakeWallet wallet, Widget home) => ProviderScope(
     overrides: [
       myRestaurantProvider.overrideWith(_MyRestaurant.new),
-      earningsProvider.overrideWith((ref, period) async => _month),
+      earningsProvider.overrideWith((ref, period) => Stream.value(_month)),
       walletRemoteDataSourceProvider.overrideWithValue(wallet),
     ],
     child: MaterialApp(theme: AppTheme.light, home: home),

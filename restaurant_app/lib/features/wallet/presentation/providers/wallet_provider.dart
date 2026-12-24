@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../../restaurant/presentation/providers/restaurant_provider.dart';
 import '../../data/datasources/wallet_remote_datasource.dart';
 import '../../data/models/bank_account_model.dart';
@@ -11,7 +12,10 @@ import '../../data/models/payout_entry_model.dart';
 import '../../data/models/wallet_model.dart';
 
 final walletRemoteDataSourceProvider = Provider<WalletRemoteDataSource>((ref) {
-  return WalletRemoteDataSource(ref.watch(dioProvider));
+  return WalletRemoteDataSource(
+    ref.watch(dioProvider),
+    cache: ref.watch(apiCacheProvider),
+  );
 });
 
 /// The signed-in owner's restaurant id. The router keeps owners without a restaurant on
@@ -27,31 +31,43 @@ Future<String> _restaurantId(Ref ref) async {
   return restaurant.id;
 }
 
-/// The saved payout account (#103), masked; null when none is saved yet.
-final bankAccountProvider = FutureProvider.autoDispose<BankAccountModel?>((
+/// The saved payout account (#103), masked; null when none is saved yet. Like the wallet
+/// and UPI ID below, the last saved reply shows first, then the fresh one.
+final bankAccountProvider = StreamProvider.autoDispose<BankAccountModel?>((
   ref,
-) async {
-  final restaurant = await ref.watch(myRestaurantProvider.future);
-  if (restaurant == null) {
+) async* {
+  final restaurantId = await ref.watch(
+    myRestaurantProvider.selectAsync((r) => r?.id),
+  );
+  if (restaurantId == null) {
     throw const ServerException(
       'Set up your restaurant first.',
       code: 'not_found',
     );
   }
-  final id = restaurant.id;
-  return ref.watch(walletRemoteDataSourceProvider).getBankAccount(id);
+  final dataSource = ref.watch(walletRemoteDataSourceProvider);
+  yield* cachedStream(
+    dataSource.cachedBankAccount(restaurantId),
+    () => dataSource.getBankAccount(restaurantId),
+  );
 });
 
 /// The wallet (#111): balance, recent entries and weekly statements.
-final walletProvider = FutureProvider.autoDispose<WalletModel>((ref) async {
-  final restaurant = await ref.watch(myRestaurantProvider.future);
-  if (restaurant == null) {
+final walletProvider = StreamProvider.autoDispose<WalletModel>((ref) async* {
+  final restaurantId = await ref.watch(
+    myRestaurantProvider.selectAsync((r) => r?.id),
+  );
+  if (restaurantId == null) {
     throw const ServerException(
       'Set up your restaurant first.',
       code: 'not_found',
     );
   }
-  return ref.watch(walletRemoteDataSourceProvider).getWallet(restaurant.id);
+  final dataSource = ref.watch(walletRemoteDataSourceProvider);
+  yield* cachedStream(
+    dataSource.cachedWallet(restaurantId),
+    () => dataSource.getWallet(restaurantId),
+  );
 });
 
 /// One weekly statement with its entries (#112), by statement id.
@@ -61,15 +77,21 @@ final statementProvider = FutureProvider.autoDispose
     });
 
 /// The saved payout UPI ID (#119); null when none is saved.
-final upiIdProvider = FutureProvider.autoDispose<String?>((ref) async {
-  final restaurant = await ref.watch(myRestaurantProvider.future);
-  if (restaurant == null) {
+final upiIdProvider = StreamProvider.autoDispose<String?>((ref) async* {
+  final restaurantId = await ref.watch(
+    myRestaurantProvider.selectAsync((r) => r?.id),
+  );
+  if (restaurantId == null) {
     throw const ServerException(
       'Set up your restaurant first.',
       code: 'not_found',
     );
   }
-  return ref.watch(walletRemoteDataSourceProvider).getUpiId(restaurant.id);
+  final dataSource = ref.watch(walletRemoteDataSourceProvider);
+  yield* cachedStream(
+    dataSource.cachedUpiId(restaurantId),
+    () => dataSource.getUpiId(restaurantId),
+  );
 });
 
 /// Save state for the bank account form (#104) and the UPI ID form (#119).

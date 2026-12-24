@@ -6,13 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/order_remote_datasource.dart';
 import '../../data/models/order_model.dart';
 
 const _pollInterval = Duration(seconds: 20);
 
 final orderRemoteDataSourceProvider = Provider<OrderRemoteDataSource>((ref) {
-  return OrderRemoteDataSource(ref.watch(dioProvider));
+  return OrderRemoteDataSource(
+    ref.watch(dioProvider),
+    cache: ref.watch(apiCacheProvider),
+  );
 });
 
 class OrderListState extends Equatable {
@@ -53,7 +57,12 @@ class OrderListNotifier extends Notifier<OrderListState> {
     Future.microtask(refresh);
     final timer = Timer.periodic(_pollInterval, (_) => refresh());
     ref.onDispose(timer.cancel);
-    return const OrderListState(isLoading: true);
+    // The last saved list shows at once. Still `isLoading`, so the New Order Request and the
+    // alert sound wait for the first real poll (saved orders may be long accepted).
+    final cached = ref
+        .read(orderRemoteDataSourceProvider)
+        .cachedRestaurantOrders();
+    return OrderListState(orders: cached ?? const [], isLoading: true);
   }
 
   Future<void> refresh() async {

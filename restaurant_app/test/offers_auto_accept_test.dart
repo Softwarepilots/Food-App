@@ -298,7 +298,7 @@ void main() {
               _FakeSettings(autoAccept: true),
             ),
             earningsProvider.overrideWith(
-              (ref, period) async => const EarningsModel(
+              (ref, period) => Stream.value(const EarningsModel(
                 period: 'today',
                 total: 0,
                 sales: 0,
@@ -307,7 +307,7 @@ void main() {
                 previousTotal: 0,
                 changePercent: null,
                 daily: [],
-              ),
+              )),
             ),
           ],
         );

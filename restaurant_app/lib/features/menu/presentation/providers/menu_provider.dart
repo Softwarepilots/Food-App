@@ -1,17 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/menu_remote_datasource.dart';
 import '../../data/models/food_model.dart';
 
 final menuRemoteDataSourceProvider = Provider<MenuRemoteDataSource>((ref) {
-  return MenuRemoteDataSource(ref.watch(dioProvider));
+  return MenuRemoteDataSource(
+    ref.watch(dioProvider),
+    cache: ref.watch(apiCacheProvider),
+  );
 });
 
 class MenuNotifier extends FamilyAsyncNotifier<List<FoodModel>, String> {
   @override
-  Future<List<FoodModel>> build(String restaurantId) {
-    return ref.watch(menuRemoteDataSourceProvider).getFoods(restaurantId);
+  FutureOr<List<FoodModel>> build(String restaurantId) {
+    final dataSource = ref.watch(menuRemoteDataSourceProvider);
+    return cachedThenFresh(
+      ref,
+      cached: dataSource.cachedFoods(restaurantId),
+      fetch: () => dataSource.getFoods(restaurantId),
+      onFresh: (fresh) => state = AsyncValue.data(fresh),
+    );
   }
 
   Future<void> refresh() async {

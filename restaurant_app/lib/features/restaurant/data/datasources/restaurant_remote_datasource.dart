@@ -4,14 +4,38 @@ import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/business_hours_model.dart';
 import '../models/restaurant_document_model.dart';
 import '../models/restaurant_model.dart';
 
 class RestaurantRemoteDataSource {
-  RestaurantRemoteDataSource(this._dio);
+  RestaurantRemoteDataSource(this._dio, {ApiCache? cache}) : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
+
+  static List<RestaurantModel> _parseMine(Map<String, dynamic> body) => (body['data'] as List<dynamic>)
+      .map((json) => RestaurantModel.fromJson(json as Map<String, dynamic>))
+      .toList();
+
+  /// The last #31 reply, for an instant start; null when nothing is saved.
+  List<RestaurantModel>? cachedMyRestaurants() => _cache.read(ApiEndpoints.myRestaurants, _parseMine);
+
+  /// An update returns the whole restaurant: keep the saved #31 reply in step with it, so
+  /// the next launch doesn't flash the old value (e.g. Active/Offline) first.
+  RestaurantModel _savedRestaurant(Map<String, dynamic> body) {
+    final json = body['data'] as Map<String, dynamic>;
+    _cache.write(ApiEndpoints.myRestaurants, {
+      'success': true,
+      'data': [json],
+    });
+    return RestaurantModel.fromJson(json);
+  }
+
+  /// The last #35 reply for [restaurantId]; null when nothing is saved.
+  List<BusinessHoursEntry>? cachedBusinessHours(String restaurantId) =>
+      _cache.read(ApiEndpoints.businessHours(restaurantId), _parseHours);
 
   /// #31 GET /restaurants/mine/ → 0 or 1 restaurants (`restaurants.owner_id` is unique).
   /// An empty list sends the owner to the Setup screen.
@@ -19,9 +43,8 @@ class RestaurantRemoteDataSource {
     final res = await _dio.get<Map<String, dynamic>>(
       ApiEndpoints.myRestaurants,
     );
-    return (res.data!['data'] as List<dynamic>)
-        .map((json) => RestaurantModel.fromJson(json as Map<String, dynamic>))
-        .toList();
+    _cache.write(ApiEndpoints.myRestaurants, res.data);
+    return _parseMine(res.data!);
   });
 
   /// #32 POST /restaurants/ (Setup screen) → the new restaurant, `pending` admin approval
@@ -73,7 +96,7 @@ class RestaurantRemoteDataSource {
       ApiEndpoints.restaurantStatus(restaurantId),
       data: {'is_accepting_orders': isAcceptingOrders},
     );
-    return RestaurantModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+    return _savedRestaurant(res.data!);
   });
 
   /// #72 PATCH /restaurants/{id}/location/ `{ address_line, city, latitude, longitude }` → the
@@ -95,7 +118,7 @@ class RestaurantRemoteDataSource {
         'longitude': longitude.toStringAsFixed(6),
       },
     );
-    return RestaurantModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+    return _savedRestaurant(res.data!);
   });
 
   /// #106 PATCH /restaurants/{id}/delivery-radius/ `{ delivery_radius_km }` → the updated
@@ -109,13 +132,14 @@ class RestaurantRemoteDataSource {
       ApiEndpoints.restaurantDeliveryRadius(restaurantId),
       data: {'delivery_radius_km': km == null ? null : double.parse(km.toStringAsFixed(1))},
     );
-    return RestaurantModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+    return _savedRestaurant(res.data!);
   });
 
   /// #35 GET /restaurants/{id}/business-hours/ → the stored `business_hours` rows,
   /// Monday (0) first. Days with no row are closed; the screen fills them in.
   Future<List<BusinessHoursEntry>> getBusinessHours(String restaurantId) => apiCall(() async {
     final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.businessHours(restaurantId));
+    _cache.write(ApiEndpoints.businessHours(restaurantId), res.data);
     return _parseHours(res.data!);
   });
 
@@ -130,6 +154,7 @@ class RestaurantRemoteDataSource {
       ApiEndpoints.businessHours(restaurantId),
       data: {'entries': [for (final e in entries) e.toJson()]},
     );
+    _cache.write(ApiEndpoints.businessHours(restaurantId), res.data);
     return _parseHours(res.data!);
   });
 

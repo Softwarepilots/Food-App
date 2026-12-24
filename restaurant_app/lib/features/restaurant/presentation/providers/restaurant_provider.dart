@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/datasources/restaurant_remote_datasource.dart';
 import '../../data/models/business_hours_model.dart';
@@ -9,7 +12,7 @@ import '../../data/models/restaurant_document_model.dart';
 import '../../data/models/restaurant_model.dart';
 
 final restaurantRemoteDataSourceProvider = Provider<RestaurantRemoteDataSource>((ref) {
-  return RestaurantRemoteDataSource(ref.watch(dioProvider));
+  return RestaurantRemoteDataSource(ref.watch(dioProvider), cache: ref.watch(apiCacheProvider));
 });
 
 /// The owner app assumes a single managed restaurant — the first one
@@ -26,7 +29,7 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
   bool get hasPendingSetup => _pendingSetup != null;
 
   @override
-  Future<RestaurantModel?> build() async {
+  FutureOr<RestaurantModel?> build() {
     // Watching authProvider (not just reading it) is what makes this
     // provider automatically refetch the moment login/logout changes auth
     // state — without it, this only ever ran once at app startup (before
@@ -41,17 +44,24 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
       return null;
     }
 
-    final restaurants = await ref.watch(restaurantRemoteDataSourceProvider).getMyRestaurants();
+    // The last saved reply opens Home straight away; the fresh one replaces it when it lands.
+    final cached = ref.watch(restaurantRemoteDataSourceProvider).cachedMyRestaurants();
+    return cachedThenFresh<RestaurantModel?>(
+      ref,
+      cached: cached == null || cached.isEmpty ? null : cached.first,
+      fetch: _fetch,
+      onFresh: (fresh) => state = AsyncValue.data(fresh),
+    );
+  }
+
+  Future<RestaurantModel?> _fetch() async {
+    final restaurants = await ref.read(restaurantRemoteDataSourceProvider).getMyRestaurants();
     return restaurants.isEmpty ? null : restaurants.first;
   }
 
-  Future<void> refresh() async {
-    state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
-      final restaurants = await ref.read(restaurantRemoteDataSourceProvider).getMyRestaurants();
-      return restaurants.isEmpty ? null : restaurants.first;
-    });
-  }
+  /// Pull-to-refresh: no loading state (the router would bounce to the splash), and a failed
+  /// refresh keeps what's on screen.
+  Future<void> refresh() async => state = await quietRefresh(state, _fetch);
 
   Future<void> createRestaurant({
     required String name,
@@ -149,8 +159,14 @@ final myRestaurantProvider = AsyncNotifierProvider<MyRestaurantNotifier, Restaur
 
 class BusinessHoursNotifier extends FamilyAsyncNotifier<List<BusinessHoursEntry>, String> {
   @override
-  Future<List<BusinessHoursEntry>> build(String restaurantId) {
-    return ref.watch(restaurantRemoteDataSourceProvider).getBusinessHours(restaurantId);
+  FutureOr<List<BusinessHoursEntry>> build(String restaurantId) {
+    final dataSource = ref.watch(restaurantRemoteDataSourceProvider);
+    return cachedThenFresh(
+      ref,
+      cached: dataSource.cachedBusinessHours(restaurantId),
+      fetch: () => dataSource.getBusinessHours(restaurantId),
+      onFresh: (fresh) => state = AsyncValue.data(fresh),
+    );
   }
 
   Future<void> save(List<BusinessHoursEntry> entries) async {

@@ -112,7 +112,7 @@ void main() {
           partnerSettingsLocalDataSourceProvider.overrideWithValue(_Settings()),
           // Yesterday 10 delivered / ₹2,000, today 12 / ₹2,500: +20% and +25%.
           analyticsProvider.overrideWith(
-            (ref, range) async => AnalyticsModel(
+            (ref, range) => Stream.value(AnalyticsModel(
               range: range.apiValue,
               totalOrders: 22,
               previousTotalOrders: 0,
@@ -132,10 +132,10 @@ void main() {
                   earnings: 2500,
                 ),
               ],
-            ),
+            )),
           ),
           earningsProvider.overrideWith(
-            (ref, period) async => const EarningsModel(
+            (ref, period) => Stream.value(const EarningsModel(
               period: 'today',
               total: 2850,
               sales: 3000,
@@ -144,7 +144,7 @@ void main() {
               previousTotal: 0,
               changePercent: null,
               daily: [],
-            ),
+            )),
           ),
         ],
       );
