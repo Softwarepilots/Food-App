@@ -7,12 +7,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.coupons.models import Coupon
 
 
-async def active_list(db: AsyncSession) -> list[Coupon]:
+async def active_list(db: AsyncSession, restaurant_id: UUID | None = None) -> list[Coupon]:
     """Coupons a customer can currently use — the app may still show one past its
-    usage_limit; validate() is the real gate, this is just "what's worth showing"."""
+    usage_limit; validate() is the real gate, this is just "what's worth showing".
+    Platform coupons, plus `restaurant_id`'s own offers when given."""
     now = datetime.now(UTC)
+    scope = Coupon.restaurant_id.is_(None)
+    if restaurant_id is not None:
+        scope = scope | (Coupon.restaurant_id == restaurant_id)
     q = (
         select(Coupon)
+        .where(scope)
         .where(Coupon.is_active.is_(True))
         .where(Coupon.valid_from.is_(None) | (Coupon.valid_from <= now))
         .where(Coupon.valid_until.is_(None) | (Coupon.valid_until >= now))
@@ -38,3 +43,14 @@ async def admin_page(db: AsyncSession, offset: int, limit: int) -> tuple[list[Co
     total = await db.scalar(select(func.count()).select_from(Coupon))
     rows = await db.scalars(select(Coupon).order_by(Coupon.created_at.desc()).offset(offset).limit(limit))
     return list(rows), total or 0
+
+
+async def of_restaurant(db: AsyncSession, restaurant_id: UUID) -> list[Coupon]:
+    """#99: every offer of the restaurant, active or not, newest first (coupons_restaurant_idx)."""
+    q = select(Coupon).where(Coupon.restaurant_id == restaurant_id).order_by(Coupon.created_at.desc())
+    return list(await db.scalars(q))
+
+
+async def of_restaurant_by_id(db: AsyncSession, restaurant_id: UUID, coupon_id: UUID) -> Coupon | None:
+    q = select(Coupon).where(Coupon.id == coupon_id, Coupon.restaurant_id == restaurant_id)
+    return await db.scalar(q)

@@ -10,6 +10,7 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../data/models/admin_order_model.dart';
 import '../providers/admin_order_list_provider.dart';
+import '../widgets/order_detail_dialog.dart';
 
 /// Platform-wide order visibility for admins — read-only, no status
 /// transitions (those belong to the restaurant-owner and delivery-partner
@@ -95,6 +96,8 @@ class OrdersScreen extends ConsumerWidget {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: DataTable(
+          // Tapping a row opens its bill; no selection checkboxes.
+          showCheckboxColumn: false,
           columns: const [
             DataColumn(label: Text('Order #')),
             DataColumn(label: Text('Restaurant')),
@@ -105,14 +108,20 @@ class OrdersScreen extends ConsumerWidget {
           ],
           rows: [
             for (final order in state.orders)
-              DataRow(cells: [
-                DataCell(Text(order.orderNumber)),
-                DataCell(Text(order.restaurantName)),
-                DataCell(Text(order.customerName)),
-                DataCell(_StatusBadge(status: order.status)),
-                DataCell(Text(Formatters.currency(order.totalAmount))),
-                DataCell(Text(Formatters.dateTime(order.createdAt))),
-              ]),
+              DataRow(
+                onSelectChanged: (_) => showDialog<void>(
+                  context: context,
+                  builder: (_) => OrderDetailDialog(order: order),
+                ),
+                cells: [
+                  DataCell(Text(order.orderNumber)),
+                  DataCell(Text(order.restaurantName)),
+                  DataCell(Text(order.customerName)),
+                  DataCell(_StatusBadge(status: order.status)),
+                  DataCell(Text(Formatters.currency(order.totalAmount))),
+                  DataCell(Text(Formatters.dateTime(order.createdAt))),
+                ],
+              ),
           ],
         ),
       );

@@ -12,6 +12,7 @@ from app.modules.orders.schemas import (
     OrderCancelIn,
     OrderCreateIn,
     OrderMessageIn,
+    OrderQuoteIn,
     OrderReviewIn,
     OrderStatusName,
     OrderStatusPatch,
@@ -45,6 +46,15 @@ async def place_order(
     if not created:
         response.status_code = 200
     return ok(order)
+
+
+@router.post("/orders/quote/", dependencies=[Depends(limit_by_ip("order_quote", 60, 60))])
+async def quote_order(
+    body: OrderQuoteIn, customer: User = Depends(customer_only), db: AsyncSession = Depends(get_db)
+):
+    """#107: C12 Checkout bill (GST, distance slab, coupons, round-off) for the cart, priced exactly
+    as #24 would. Same errors as #24; nothing is written."""
+    return ok(await service.quote(db, customer, body))
 
 
 @router.get("/orders/")

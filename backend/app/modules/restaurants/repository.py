@@ -1,3 +1,4 @@
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -10,6 +11,110 @@ from app.modules.restaurants.models import Restaurant, RestaurantDocument
 async def by_owner(db: AsyncSession, owner_id: UUID) -> Restaurant | None:
     # owner_id is UNIQUE: 0 or 1 rows.
     return await db.scalar(select(Restaurant).where(Restaurant.owner_id == owner_id))
+
+
+async def owner_id_of(db: AsyncSession, restaurant_id: UUID) -> UUID | None:
+    return await db.scalar(select(Restaurant.owner_id).where(Restaurant.id == restaurant_id))
+
+
+# ---------- earnings (#98) ----------
+# Per order (migration 0011): the commission + its GST and the payout frozen by #24. Orders placed
+# before 0011 have neither, so they fall back to subtotal x the restaurant's current rate, summed
+# unrounded, as admin_dashboard_stats does.
+_COMMISSION = "coalesce(o.commission_amount + o.commission_gst, o.subtotal * r.commission_rate_percent / 100)"
+_PAYOUT = "coalesce(o.restaurant_payout, o.subtotal - o.subtotal * r.commission_rate_percent / 100)"
+_EARNINGS_SELECT = (
+    "SELECT coalesce(sum(o.subtotal), 0) AS sales,"  # noqa: S608 (fixed fragments, values bound)
+    f" coalesce(sum({_COMMISSION}), 0) AS commission, coalesce(sum({_PAYOUT}), 0) AS payout,"
+    " count(*) AS n"
+    " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
+    " WHERE o.restaurant_id = :r AND o.status = 'delivered' AND o.delivered_at >= :s"
+)
+
+
+async def delivered_totals(
+    db: AsyncSession, restaurant_id: UUID, start: datetime, end: datetime | None
+) -> tuple[Decimal, Decimal, Decimal, int]:
+    """(sales, commission, payout, orders) for the restaurant's orders delivered in [start, end);
+    no end = now."""
+    row = (
+        await db.execute(
+            text(_EARNINGS_SELECT + " AND (CAST(:e AS timestamptz) IS NULL OR o.delivered_at < :e)"),
+            {"r": restaurant_id, "s": start, "e": end},
+        )
+    ).one()
+    return row.sales, row.commission, row.payout, row.n
+
+
+async def delivered_by_day(
+    db: AsyncSession, restaurant_id: UUID, start: datetime
+) -> dict[date, tuple[Decimal, Decimal, Decimal, int]]:
+    """Per local (Asia/Kolkata) day since `start`: {day: (sales, commission, payout, orders)}."""
+    rows = await db.execute(
+        text(
+            _EARNINGS_SELECT.replace(
+                "SELECT ", "SELECT (o.delivered_at AT TIME ZONE 'Asia/Kolkata')::date AS day, ", 1
+            )
+            + " GROUP BY 1"
+        ),
+        {"r": restaurant_id, "s": start},
+    )
+    return {r.day: (r.sales, r.commission, r.payout, r.n) for r in rows}
+
+
+async def delivered_rows(
+    db: AsyncSession, restaurant_id: UUID, offset: int, limit: int
+) -> tuple[list[dict], int]:
+    """#105: one row per delivered order, newest first, with the #98 commission and payout."""
+    params = {"r": restaurant_id, "offset": offset, "limit": limit}
+    total = await db.scalar(
+        text("SELECT count(*) FROM orders WHERE restaurant_id = :r AND status = 'delivered'"), params
+    )
+    rows = await db.execute(
+        text(
+            "SELECT o.id AS order_id, o.order_number, o.delivered_at, o.subtotal AS sales,"  # noqa: S608
+            f" {_COMMISSION} AS commission, o.commission_gst, {_PAYOUT} AS payout,"
+            " coalesce((o.bill ->> 'restaurant_discount')::numeric, 0) AS restaurant_discount"
+            " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
+            " WHERE o.restaurant_id = :r AND o.status = 'delivered'"
+            " ORDER BY o.delivered_at DESC, o.id OFFSET :offset LIMIT :limit"
+        ),
+        params,
+    )
+    return [dict(m) for m in rows.mappings()], total or 0
+
+
+# ---------- payout bank account (#103/#104) ----------
+_BANK_COLUMNS = "account_holder_name, account_number, ifsc_code, bank_name, updated_at"
+
+
+async def bank_account(db: AsyncSession, restaurant_id: UUID) -> dict | None:
+    row = await db.execute(
+        text(f"SELECT {_BANK_COLUMNS} FROM restaurant_bank_accounts WHERE restaurant_id = :r"),  # noqa: S608
+        {"r": restaurant_id},
+    )
+    m = row.mappings().first()
+    return dict(m) if m else None
+
+
+async def save_bank_account(db: AsyncSession, restaurant_id: UUID, values: dict) -> dict:
+    row = await db.execute(
+        text(
+            "INSERT INTO restaurant_bank_accounts"  # noqa: S608
+            " (restaurant_id, account_holder_name, account_number, ifsc_code, bank_name)"
+            " VALUES (:r, :account_holder_name, :account_number, :ifsc_code, :bank_name)"
+            " ON CONFLICT (restaurant_id) DO UPDATE SET"
+            " account_holder_name = EXCLUDED.account_holder_name,"
+            " account_number = EXCLUDED.account_number, ifsc_code = EXCLUDED.ifsc_code,"
+            f" bank_name = EXCLUDED.bank_name RETURNING {_BANK_COLUMNS}"
+        ),
+        {"r": restaurant_id, **values},
+    )
+    return dict(row.mappings().one())
+
+
+async def set_delivery_radius(db: AsyncSession, restaurant: Restaurant, km: Decimal | None) -> None:
+    restaurant.delivery_radius_km = km
 
 
 async def is_open_now(db: AsyncSession, restaurant_id: UUID) -> bool:
@@ -97,8 +202,12 @@ async def admin_page(
     return list(rows), total or 0
 
 
-async def set_commission(db: AsyncSession, restaurant: Restaurant, rate: Decimal) -> None:
+async def set_commission(
+    db: AsyncSession, restaurant: Restaurant, rate: Decimal, packing_charge: Decimal | None = None
+) -> None:
     restaurant.commission_rate_percent = rate
+    if packing_charge is not None:
+        restaurant.packing_charge = packing_charge
 
 
 async def top_restaurants(db: AsyncSession, limit: int) -> list[dict]:
@@ -130,6 +239,22 @@ _DISTANCE_SQL = (
     "power(sin(radians(r.latitude::float8 - :lat) / 2), 2)"
     " + cos(radians(:lat)) * cos(radians(r.latitude::float8))"
     " * power(sin(radians(r.longitude::float8 - :lng) / 2), 2))))::numeric, 2)"
+)
+
+
+# The bill's estimated road distance in metres (app/modules/orders/billing.estimate_distance_m):
+# haversine metres rounded half up, x 1.3, rounded half up again. Kept identical so #13 never lists
+# a restaurant that #24 / #107 would refuse as too far.
+_ROAD_METRES_SQL = (
+    "floor(floor(6371000 * 2 * asin(least(1, sqrt("
+    "power(sin(radians(r.latitude::float8 - :lat) / 2), 2)"
+    " + cos(radians(:lat)) * cos(radians(r.latitude::float8))"
+    " * power(sin(radians(r.longitude::float8 - :lng) / 2), 2)))) + 0.5) * 1.3 + 0.5)"
+)
+# How far a restaurant delivers: the last delivery slab, or its own radius (#106) when shorter.
+# No slabs and no radius -> NULL -> not listed (nothing could be ordered).
+_DELIVERY_LIMIT_SQL = (
+    "least(r.delivery_radius_km * 1000, (SELECT max(s.max_distance_m) FROM delivery_slabs s))"
 )
 
 
@@ -206,6 +331,8 @@ async def browse(
     if lat is not None and lng is not None:
         distance = _DISTANCE_SQL
         params |= {"lat": lat, "lng": lng}
+        # #106 + 0011: hide restaurants that don't deliver this far, by the bill's own estimate.
+        where.append(f"{_ROAD_METRES_SQL} <= {_DELIVERY_LIMIT_SQL}")
 
     # Safe to interpolate: `where` holds only the fixed fragments above; every user value is bound.
     cond = " AND ".join(where)

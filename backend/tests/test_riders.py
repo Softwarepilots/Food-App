@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core.database import engine
+from tests.test_orders import ADDRESS
 from tests.test_restaurants import _owner_headers
 
 
@@ -76,6 +77,7 @@ async def test_my_partner_profile(client):
         "is_verified": True,
         "rating_avg": "4.70",
         "total_deliveries": 312,
+        "upi_id": None,
     }
 
     # Another rider sees only their own (none); other roles are refused.
@@ -164,7 +166,7 @@ async def test_admin_verifies_riders(client, sent_otps):
     # A rider out on a delivery can't be unverified (409).
     rid, ids, owner = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     order = {"restaurant_id": rid, "address_id": aid, "payment_method": "cod",
              "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}  # fmt: skip
@@ -273,7 +275,7 @@ async def test_job_board_and_accept(client, sent_otps):
 
     rid, ids, owner = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     order = {"restaurant_id": rid, "address_id": aid, "payment_method": "cod",
              "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}  # fmt: skip
@@ -340,7 +342,7 @@ async def test_my_deliveries_and_deliver(client, sent_otps):
 
     rid, ids, owner = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     order = {"restaurant_id": rid, "address_id": aid, "payment_method": "cod",
              "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}  # fmt: skip

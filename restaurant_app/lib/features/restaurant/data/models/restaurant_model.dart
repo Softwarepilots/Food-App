@@ -23,6 +23,13 @@ class RestaurantModel extends Equatable {
   final String approvalStatus;
   final String displayStatus;
 
+  /// How far the restaurant delivers (#106), 1-30 km; null = no limit.
+  final double? deliveryRadiusKm;
+
+  /// The usual preparation time, used when an order is auto-accepted. Optional: #31 may
+  /// not send `avg_prep_time_minutes`, and callers fall back to the DB default (30).
+  final int? avgPrepTimeMinutes;
+
   const RestaurantModel({
     required this.id,
     required this.name,
@@ -37,6 +44,8 @@ class RestaurantModel extends Equatable {
     required this.isAcceptingOrders,
     required this.approvalStatus,
     required this.displayStatus,
+    this.deliveryRadiusKm,
+    this.avgPrepTimeMinutes,
   });
 
   factory RestaurantModel.fromJson(Map<String, dynamic> json) => RestaurantModel(
@@ -53,6 +62,8 @@ class RestaurantModel extends Equatable {
         isAcceptingOrders: json['is_accepting_orders'] as bool? ?? true,
         approvalStatus: json['approval_status'] as String? ?? 'pending',
         displayStatus: json['display_status'] as String? ?? 'pending',
+        deliveryRadiusKm: json['delivery_radius_km'] == null ? null : _parseDecimal(json['delivery_radius_km']),
+        avgPrepTimeMinutes: (json['avg_prep_time_minutes'] as num?)?.toInt(),
       );
 
   bool get isApproved => approvalStatus == 'approved';
@@ -72,5 +83,7 @@ class RestaurantModel extends Equatable {
         isAcceptingOrders,
         approvalStatus,
         displayStatus,
+        deliveryRadiusKm,
+        avgPrepTimeMinutes,
       ];
 }

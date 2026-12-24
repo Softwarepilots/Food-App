@@ -15,6 +15,9 @@ class CouponModel extends Equatable {
   final double? maxDiscountAmount;
   final double minOrderValue;
 
+  /// Set when the coupon is one restaurant's own offer; null for a platform coupon.
+  final String? restaurantId;
+
   const CouponModel({
     required this.id,
     required this.code,
@@ -23,6 +26,7 @@ class CouponModel extends Equatable {
     required this.discountValue,
     this.maxDiscountAmount,
     required this.minOrderValue,
+    this.restaurantId,
   });
 
   factory CouponModel.fromJson(Map<String, dynamic> json) => CouponModel(
@@ -35,7 +39,15 @@ class CouponModel extends Equatable {
         ? _parseDecimal(json['max_discount_amount'])
         : null,
     minOrderValue: _parseDecimal(json['min_order_value']),
+    restaurantId: json['restaurant_id'] as String?,
   );
+
+  bool get isRestaurantOffer => restaurantId != null;
+
+  /// How much more the cart needs before this coupon can apply (0 when it already
+  /// qualifies). A display hint only; #54 is the real check.
+  double shortfall(double subtotal) =>
+      subtotal >= minOrderValue ? 0 : minOrderValue - subtotal;
 
   /// e.g. "50% off, up to ₹100" or "₹40 off"
   String get discountLabel {
@@ -57,6 +69,7 @@ class CouponModel extends Equatable {
     discountValue,
     maxDiscountAmount,
     minOrderValue,
+    restaurantId,
   ];
 }
 

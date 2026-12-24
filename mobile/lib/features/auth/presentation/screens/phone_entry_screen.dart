@@ -9,12 +9,13 @@ import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
-import '../widgets/auth_shell.dart';
+import '../widgets/gold_pill_button.dart';
 import '../providers/auth_provider.dart';
 
 /// First step of the phone+OTP flow — Garuda has no email/password login;
 /// a first-time number is silently registered once its OTP is verified.
+/// Layout: the "Crave it. Get it. Faster!" artwork (`login_hero.jpg`), then the
+/// "Welcome to Garuda!" card with the number field. No social sign-in: phone OTP only.
 class PhoneEntryScreen extends ConsumerStatefulWidget {
   const PhoneEntryScreen({super.key});
 
@@ -67,62 +68,169 @@ class _PhoneEntryScreenState extends ConsumerState<PhoneEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AuthShell(
-      badge: 'FOOD DELIVERY',
-      title: 'Log in or sign up',
-      subtitle: "Enter your mobile number and we'll send you a one-time code.",
-      footer: Text(
-        "By continuing, you agree to Garuda's Terms of Service and Privacy Policy.",
-        textAlign: TextAlign.center,
-        style: AppTextStyles.caption,
-      ),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextFormField(
-              controller: _phoneController,
-              keyboardType: TextInputType.phone,
-              autofillHints: const [AutofillHints.telephoneNumberNational],
-              // Digits only, at most 10: the +91 is fixed in front of the field.
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(10),
-              ],
-              validator: Validators.indianMobile,
-              onFieldSubmitted: (_) => _submit(),
-              style: AppTextStyles.titleMedium.copyWith(letterSpacing: 1.5),
-              decoration: InputDecoration(
-                labelText: 'Mobile number',
-                hintText: '98765 43210',
-                prefixIcon: Padding(
-                  padding: const EdgeInsets.only(left: 14, right: 10),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.phone_outlined, size: 20),
-                      const SizedBox(width: 8),
-                      Text(
-                        AppConstants.phoneCountryCode,
-                        style: AppTextStyles.titleMedium,
-                      ),
-                      const SizedBox(width: 10),
-                      Container(width: 1, height: 22, color: AppColors.border),
-                    ],
+    final onDark = AppColors.surface;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: AppColors.wine,
+        body: Center(
+          // Phone-shaped column on web and tablets, so the artwork isn't stretched.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Image.asset(
+                    'assets/images/login_hero.jpg',
+                    fit: BoxFit.fitWidth,
                   ),
-                ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Welcome to Garuda!',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.headlineSmall.copyWith(
+                              color: AppColors.secondary,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Your favourite food & more, delivered fast',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              color: onDark,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          TextFormField(
+                            controller: _phoneController,
+                            keyboardType: TextInputType.phone,
+                            autofillHints: const [
+                              AutofillHints.telephoneNumberNational,
+                            ],
+                            // Digits only, at most 10: the +91 is fixed in front of the field.
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(10),
+                            ],
+                            validator: Validators.indianMobile,
+                            onFieldSubmitted: (_) => _submit(),
+                            cursorColor: AppColors.secondary,
+                            style: AppTextStyles.titleMedium.copyWith(
+                              color: onDark,
+                              letterSpacing: 1.5,
+                            ),
+                            decoration: _fieldDecoration(),
+                          ),
+                          const SizedBox(height: 18),
+                          GoldPillButton(
+                            label: 'Continue with Mobile Number',
+                            leadingIcon: Icons.phone_rounded,
+                            isLoading: _isSubmitting,
+                            onPressed: _submit,
+                          ),
+                          const SizedBox(height: 18),
+                          _TermsLine(color: onDark),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Image.asset(
+                    'assets/images/login_tagline.jpg',
+                    fit: BoxFit.fitWidth,
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 24),
-            AppButton(
-              label: 'Continue',
-              onPressed: _submit,
-              isLoading: _isSubmitting,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// White-on-wine outlined field with the fixed +91 prefix.
+  InputDecoration _fieldDecoration() {
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(18),
+      borderSide: BorderSide(color: color, width: 1.3),
+    );
+    return InputDecoration(
+      hintText: '98765 43210',
+      hintStyle: AppTextStyles.titleMedium.copyWith(
+        color: AppColors.surface.withValues(alpha: 0.45),
+      ),
+      filled: true,
+      fillColor: AppColors.primaryDeep.withValues(alpha: 0.35),
+      errorStyle: AppTextStyles.caption.copyWith(color: AppColors.secondary),
+      enabledBorder: border(AppColors.surface.withValues(alpha: 0.35)),
+      focusedBorder: border(AppColors.secondary),
+      errorBorder: border(AppColors.secondary),
+      focusedErrorBorder: border(AppColors.secondary),
+      prefixIcon: Padding(
+        padding: const EdgeInsets.only(left: 16, right: 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.phone_iphone_rounded,
+              size: 20,
+              color: AppColors.secondary,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              AppConstants.phoneCountryCode,
+              style: AppTextStyles.titleMedium.copyWith(
+                color: AppColors.surface,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              width: 1,
+              height: 22,
+              color: AppColors.surface.withValues(alpha: 0.35),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// "By continuing, you agree to our Terms & Conditions and Privacy Policy" with the two
+/// names underlined in gold, as in the design. Not links yet: there are no legal pages.
+class _TermsLine extends StatelessWidget {
+  final Color color;
+
+  const _TermsLine({required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final base = AppTextStyles.caption.copyWith(color: color);
+    final link = base.copyWith(
+      color: AppColors.secondary,
+      fontWeight: FontWeight.w600,
+      decoration: TextDecoration.underline,
+      decorationColor: AppColors.secondary,
+    );
+    return Text.rich(
+      TextSpan(
+        style: base,
+        children: [
+          const TextSpan(text: 'By continuing, you agree to our\n'),
+          TextSpan(text: 'Terms & Conditions', style: link),
+          const TextSpan(text: ' and '),
+          TextSpan(text: 'Privacy Policy', style: link),
+        ],
+      ),
+      textAlign: TextAlign.center,
     );
   }
 }

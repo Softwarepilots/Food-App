@@ -9,8 +9,30 @@ import '../../../orders/data/models/order_model.dart';
 import '../../../orders/presentation/providers/order_list_provider.dart';
 import '../../../orders/presentation/providers/order_repository_provider.dart';
 import '../../../orders/presentation/providers/payment_provider.dart';
+import '../../data/models/coupon_model.dart';
+import 'bill_quote_provider.dart';
+import 'coupon_repository_provider.dart';
 
 enum PaymentMethod { cashOnDelivery, online }
+
+/// The cart as #24 and #107 take it: ids and quantities only, the server prices it.
+List<Map<String, dynamic>> orderItemsPayload(List<CartItemModel> items) {
+  return items
+      .map(
+        (item) => {
+          'food_id': item.food.id,
+          if (item.variant != null) 'variant_id': item.variant!.id,
+          'addon_quantities': item.addonQuantities,
+          'quantity': item.quantity,
+          if (item.notes.isNotEmpty) 'notes': item.notes,
+        },
+      )
+      .toList();
+}
+
+/// #24's 409 when [CheckoutNotifier.placeOrder]'s `expected_payable` no longer matches
+/// the server's bill: nothing was placed.
+const String priceChangedCode = 'price_changed';
 
 extension PaymentMethodX on PaymentMethod {
   String get apiValue =>
@@ -27,12 +49,27 @@ class CheckoutState extends Equatable {
   final Failure? failure;
   final OrderModel? placedOrder;
 
+  /// The coupon #54 accepted for the current cart, sent as `coupon_code` with #24.
+  final CouponModel? appliedCoupon;
+
+  /// #54's preview of the discount: display-only, the placed order's own
+  /// `discount_amount` is the real figure.
+  final double couponDiscount;
+  final bool isApplyingCoupon;
+
+  /// #54's refusal (e.g. minimum order not met, not valid for this restaurant).
+  final String? couponError;
+
   const CheckoutState({
     this.paymentMethod = PaymentMethod.cashOnDelivery,
     this.notes = '',
     this.isPlacingOrder = false,
     this.failure,
     this.placedOrder,
+    this.appliedCoupon,
+    this.couponDiscount = 0,
+    this.isApplyingCoupon = false,
+    this.couponError,
   });
 
   CheckoutState copyWith({
@@ -42,6 +79,12 @@ class CheckoutState extends Equatable {
     Failure? failure,
     bool clearFailure = false,
     OrderModel? placedOrder,
+    CouponModel? appliedCoupon,
+    double? couponDiscount,
+    bool clearCoupon = false,
+    bool? isApplyingCoupon,
+    String? couponError,
+    bool clearCouponError = false,
   }) {
     return CheckoutState(
       paymentMethod: paymentMethod ?? this.paymentMethod,
@@ -49,6 +92,10 @@ class CheckoutState extends Equatable {
       isPlacingOrder: isPlacingOrder ?? this.isPlacingOrder,
       failure: clearFailure ? null : (failure ?? this.failure),
       placedOrder: placedOrder ?? this.placedOrder,
+      appliedCoupon: clearCoupon ? null : (appliedCoupon ?? this.appliedCoupon),
+      couponDiscount: clearCoupon ? 0 : (couponDiscount ?? this.couponDiscount),
+      isApplyingCoupon: isApplyingCoupon ?? this.isApplyingCoupon,
+      couponError: clearCouponError ? null : (couponError ?? this.couponError),
     );
   }
 
@@ -59,6 +106,10 @@ class CheckoutState extends Equatable {
     isPlacingOrder,
     failure,
     placedOrder,
+    appliedCoupon,
+    couponDiscount,
+    isApplyingCoupon,
+    couponError,
   ];
 }
 
@@ -68,7 +119,56 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
   String? _idempotencyKey;
 
   @override
-  CheckoutState build() => const CheckoutState();
+  CheckoutState build() {
+    // #54's discount was priced for one cart; once the items or restaurant change it
+    // no longer holds, so drop the coupon and let the customer apply it again.
+    ref.listen(cartProvider, (prev, next) {
+      if (state.appliedCoupon == null && state.couponError == null) return;
+      if (prev?.subtotal != next.subtotal ||
+          prev?.restaurantId != next.restaurantId) {
+        state = state.copyWith(clearCoupon: true, clearCouponError: true);
+      }
+    });
+    return const CheckoutState();
+  }
+
+  /// Validates [code] against the current cart (#54). Returns true when it applied;
+  /// on refusal the server's message lands in [CheckoutState.couponError].
+  Future<bool> applyCoupon(String code) async {
+    final trimmed = code.trim().toUpperCase();
+    final cart = ref.read(cartProvider);
+    if (trimmed.isEmpty || cart.isEmpty || state.isApplyingCoupon) return false;
+    state = state.copyWith(isApplyingCoupon: true, clearCouponError: true);
+    try {
+      final result = await ref
+          .read(couponRepositoryProvider)
+          .validate(
+            code: trimmed,
+            subtotal: cart.subtotal,
+            restaurantId: cart.restaurantId,
+          );
+      state = state.copyWith(
+        isApplyingCoupon: false,
+        appliedCoupon: result.coupon,
+        couponDiscount: result.discountAmount,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        isApplyingCoupon: false,
+        couponError: Failure.fromException(e).message,
+      );
+      return false;
+    }
+  }
+
+  void removeCoupon() {
+    state = state.copyWith(clearCoupon: true, clearCouponError: true);
+  }
+
+  void clearCouponError() {
+    state = state.copyWith(clearCouponError: true);
+  }
 
   void setPaymentMethod(PaymentMethod method) {
     state = state.copyWith(paymentMethod: method);
@@ -78,23 +178,14 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
     state = state.copyWith(notes: notes);
   }
 
-  List<Map<String, dynamic>> _itemsPayload(List<CartItemModel> items) {
-    return items
-        .map(
-          (item) => {
-            'food_id': item.food.id,
-            if (item.variant != null) 'variant_id': item.variant!.id,
-            'addon_quantities': item.addonQuantities,
-            'quantity': item.quantity,
-            if (item.notes.isNotEmpty) 'notes': item.notes,
-          },
-        )
-        .toList();
-  }
-
   /// Places the order from the current cart against [addressId], then
   /// clears the cart on success. Returns the created order.
-  Future<OrderModel> placeOrder({required String addressId}) async {
+  /// [expectedPayable] is the payable of the bill on screen (#107); when the server's
+  /// price has moved it refuses with [priceChangedCode] and Checkout is re-quoted.
+  Future<OrderModel> placeOrder({
+    required String addressId,
+    String? expectedPayable,
+  }) async {
     final cart = ref.read(cartProvider);
     state = state.copyWith(isPlacingOrder: true, clearFailure: true);
     final key = _idempotencyKey ??= const Uuid().v4();
@@ -104,10 +195,12 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
           .createOrder(
             restaurantId: cart.restaurantId!,
             addressId: addressId,
-            items: _itemsPayload(cart.items),
+            items: orderItemsPayload(cart.items),
             paymentMethod: state.paymentMethod.apiValue,
             notes: state.notes,
             idempotencyKey: key,
+            couponCode: state.appliedCoupon?.code,
+            expectedPayable: expectedPayable,
           );
       _idempotencyKey = null;
       ref.read(cartProvider.notifier).clear();
@@ -128,10 +221,15 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
       }
       return order;
     } catch (e) {
-      state = state.copyWith(
-        isPlacingOrder: false,
-        failure: Failure.fromException(e),
-      );
+      final failure = Failure.fromException(e);
+      if (failure.code == priceChangedCode) {
+        // No order exists for this attempt, so the next one starts fresh; show the new bill.
+        _idempotencyKey = null;
+        if (ref.exists(billQuoteProvider)) {
+          ref.read(billQuoteProvider.notifier).refresh();
+        }
+      }
+      state = state.copyWith(isPlacingOrder: false, failure: failure);
       rethrow;
     }
   }

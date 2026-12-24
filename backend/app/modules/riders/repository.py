@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -17,7 +17,7 @@ async def create_partner(
             " VALUES (:u, CAST(:t AS vehicle_type), :v, :l)"
             " ON CONFLICT (user_id) DO NOTHING"
             " RETURNING user_id, vehicle_type::text AS vehicle_type, vehicle_number, license_number,"
-            " status::text AS status, is_verified, rating_avg, total_deliveries"
+            " status::text AS status, is_verified, rating_avg, total_deliveries, upi_id"
         ),
         {"u": user_id, "t": vehicle_type, "v": vehicle_number, "l": license_number},
     )
@@ -30,7 +30,7 @@ async def partner_of(db: AsyncSession, user_id: UUID) -> dict | None:
     row = await db.execute(
         text(
             "SELECT user_id, vehicle_type::text AS vehicle_type, vehicle_number, license_number,"
-            " status::text AS status, is_verified, rating_avg, total_deliveries"
+            " status::text AS status, is_verified, rating_avg, total_deliveries, upi_id"
             " FROM delivery_partners WHERE user_id = :u"
         ),
         {"u": user_id},
@@ -237,3 +237,40 @@ async def kyc_of(db: AsyncSession, user_id: UUID) -> dict | None:
     )
     m = row.mappings().first()
     return dict(m) if m else None
+
+
+# ---------- earnings (#93) ----------
+async def delivered_totals(
+    db: AsyncSession, rider_id: UUID, start: datetime, end: datetime | None
+) -> tuple[Decimal, int]:
+    """Sum of rider pay (rider_pay, or delivery_fee on pre-0011 orders) and count of the rider's
+    orders delivered in [start, end); no end = up to now."""
+    row = (
+        await db.execute(
+            text(
+                "SELECT coalesce(sum(coalesce(rider_pay, delivery_fee)), 0) AS total, count(*) AS n"
+                " FROM orders"
+                " WHERE delivery_partner_id = :u AND status = 'delivered' AND delivered_at >= :s"
+                " AND (CAST(:e AS timestamptz) IS NULL OR delivered_at < :e)"
+            ),
+            {"u": rider_id, "s": start, "e": end},
+        )
+    ).one()
+    return row.total, row.n
+
+
+async def delivered_by_day(
+    db: AsyncSession, rider_id: UUID, start: datetime
+) -> dict[date, tuple[Decimal, int]]:
+    """Per local (Asia/Kolkata) day since `start`: {day: (sum of rider pay, deliveries)}."""
+    rows = await db.execute(
+        text(
+            "SELECT (delivered_at AT TIME ZONE 'Asia/Kolkata')::date AS day,"
+            " sum(coalesce(rider_pay, delivery_fee)) AS amount,"
+            " count(*) AS n FROM orders"
+            " WHERE delivery_partner_id = :u AND status = 'delivered' AND delivered_at >= :s"
+            " GROUP BY 1"
+        ),
+        {"u": rider_id, "s": start},
+    )
+    return {r.day: (r.amount, r.n) for r in rows}

@@ -21,6 +21,7 @@ class User(Base):
     phone_number: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str | None]
     profile_image_url: Mapped[str | None]
+    gender: Mapped[str | None]  # 'male' | 'female' | 'other' (CHECK, migration 0008)
     is_phone_verified: Mapped[bool] = mapped_column(server_default=text("false"))
     is_email_verified: Mapped[bool] = mapped_column(server_default=text("false"))
     is_active: Mapped[bool] = mapped_column(server_default=text("true"))

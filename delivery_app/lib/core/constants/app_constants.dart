@@ -4,10 +4,18 @@ class AppConstants {
   /// Shortest time the splash stays up, so its eagle intro (fly-in + light sweep) plays in full.
   static const Duration splashMinDuration = Duration(milliseconds: 2500);
 
-  static const String appName = 'Garuda Rider';
-  static const String appTagline = 'Deliver orders on Garuda.';
+  static const String appName = 'Garuda Pilot';
+  static const String appTagline = 'Together We Deliver...';
   static const int defaultPageSize = 20;
   static const Duration availableOrdersPollInterval = Duration(seconds: 15);
+
+  /// Home's bell badge (#95) refreshes this often while the app is open.
+  static const Duration notificationsPollInterval = Duration(seconds: 30);
+
+  // ponytail: placeholder support contact from the design mock; replace with the real
+  // Garuda support number before launch.
+  static const String supportPhone = '+914412345678';
+  static const String supportPhoneDisplay = '+91 44 1234 5678';
 
   /// Live tracking (#70/#71). The server allows ~1 point every 2 s; 5 s keeps the
   /// customer's pin moving without draining the battery or mobile data.

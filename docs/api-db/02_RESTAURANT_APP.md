@@ -9,6 +9,23 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 - There are four tabs: Home, Orders, Menu, Settings.
 - The Orders tab polls every 20 s.
 
+> **Garuda Partner redesign (Dec 2026, backend ready):** owners move to **phone + Firebase OTP** login, like
+> Garuda Pilot. The screen sections below still describe the email build until the app is rebuilt. Backend
+> contract for the new screens (details in [README.md](README.md) §2.1, §2.6, §2.12):
+>
+> | Screen | API | Notes |
+> |---|---|---|
+> | Login with mobile / OTP | **POST** `/auth/firebase/` (#66) `{"id_token","role":"restaurant_owner"}` | Unknown number → **404 `not_found`** ("No Garuda Partner account for this number. Please register first.") → show "Register here". Number of another role → 403. Email owners can still use #4, or OTP if their stored phone matches exactly. |
+> | Sign up (name, gender) | **POST** `/auth/firebase/` (#66) `{"id_token","role":"restaurant_owner","full_name","gender"?}` | Creates the `restaurant_owner` user with no email/password (migration 0009) and a `welcome` notification; then Setup (#32, #53/#54) as before. |
+> | Earnings (Today / This Week / This Month, chart) | **GET** `/restaurants/{id}/earnings/?period=today\|week\|month` (#98) | `RestaurantEarnings` in README §2.6: `total` = payout after commission (`sales − commission`), `completed_orders`, `previous_total`, `change_percent` (null when previous is 0), `daily` = 7 days of payout + order count. Commission uses the same formula as the admin dashboard. |
+> | Create Offers / Discount Coupons | **GET** `/restaurants/{id}/coupons/` (#99), **POST** (#100), **PATCH** `/restaurants/{id}/coupons/{couponId}/` (#101) | `Coupon` in README §2.10 with `restaurant_id` set. The offer only works on this restaurant's orders: customers see it in #53 with `?restaurant_id`, #54 / #24 refuse it for any other restaurant (400 `details.code`). Codes are unique across Garuda: a taken code → 400 `details.code`. #101 edits `description, is_active, valid_until, usage_limit, min_order_value, max_discount_amount` only; another restaurant's or a platform coupon → 404. Table `coupons.restaurant_id` (migration 0010). |
+> | Analytics (7 / 30 / 90 days) | **GET** `/restaurants/{id}/analytics/?range=7d\|30d\|90d` (#102) | `RestaurantAnalytics` in README §2.6: orders and earnings (payout, #98's formula) vs the previous window of the same length; `buckets` = 7 or 30 daily, or 13 weekly (Monday `start_date`). Bad range → 400 `details.range`. |
+> | Wallet & Payouts: bank details | **GET** / **PUT** `/restaurants/{id}/bank-account/` (#103/#104) | `RestaurantBankAccount` = `{ account_holder_name, account_last4, ifsc_code, bank_name, updated_at }`, or `null` before one is saved. Same number/IFSC rules as the rider's #60; the full number is never returned. Table `restaurant_bank_accounts` (migration 0010). |
+> | Wallet & Payouts: transactions | **GET** `/restaurants/{id}/payouts/?page&page_size` (#105) | `PayoutRow[]` = `{ order_id, order_number, delivered_at, sales, commission, payout }`, newest delivered first, + `meta`. An earnings ledger, **not** a paid-out balance: no payout system exists, so the app must not show a "withdrawable" figure. |
+> | Settings: Delivery radius | **PATCH** `/restaurants/{id}/delivery-radius/` (#106) `{"delivery_radius_km": 5}` or `null` | `OwnerRestaurant` (also returned by #31) now has `delivery_radius_km` (JSON number or `null` = no limit). 1–30 km, one decimal. #13 then hides the restaurant from customers further away (only when the app sends `lat`/`lng`). |
+> | Settings: Auto accept orders | — | On-device setting in the app only; no server change. |
+> | Notifications (bell + list) | #94 list, #95 unread count, #96 read one, #97 read all | Types the owner gets: `welcome`, `order_received`, `order_cancelled`, `rider_picked_up`, `order_delivered` (tap → `data.order_id`), `restaurant_approved`, `restaurant_rejected` (`data.restaurant_id`), `document_approved`, `document_rejected` (`data.restaurant_id`, `data.document_id`). An online order only notifies once it is paid. |
+
 ---
 
 ## R1 · Splash
@@ -296,6 +313,19 @@ Bottom tabs: Home `/dashboard`, Orders `/orders`, Menu `/menu`, Settings `/setti
 | 22 | Recommendations | Use the path `/settings/business-hours` so a refresh doesn't crash (N8). Warn about unsaved changes. Check in the form that opening ≠ closing. |
 
 ---
+
+## Billing and payout (Dec 2026, migration 0011)
+
+- `Order` (#29/#30) now carries `bill` (the customer's `Bill`, README §2.5), `packing_charge`, `round_off`, and — for the owner only — `restaurant_payout`, `commission_amount`, `commission_gst` (null on orders placed before 0011). Payout = item total + packing charge − the restaurant's own offer − commission − 18% GST on the commission. Garuda's platform coupons never reduce it.
+- #98 / #102 / #105 use those frozen numbers (older orders fall back to subtotal × the current commission rate): `commission` includes its GST, and payout is no longer `sales − commission`. #105 rows add `commission_gst` (null for older orders) and `restaurant_discount`.
+- The packing charge is set by the admin with the commission (#63); the owner can't change it.
+
+## Wallet & weekly payouts (Dec 2026, migration 0012)
+
+- Wallet & Payouts now shows a real balance: **GET** `/restaurants/{id}/wallet/` (#111) → `Wallet` (README §2.13). `balance` > 0 = "Garuda owes you ₹X", < 0 = "You owe Garuda ₹X" (adjustments can make it negative). Paid every Monday for the previous Mon–Sun week (Asia/Kolkata).
+- Each delivered order (#43) posts an `earning` entry = the order's frozen `restaurant_payout` (older orders: subtotal minus commission at the current rate). Admin adjustments (#114) and paid statements (`payout`, note = the UTR reference, #117) appear in `recent`.
+- Statement detail: **GET** `/wallet/statements/{id}/` (#112), the statement and its entries; another partner's id → 404.
+- Optional UPI ID: **GET**/**PUT** `/restaurants/{id}/upi/` (#119) `{ upi_id|null }`; bad ID → 400 `details.upi_id`. #103/#104 (bank account) and #105 (per-order ledger, "Order earnings") are unchanged. The old rule "never say balance/paid" no longer applies.
 
 ## Restaurant app: recommendations summary
 

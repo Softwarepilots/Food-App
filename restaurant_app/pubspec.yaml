@@ -45,6 +45,11 @@ dependencies:
   cupertino_icons: ^1.0.8
   dio: ^5.11.1
   # Picks the FSSAI / PAN / GSTIN files on the Setup screen (approved Dec 2026).
+  # Garuda Partner logs in with phone + Firebase OTP (#66, role restaurant_owner).
+  firebase_core: ^3.8.0
+  firebase_auth: ^5.3.3
+  # Support / Help Center: open WhatsApp and the phone dialer (approved Dec 2026).
+  url_launcher: ^6.3.1
   file_picker: ^11.0.3
   # Restaurant location (Setup + Settings, #32/#72): OpenStreetMap picker on the phone's
   # live location (approved Dec 2026, same versions as the customer and rider apps).
@@ -81,6 +86,11 @@ flutter:
 
   assets:
     - assets/images/logo.png
+    - assets/images/login_brand.jpg
+    - assets/images/partner_login.jpg
+    - assets/images/partner_login_hero.jpg
+    - assets/images/partner_login_tagline.jpg
+    - assets/images/partner_splash.jpg
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

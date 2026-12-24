@@ -9,6 +9,18 @@ The shared envelope, error codes, endpoint numbers (#) and the transaction patte
 - The Available tab polls every 15 s while the rider is online.
 - The gig endpoints P1–P4 were proposed (they never existed in the old app) and are now built.
 
+> **Garuda Pilot (Dec 2026, backend ready):** the app is being renamed **Garuda Pilot** and moves to
+> **phone + Firebase OTP** login. The screen sections below still describe the email build until the app
+> is rebuilt. Backend contract for the new screens (details in [README.md](README.md) §2.1, §2.7, §2.12):
+>
+> | Screen | API | Notes |
+> |---|---|---|
+> | Login with mobile / OTP | **POST** `/auth/firebase/` (#66) `{"id_token","role":"delivery_partner"}` | Unknown number → **404 `not_found`** → show "Register here". Number of another role → 403. Email riders can still use #4. |
+> | Sign up (name, gender) | **POST** `/auth/firebase/` (#66) `{"id_token","role":"delivery_partner","full_name","gender"?}` | Creates the `delivery_partner` user with no email/password (migration 0008) and a `welcome` notification; then Setup (#58–#60, #38) as before. `gender`: `male` \| `female` \| `other`. |
+> | Profile / Settings | #7 / **PATCH** `/auth/me/` (#8) | `User.gender`; #8 accepts `gender`. |
+> | Earnings | **GET** `/delivery/partners/me/earnings/?period=today\|week\|month` (#93) | Pay per order = its `delivery_fee`. `Earnings` shape in README §2.7. `incentives`/`tips` are always `"0.00"`. |
+> | Notifications (bell + list) | #94 list, #95 unread count, #96 read one, #97 read all | Types the rider gets: `order_available`, `delivery_completed`, `account_verified`, `welcome`. Tap `order_available` / `delivery_completed` → `data.order_id`. |
+
 ---
 
 ## D1 · Splash
@@ -52,7 +64,7 @@ These are the same as Restaurant R2 and R3, with `"role":"delivery_partner"`. Di
 | DB rules | Active account | Unique email and phone; phone regex; email and password required |
 | Error | SnackBar | SnackBar + field errors |
 | Next | Splash → Setup or Available | Splash → Setup |
-| Status | **Built.** Real #4 with `"role":"delivery_partner"` (other roles → 403, no tokens). | **Built.** Real #3. Server field errors (`email`, `phone_number`, `full_name`, `password`) show under their fields as well as in the SnackBar. |
+| Status | **Built** (email build). Real #4 with `"role":"delivery_partner"` (other roles → 403, no tokens). Being replaced by phone + OTP via #66 in Garuda Pilot (see the note at the top). | **Built.** Real #3. Server field errors (`email`, `phone_number`, `full_name`, `password`) show under their fields as well as in the SnackBar. |
 
 ---
 
@@ -227,6 +239,18 @@ Tabs: Available `/available`, Gigs `/gigs`, Deliveries `/deliveries`, Profile `/
 | 23 | Status | **Built.** #6, #37 and #39 are real. #39 accepts only `online`/`offline`; online needs `is_verified` (403); no change while `on_delivery` (409); no profile is 404. The switch is disabled for unverified riders (N4). |
 
 ---
+
+## Rider pay (Dec 2026, migration 0011)
+
+- Every `Order` a rider sees (#40–#43) carries `rider_pay` = ₹20 base + ₹6/km beyond 2 km of the restaurant → customer distance (estimated: straight line × 1.3), frozen when the order is placed (rates are admin-editable, #108/#109). Older orders fall back to their `delivery_fee`. `restaurant_payout`/`commission_*` are always null for riders.
+- #93 sums `coalesce(rider_pay, delivery_fee)`; the field is still called `delivery_fees` (= trip pay). The "New order available" and "Delivery completed" notifications show the same amount.
+
+## Wallet & cash limit (Dec 2026, migration 0012)
+
+- **GET** `/delivery/partners/me/wallet/` (#110) → `Wallet` (README §2.13) with `cash_limit` (admin-set `rider_cash_limit`, default ₹2,000). Each delivery (#43) posts `rider_earning` (+`rider_pay`) and, for COD, `cash_collected` (−order total), so a rider carrying cash usually has a negative balance ("You owe Garuda ₹X — cash you collected"). Admins record cash handed over as `cash_deposit` (#114). Statements (#112) are made weekly when the balance is positive; debt carries forward.
+- **#41** refuses a **cash** order with 409 code `cash_limit` when the cash held (−balance) ≥ the limit; the message is ready to show. Online orders are never blocked. #40 rows carry `payment_method`.
+- **#43** refuses an online order whose payment isn't in (409 `conflict`).
+- Optional UPI ID: **PUT** `/delivery/partners/me/upi/` (#120) `{ upi_id|null }`; #37 returns `upi_id`. Editable after verification (unlike #60).
 
 ## Rider app: recommendations summary
 

@@ -60,7 +60,7 @@ void main() {
     expect(user.isDeliveryPartner, isTrue);
   });
 
-  test('login sends role delivery_partner', () async {
+  test('login (#66) sends the Firebase token and role, and no name', () async {
     final adapter = _FakeAdapter(200, {
       'success': true,
       'data': {
@@ -70,15 +70,45 @@ void main() {
       },
     });
 
-    await AuthRemoteDataSource(
+    await AuthRemoteDataSource(_dio(adapter)).firebaseLogin(idToken: 'fb-token');
+
+    expect(adapter.requests.single.path, '/auth/firebase/');
+    expect(adapter.requests.single.data, {'id_token': 'fb-token', 'role': 'delivery_partner'});
+  });
+
+  test('register (#66) also sends the trimmed name and the gender', () async {
+    final adapter = _FakeAdapter(200, {
+      'success': true,
+      'data': {
+        'user': {'id': 'u-9', 'role': 'delivery_partner', 'gender': 'female'},
+        'access': 'a',
+        'refresh': 'r',
+      },
+    });
+
+    final result = await AuthRemoteDataSource(
       _dio(adapter),
-    ).login(email: ' k@x.in ', password: 'pw');
+    ).firebaseLogin(idToken: 'fb-token', fullName: ' Priya S ', gender: 'female');
 
     expect(adapter.requests.single.data, {
-      'email': 'k@x.in',
-      'password': 'pw',
+      'id_token': 'fb-token',
       'role': 'delivery_partner',
+      'full_name': 'Priya S',
+      'gender': 'female',
     });
+    expect(result.user.gender, 'female');
+  });
+
+  test('a number with no Pilot account (404) is a not_found error', () async {
+    final adapter = _FakeAdapter(404, {
+      'success': false,
+      'error': {'code': 'not_found', 'message': 'No Garuda Pilot account for this number.', 'details': {}},
+    });
+
+    expect(
+      () => AuthRemoteDataSource(_dio(adapter)).firebaseLogin(idToken: 'fb-token'),
+      throwsA(isA<AppException>().having((e) => e.code, 'code', 'not_found')),
+    );
   });
 
   test('getProfile reads #37 and maps user_id', () async {

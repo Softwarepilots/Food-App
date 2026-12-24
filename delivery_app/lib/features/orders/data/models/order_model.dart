@@ -124,7 +124,12 @@ class OrderModel extends Equatable {
   final String paymentStatus;
   final String paymentMethod;
   final double subtotal;
+  /// The customer's delivery charge (before GST). Not the Pilot's earning: use [tripPay].
   final double deliveryFee;
+
+  /// What the Pilot earns for this trip (base pay + per-km beyond the base distance,
+  /// set by the server from admin rates). Null on orders priced before the 0011 billing.
+  final double? riderPay;
   final double taxAmount;
   final double discountAmount;
   final double totalAmount;
@@ -149,6 +154,7 @@ class OrderModel extends Equatable {
     required this.paymentMethod,
     required this.subtotal,
     required this.deliveryFee,
+    this.riderPay,
     required this.taxAmount,
     required this.discountAmount,
     required this.totalAmount,
@@ -174,6 +180,7 @@ class OrderModel extends Equatable {
         paymentMethod: json['payment_method'] as String? ?? 'cod',
         subtotal: _parseDecimal(json['subtotal']),
         deliveryFee: _parseDecimal(json['delivery_fee']),
+        riderPay: json['rider_pay'] == null ? null : _parseDecimal(json['rider_pay']),
         taxAmount: _parseDecimal(json['tax_amount']),
         discountAmount: _parseDecimal(json['discount_amount']),
         totalAmount: _parseDecimal(json['total_amount']),
@@ -200,6 +207,7 @@ class OrderModel extends Equatable {
         paymentMethod,
         subtotal,
         deliveryFee,
+        riderPay,
         taxAmount,
         discountAmount,
         totalAmount,
@@ -209,4 +217,22 @@ class OrderModel extends Equatable {
         deliveryPartnerName,
         deliveryPartnerPhone,
       ];
+}
+
+extension OrderTripPayX on OrderModel {
+  /// The Pilot's earning for this order. The server already falls back to the delivery
+  /// fee for old orders; this repeats that fallback in case `rider_pay` arrives null.
+  double get tripPay => riderPay ?? deliveryFee;
+}
+
+extension OrderEtaX on OrderModel {
+  /// Whole minutes (rounded up) until the server's `estimated_delivery_at`. Null when the
+  /// order has no estimate or it has already passed, so screens show an ETA only when it's real.
+  int? minutesUntilEstimatedDelivery([DateTime? now]) {
+    final eta = estimatedDeliveryAt;
+    if (eta == null) return null;
+    final seconds = eta.difference(now ?? DateTime.now()).inSeconds;
+    if (seconds <= 0) return null;
+    return (seconds / 60).ceil();
+  }
 }

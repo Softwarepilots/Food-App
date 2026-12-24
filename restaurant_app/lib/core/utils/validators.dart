@@ -80,4 +80,39 @@ class Validators {
     if (!RegExp(r'^\d{6}$').hasMatch(v)) return 'Enter the 6-digit code';
     return null;
   }
+
+  /// Payout bank account (#104): the same 9-18 digit rule as the server.
+  static String? bankAccountNumber(String? value) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return 'Account number is required';
+    if (!RegExp(r'^\d{9,18}$').hasMatch(v)) return 'Enter 9 to 18 digits';
+    return null;
+  }
+
+  /// Nothing else catches a mistyped account number before payouts go to it.
+  static String? confirmBankAccountNumber(String? value, String accountNumber) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return 'Re-enter the account number';
+    if (v != accountNumber.trim()) return "The account numbers don't match";
+    return null;
+  }
+
+  /// IFSC: 4 letters, a 0, then 6 letters or digits (e.g. SBIN0001234), as the server checks.
+  static String? ifsc(String? value) {
+    final v = value?.trim().toUpperCase() ?? '';
+    if (v.isEmpty) return 'IFSC code is required';
+    if (!RegExp(r'^[A-Z]{4}0[A-Z0-9]{6}$').hasMatch(v)) return 'For example: SBIN0001234';
+    return null;
+  }
+
+  /// Optional payout UPI ID (#119): empty is fine (no UPI); otherwise the server's
+  /// `name@bank` pattern.
+  static String? upiId(String? value) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return null;
+    if (!RegExp(r'^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$').hasMatch(v)) {
+      return 'For example: name@okaxis';
+    }
+    return null;
+  }
 }

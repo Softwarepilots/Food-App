@@ -2,155 +2,139 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
-import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
+import '../../../../core/widgets/menu_card.dart';
+import '../../../../core/widgets/pilot_app_bar.dart';
+import '../../../auth/data/models/user_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/models/partner_profile_model.dart';
+import '../../data/models/rider_document_model.dart';
 import '../providers/partner_provider.dart';
+import '../providers/rider_documents_provider.dart';
+import '../widgets/bank_account_form.dart';
+import '../widgets/personal_details_form.dart';
+import '../widgets/profile_header.dart';
+import '../widgets/profile_sheet.dart';
 
-class ProfileScreen extends ConsumerStatefulWidget {
+/// My Profile: who the Pilot is (#7), their partner profile (#37) and KYC files (#58).
+/// Going online lives on Home now, and logout in Settings / More.
+class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
   @override
-  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
-}
-
-class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  bool _isTogglingStatus = false;
-
-  Future<void> _toggleStatus(bool goOnline) async {
-    setState(() => _isTogglingStatus = true);
-    try {
-      if (goOnline) {
-        await ref.read(myPartnerProfileProvider.notifier).goOnline();
-      } else {
-        await ref.read(myPartnerProfileProvider.notifier).goOffline();
-      }
-    } catch (e) {
-      if (!mounted) return;
-      final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
-    } finally {
-      if (mounted) setState(() => _isTogglingStatus = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(myPartnerProfileProvider);
+    final user = ref.watch(authProvider).user;
+
+    final Widget body;
+    if (profileAsync.hasValue && profileAsync.value != null && user != null) {
+      body = _ProfileBody(profile: profileAsync.value!, user: user);
+    } else if (profileAsync.hasError) {
+      body = ErrorView(
+        failure: Failure.fromException(profileAsync.error!),
+        onRetry: () => ref.read(myPartnerProfileProvider.notifier).refresh(),
+      );
+    } else if (profileAsync.isLoading) {
+      body = const LoadingIndicator();
+    } else {
+      body = const ErrorView(failure: Failure('Profile not found.'));
+    }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile')),
-      body: profileAsync.when(
-        loading: () => const LoadingIndicator(),
-        error: (error, _) => ErrorView(
-          failure: Failure.fromException(error),
-          onRetry: () => ref.read(myPartnerProfileProvider.notifier).refresh(),
-        ),
-        data: (profile) {
-          if (profile == null) {
-            return const ErrorView(failure: Failure('Profile not found.'));
-          }
-          return _ProfileBody(
-            profile: profile,
-            isTogglingStatus: _isTogglingStatus,
-            onToggleStatus: _toggleStatus,
-          );
-        },
-      ),
+      appBar: const PilotAppBar(title: 'My Profile'),
+      body: body,
     );
   }
 }
 
 class _ProfileBody extends ConsumerWidget {
   final PartnerProfileModel profile;
-  final bool isTogglingStatus;
-  final ValueChanged<bool> onToggleStatus;
+  final UserModel user;
 
-  const _ProfileBody({required this.profile, required this.isTogglingStatus, required this.onToggleStatus});
+  const _ProfileBody({required this.profile, required this.user});
+
+  void _openPersonal(BuildContext context) => showProfileSheet(
+    context,
+    title: 'Personal Details',
+    child: PersonalDetailsForm(user: user),
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Watched here as well as in the sheet, so the licence status is usually loaded before
+    // the sheet opens and doesn't flash "Checking…".
+    ref.watch(riderDocumentsProvider);
+
     return RefreshIndicator(
-      onRefresh: () => ref.read(myPartnerProfileProvider.notifier).refresh(),
+      onRefresh: () async {
+        ref.invalidate(riderDocumentsProvider);
+        await ref.read(myPartnerProfileProvider.notifier).refresh();
+      },
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 32,
-                backgroundColor: AppColors.chipBackground,
-                child: Text(
-                  profile.fullName.isNotEmpty ? profile.fullName[0].toUpperCase() : '?',
-                  style: AppTextStyles.headlineSmall,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(profile.fullName, style: AppTextStyles.titleLarge),
-                    const SizedBox(height: 2),
-                    Text(profile.phoneNumber, style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary)),
-                  ],
-                ),
-              ),
-            ],
+          ProfileHeader(
+            fullName: user.fullName,
+            pilotCode: user.pilotCode,
+            isVerified: profile.isVerified,
           ),
-          const SizedBox(height: 16),
-          _VerificationBadge(isVerified: profile.isVerified),
-          const SizedBox(height: 20),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.divider),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Go online', style: AppTextStyles.titleMedium),
-                    const SizedBox(height: 2),
-                    Text(
-                      _statusHint(profile),
-                      style: AppTextStyles.bodySmall,
-                    ),
-                  ],
-                ),
-                Switch(
-                  value: profile.isOnline || profile.status == PartnerStatus.onDelivery,
-                  // N4: unverified riders can't go online; N12: not while on a delivery.
-                  onChanged: isTogglingStatus || !_canToggle(profile) ? null : onToggleStatus,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(child: _StatTile(label: 'Rating', value: profile.ratingAvg.toStringAsFixed(2))),
-              const SizedBox(width: 12),
-              Expanded(child: _StatTile(label: 'Deliveries', value: '${profile.totalDeliveries}')),
-            ],
-          ),
-          const SizedBox(height: 16),
-          _InfoTile(icon: Icons.two_wheeler_outlined, label: 'Vehicle', value: profile.vehicleType.label),
-          _InfoTile(icon: Icons.confirmation_number_outlined, label: 'Vehicle number', value: profile.vehicleNumber),
-          _InfoTile(icon: Icons.badge_outlined, label: 'License number', value: profile.licenseNumber),
           const SizedBox(height: 24),
-          OutlinedButton.icon(
-            onPressed: () => ref.read(authProvider.notifier).logout(),
-            icon: const Icon(Icons.logout),
-            label: const Text('Log out'),
-            style: OutlinedButton.styleFrom(foregroundColor: AppColors.error, side: const BorderSide(color: AppColors.error)),
+          MenuCard(
+            children: [
+              MenuRow(
+                icon: Icons.person_rounded,
+                title: 'Personal Details',
+                onTap: () => _openPersonal(context),
+              ),
+              MenuRow(
+                icon: Icons.two_wheeler_rounded,
+                title: 'Vehicle Details',
+                onTap: () => showProfileSheet(
+                  context,
+                  title: 'Vehicle Details',
+                  child: _ReadOnlyDetails(
+                    lines: [
+                      ProfileDetailLine(
+                        label: 'Vehicle type',
+                        value: profile.vehicleType.label,
+                      ),
+                      ProfileDetailLine(
+                        label: 'Vehicle number',
+                        value: profile.vehicleNumber,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              MenuRow(
+                icon: Icons.badge_rounded,
+                title: 'License Details',
+                onTap: () => showProfileSheet(
+                  context,
+                  title: 'License Details',
+                  child: _LicenceDetails(profile: profile),
+                ),
+              ),
+              MenuRow(
+                icon: Icons.account_balance_rounded,
+                title: 'Bank Account',
+                subtitle: 'Bank account and UPI ID for payouts',
+                onTap: () => showProfileSheet(
+                  context,
+                  title: 'Bank Account',
+                  child: BankAccountForm(isVerified: profile.isVerified),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          AppButton(
+            label: 'Update Profile',
+            onPressed: () => _openPersonal(context),
           ),
         ],
       ),
@@ -158,89 +142,67 @@ class _ProfileBody extends ConsumerWidget {
   }
 }
 
-bool _canToggle(PartnerProfileModel p) =>
-    p.status != PartnerStatus.onDelivery && (p.isVerified || p.isOnline);
+/// License number plus whether the driving licence file (#58) is on the server.
+class _LicenceDetails extends ConsumerWidget {
+  final PartnerProfileModel profile;
 
-String _statusHint(PartnerProfileModel p) {
-  if (p.status == PartnerStatus.onDelivery) return 'On a delivery: finish it to go offline';
-  if (p.isOnline) return 'You are visible for new deliveries';
-  if (!p.isVerified) return 'You can go online once an admin verifies you';
-  return 'You are offline';
-}
-
-class _VerificationBadge extends StatelessWidget {
-  final bool isVerified;
-
-  const _VerificationBadge({required this.isVerified});
+  const _LicenceDetails({required this.profile});
 
   @override
-  Widget build(BuildContext context) {
-    final color = isVerified ? AppColors.success : AppColors.warning;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(isVerified ? Icons.verified : Icons.hourglass_top_rounded, size: 18, color: color),
-          const SizedBox(width: 8),
-          Text(
-            isVerified ? 'Verified' : 'Pending verification',
-            style: AppTextStyles.bodyMedium.copyWith(color: color, fontWeight: FontWeight.w600),
-          ),
-        ],
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final documents = ref.watch(riderDocumentsProvider);
+    final hasLicence =
+        documents.valueOrNull?.any(
+          (d) => d.type == RiderDocumentType.drivingLicence,
+        ) ??
+        false;
+    final String status;
+    if (documents.hasValue) {
+      status = hasLicence
+          ? (profile.isVerified ? 'Verified' : 'Under review')
+          : 'Not uploaded';
+    } else if (documents.hasError) {
+      status = 'Could not load the status';
+    } else {
+      status = 'Checking…';
+    }
+    return _ReadOnlyDetails(
+      lines: [
+        ProfileDetailLine(
+          label: 'License number',
+          value: profile.licenseNumber,
+        ),
+        ProfileDetailLine(
+          label: 'Driving licence document',
+          value: status,
+          trailing: documents.hasValue
+              ? DocumentStatusChip(uploaded: hasLicence)
+              : null,
+        ),
+      ],
     );
   }
 }
 
-class _StatTile extends StatelessWidget {
-  final String label;
-  final String value;
+/// Vehicle and licence details can't be edited in the app: an admin verified them, so a
+/// change has to go through Support.
+class _ReadOnlyDetails extends StatelessWidget {
+  final List<Widget> lines;
 
-  const _StatTile({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.divider),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(value, style: AppTextStyles.headlineSmall),
-          const SizedBox(height: 4),
-          Text(label, style: AppTextStyles.caption),
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-
-  const _InfoTile({required this.icon, required this.label, required this.value});
+  const _ReadOnlyDetails({required this.lines});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: AppColors.textSecondary),
-          const SizedBox(width: 12),
-          Text(label, style: AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary)),
-          const Spacer(),
-          Text(value, style: AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600)),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...lines,
+        const SizedBox(height: 4),
+        Text(
+          'To change these details, contact Support.',
+          style: AppTextStyles.caption,
+        ),
+      ],
     );
   }
 }

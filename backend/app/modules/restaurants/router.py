@@ -12,13 +12,17 @@ from app.core.responses import Page, ok, page_meta, page_params
 from app.modules.auth.models import User
 from app.modules.restaurants import service
 from app.modules.restaurants.schemas import (
+    AnalyticsRange,
     BusinessHoursIn,
     CommissionPatchIn,
+    DeliveryRadiusPatch,
     DocumentApproveIn,
     DocumentRejectIn,
     DocumentType,
+    EarningsPeriod,
     HomeCategoryIn,
     HomeCategoryPatch,
+    RestaurantBankAccountIn,
     RestaurantCategoriesIn,
     RestaurantCreateIn,
     RestaurantLocationPatch,
@@ -56,6 +60,73 @@ async def dashboard(
 ):
     """#33: R6 Dashboard figures for today (Asia/Kolkata). Another owner's id gives 404."""
     return ok(await service.dashboard(db, owner, restaurant_id))
+
+
+@router.get("/restaurants/{restaurant_id}/earnings/")
+async def earnings(
+    restaurant_id: UUID,
+    period: EarningsPeriod = Query("today"),
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#98: R-Earnings. Payout (sales - commission) of delivered orders for today / this week /
+    this month (Asia/Kolkata), vs the previous period, plus the last 7 days. Another owner's id: 404."""
+    return ok(await service.earnings(db, owner, restaurant_id, period))
+
+
+@router.get("/restaurants/{restaurant_id}/analytics/")
+async def analytics(
+    restaurant_id: UUID,
+    range_: AnalyticsRange = Query("7d", alias="range"),
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#102: R-Analytics. Delivered orders and payout over 7 / 30 days (daily) or 13 weeks (weekly),
+    vs the window just before. Another owner's id: 404."""
+    return ok(await service.analytics(db, owner, restaurant_id, range_))
+
+
+@router.get("/restaurants/{restaurant_id}/bank-account/")
+async def get_bank_account(
+    restaurant_id: UUID, owner: User = Depends(owner_only), db: AsyncSession = Depends(get_db)
+):
+    """#103: the payout account (last 4 digits only), or null when none is saved."""
+    return ok(await service.get_bank_account(db, owner, restaurant_id))
+
+
+@router.put("/restaurants/{restaurant_id}/bank-account/")
+async def put_bank_account(
+    restaurant_id: UUID,
+    body: RestaurantBankAccountIn,
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#104: add or replace the payout account. Same number / IFSC rules as the rider's #60."""
+    return ok(await service.save_bank_account(db, owner, restaurant_id, body))
+
+
+@router.get("/restaurants/{restaurant_id}/payouts/")
+async def payouts(
+    restaurant_id: UUID,
+    request: Request,
+    page: Page = Depends(page_params),
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#105: earnings ledger, one row per delivered order, newest first (not transfers)."""
+    rows, total = await service.payouts(db, owner, restaurant_id, page)
+    return ok(rows, page_meta(request, page, total))
+
+
+@router.patch("/restaurants/{restaurant_id}/delivery-radius/")
+async def patch_delivery_radius(
+    restaurant_id: UUID,
+    body: DeliveryRadiusPatch,
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#106: R-Settings delivery radius (1-30 km, or null for no limit). Returns the #31 object."""
+    return ok(await service.set_delivery_radius(db, owner, restaurant_id, body.delivery_radius_km))
 
 
 @router.patch("/restaurants/{restaurant_id}/status/")
@@ -310,10 +381,10 @@ async def patch_commission(
     admin: User = Depends(admin_only),
     db: AsyncSession = Depends(get_db),
 ):
-    """A9: admin sets a restaurant's commission rate. Audited."""
+    """#63 A9: admin sets a restaurant's commission rate and (optionally) packing charge. Audited."""
     return ok(
         await service.set_commission(
-            db, admin, restaurant_id, body.commission_rate_percent, client_ip(request)
+            db, admin, restaurant_id, body.commission_rate_percent, client_ip(request), body.packing_charge
         )
     )
 

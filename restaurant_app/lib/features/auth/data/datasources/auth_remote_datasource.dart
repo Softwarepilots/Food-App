@@ -1,21 +1,46 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../models/user_model.dart';
 
-/// TODO: write the remaining API call (GET /auth/me/).
+/// Garuda Partner (restaurant owners) signs in with phone + OTP: Firebase sends and checks the SMS code on the
+/// device ([FirebasePhoneAuthDataSource]), then #66 swaps the Firebase ID token for
+/// Garuda's own tokens.
 class AuthRemoteDataSource {
   AuthRemoteDataSource(this._dio);
 
   final Dio _dio;
 
-  /// #4 POST /auth/login/ → `{ user, access, refresh }`.
-  /// The server checks the password against `users`, stamps `users.last_login_at`
-  /// and stores a hash of the refresh token in `refresh_tokens`.
-  /// An admin or rider account → 403 `permission_denied` ("This account does not have access
-  /// to this app."), so only restaurant owners get past Login.
+  /// #66 POST /auth/firebase/ `{ id_token, role: "restaurant_owner", full_name?, gender? }`
+  /// → `{ user, access, refresh }`.
+  ///
+  /// Login sends no name. A number with no Partner account then gets a 404 (`not_found`),
+  /// which the OTP screen turns into "Register". Registration sends the name (and gender),
+  /// which creates the owner account; the router then shows restaurant Setup. A number
+  /// that belongs to a customer or rider account is a 403.
+  Future<AuthResultModel> firebaseLogin({
+    required String idToken,
+    String? fullName,
+    String? gender,
+  }) => apiCall(() async {
+    final name = fullName?.trim() ?? '';
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.firebaseAuth,
+      data: {
+        'id_token': idToken,
+        'role': 'restaurant_owner',
+        // "" would fail the server's name rule, so only registration sends it.
+        if (name.isNotEmpty) 'full_name': name,
+        'gender': ?gender,
+      },
+    );
+    return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #4 POST /auth/login/ → `{ user, access, refresh }`. Owners who signed up with an
+  /// email keep this next to phone OTP. An admin or rider account → 403 `permission_denied`,
+  /// so only restaurant owners get past Login.
   Future<AuthResultModel> login({
     required String email,
     required String password,
@@ -32,35 +57,6 @@ class AuthRemoteDataSource {
     return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
-  /// #3 POST /auth/register/ → `{ user, access, refresh }` (HTTP 201).
-  /// The server inserts a `users` row (role `restaurant_owner`, argon2 `password_hash`)
-  /// and stores a hash of the refresh token in `refresh_tokens`, so the owner is
-  /// logged in straight away. A duplicate email/phone comes back as a
-  /// [ValidationException] with `email` / `phone_number` field errors.
-  Future<AuthResultModel> register({
-    required String email,
-    required String phoneNumber,
-    required String fullName,
-    required String password,
-  }) => apiCall(() async {
-    final res = await _dio.post<Map<String, dynamic>>(
-      ApiEndpoints.register,
-      data: {
-        'email': email.trim(),
-        'phone_number': phoneNumber.trim(),
-        'full_name': fullName.trim(),
-        'password': password,
-        // This app only ever creates restaurant owners; the server rejects any other self-signup role.
-        'role': 'restaurant_owner',
-      },
-    );
-    return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);
-  });
-
-  /// #6 POST /auth/logout/ `{ refresh }` → `null`.
-  /// The server stamps `refresh_tokens.revoked_at` on this device's token only, so the
-  /// owner's other devices stay signed in. Needs the Bearer access token too: the server
-  /// only revokes a refresh token that belongs to the signed-in user.
   /// #77 POST /auth/password/forgot/ → always `null`. Emails a 6-digit code when the email
   /// belongs to an active restaurant_owner account; the answer is the same either way.
   Future<void> forgotPassword(String email) => apiCall(() async {
@@ -88,6 +84,7 @@ class AuthRemoteDataSource {
     );
   });
 
+  /// #6 POST /auth/logout/ `{ refresh }` → revokes this device's refresh token only.
   Future<void> logout(String refreshToken) => apiCall(() async {
     await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.logout,
@@ -95,8 +92,20 @@ class AuthRemoteDataSource {
     );
   });
 
-  Future<UserModel> getCurrentUser() => throw const ServerException(
-    'Not connected to the API yet.',
-    code: 'not_implemented',
-  );
+  /// #7 GET /auth/me/ → the signed-in user (Splash restores the session with it).
+  Future<UserModel> getCurrentUser() => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.me);
+    return UserModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #8 PATCH /auth/me/ `{ full_name, gender }` → the updated user (Profile → Personal
+  /// Details). The phone number is the login identity, so it isn't editable here.
+  Future<UserModel> updateProfile({required String fullName, String? gender}) =>
+      apiCall(() async {
+        final res = await _dio.patch<Map<String, dynamic>>(
+          ApiEndpoints.me,
+          data: {'full_name': fullName.trim(), 'gender': ?gender},
+        );
+        return UserModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+      });
 }

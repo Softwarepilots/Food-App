@@ -32,6 +32,19 @@ async def mark_order_payment_status(db: AsyncSession, order_id: UUID, status: st
     )
 
 
+async def mark_order_paid(db: AsyncSession, order_id: UUID) -> bool:
+    """Sets payment_status = paid; True only if it wasn't paid already. The row lock taken by the
+    UPDATE makes a concurrent second caller re-check the WHERE and match nothing."""
+    result = await db.execute(
+        text(
+            "UPDATE orders SET payment_status = 'paid'::payment_status"
+            " WHERE id = :o AND payment_status <> 'paid' RETURNING id"
+        ),
+        {"o": order_id},
+    )
+    return result.first() is not None
+
+
 async def pending_payment(db: AsyncSession, order_id: UUID) -> Payment | None:
     """The most recent not-yet-resolved attempt, so resuming the app resumes it instead of
     creating a duplicate Razorpay order."""

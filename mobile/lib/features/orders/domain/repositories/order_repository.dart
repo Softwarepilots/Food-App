@@ -1,4 +1,5 @@
 import '../../../../core/network/api_response.dart';
+import '../../data/models/bill_model.dart';
 import '../../data/models/order_message_model.dart';
 import '../../data/models/order_model.dart';
 import '../../data/models/order_tracking_model.dart';
@@ -11,6 +12,15 @@ abstract class OrderRepository {
     required String paymentMethod,
     String? notes,
     String? idempotencyKey,
+    String? couponCode,
+    String? expectedPayable,
+  });
+
+  Future<BillModel> quoteOrder({
+    required String restaurantId,
+    required String addressId,
+    required List<Map<String, dynamic>> items,
+    String? couponCode,
   });
 
   Future<PaginatedResult<OrderModel>> getOrders({int page = 1});

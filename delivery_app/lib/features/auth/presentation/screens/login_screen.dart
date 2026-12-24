@@ -1,15 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/error/failure.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/router/route_paths.dart';
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
-import '../../../../core/widgets/app_button.dart';
-import '../widgets/auth_shell.dart';
-import '../providers/auth_provider.dart';
+import '../providers/phone_auth_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../support/presentation/screens/support_screen.dart';
+import '../widgets/pilot_auth_layout.dart';
+import '../widgets/pilot_login_widgets.dart';
+
+/// Pilot login: enter the mobile number, get an OTP. A number with no Pilot account is
+/// sent to Register by #66's 404 (see [PhoneAuthNotifier]).
+/// Layout from the design: "Partner Login" rider artwork (`pilot_login_hero.jpg`), the cream
+/// "Welcome Back!" card, the three promises and the "Together for a Better Tomorrow" strip.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -19,111 +28,258 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  bool _isSubmitting = false;
-  bool _hidePassword = true;
+  final _phoneController = TextEditingController();
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _getOtp() async {
     if (!_formKey.currentState!.validate()) return;
-    setState(() => _isSubmitting = true);
+    FocusScope.of(context).unfocus();
+    final sent = await ref
+        .read(phoneAuthProvider.notifier)
+        .sendCode(phoneNumber: '+91${_phoneController.text.trim()}');
+    if (!mounted) return;
+    if (sent) {
+      context.push(RoutePaths.otp);
+    } else {
+      final failure = ref.read(phoneAuthProvider).failure;
+      if (failure != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(failure.message)));
+      }
+    }
+  }
+
+  /// "Login with Support": a rider who can't log in calls the support line (same number and
+  /// dialer as Support → Call Support). Shows the number if the phone can't place calls.
+  Future<void> _callSupport() async {
+    var opened = false;
     try {
-      await ref.read(authProvider.notifier).login(
-            email: _emailController.text.trim(),
-            password: _passwordController.text,
-          );
-    } catch (e) {
-      if (!mounted) return;
-      final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
-    } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+      opened = await launchUrl(
+        SupportScreen.callUri(),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Call Garuda support on ${AppConstants.supportPhoneDisplay}',
+          ),
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return AuthShell(
-      badge: 'DELIVERY PARTNER',
-      title: 'Welcome back',
-      subtitle: 'Log in to pick up orders and start earning.',
-      footer: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text('New delivery partner?', style: AppTextStyles.bodyMedium),
-          TextButton(
-            onPressed: () => context.push(RoutePaths.register),
-            child: const Text('Sign up'),
-          ),
-        ],
-      ),
-      child: AutofillGroup(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextFormField(
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email],
-                textInputAction: TextInputAction.next,
-                validator: Validators.email,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  prefixIcon: Icon(Icons.email_outlined, size: 20),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _passwordController,
-                obscureText: _hidePassword,
-                autofillHints: const [AutofillHints.password],
-                validator: Validators.loginPassword,
-                onFieldSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  prefixIcon: const Icon(Icons.lock_outline, size: 20),
-                  suffixIcon: IconButton(
-                    tooltip: _hidePassword ? 'Show password' : 'Hide password',
-                    icon: Icon(
-                      _hidePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 20,
+    final isSending = ref.watch(phoneAuthProvider.select((s) => s.isSending));
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: AppColors.primaryDark,
+        body: Center(
+          // Phone-shaped column on web and tablets, so the artwork isn't stretched.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Stack(
+                    children: [
+                      // The artwork; the card below overlaps its bottom edge, as in the design.
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 36),
+                        child: Stack(
+                          children: [
+                            Image.asset(
+                              'assets/images/pilot_login_hero.jpg',
+                              fit: BoxFit.fitWidth,
+                            ),
+                            // Fades the artwork's lower edge into the page beside the card.
+                            const Positioned.fill(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.transparent,
+                                      AppColors.primaryDark,
+                                    ],
+                                    stops: [0.85, 1.0],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 36,
+                        child: Container(color: AppColors.primaryDark),
+                      ),
+                    ],
+                  ),
+                  Transform.translate(
+                    offset: const Offset(0, -56),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: PilotLoginCard(child: _form(isSending)),
                     ),
-                    onPressed: () =>
-                        setState(() => _hidePassword = !_hidePassword),
                   ),
+                  Transform.translate(
+                    offset: const Offset(0, -34),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: PilotPromisesRow(),
+                    ),
+                  ),
+                  Transform.translate(
+                    offset: const Offset(0, -24),
+                    child: Image.asset(
+                      'assets/images/pilot_login_tagline.jpg',
+                      fit: BoxFit.fitWidth,
+                    ),
+                  ),
+                  SizedBox(height: bottomInset > 24 ? bottomInset - 24 : 0),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _form(bool isSending) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Welcome Back!',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.headlineSmall.copyWith(
+              color: AppColors.primaryDark,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const GoldDividerLabel(label: 'Login to continue'),
+          const SizedBox(height: 18),
+          TextFormField(
+            controller: _phoneController,
+            keyboardType: TextInputType.phone,
+            maxLength: 10,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            style: AppTextStyles.titleMedium.copyWith(
+              color: AppColors.textPrimary,
+              letterSpacing: 1.2,
+            ),
+            cursorColor: AppColors.primary,
+            validator: Validators.indianMobile,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) => _getOtp(),
+            decoration: InputDecoration(
+              hintText: 'Mobile Number',
+              counterText: '',
+              filled: true,
+              fillColor: AppColors.surface,
+              prefixIcon: const Icon(
+                Icons.phone_rounded,
+                color: AppColors.primary,
+              ),
+              prefixText: '+91  ',
+              prefixStyle: AppTextStyles.titleMedium.copyWith(
+                color: AppColors.textPrimary,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(color: AppColors.divider),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(30),
+                borderSide: const BorderSide(
+                  color: AppColors.secondary,
+                  width: 1.6,
                 ),
               ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => context.push(
-                    RoutePaths.forgotPassword,
-                    extra: _emailController.text.trim(),
-                  ),
-                  child: const Text('Forgot password?'),
+            ),
+          ),
+          const SizedBox(height: 16),
+          PilotGoldButton(
+            label: 'Continue',
+            isLoading: isSending,
+            onPressed: _getOtp,
+          ),
+          const SizedBox(height: 14),
+          GoldDividerLabel(
+            label: 'OR',
+            style: AppTextStyles.labelLarge.copyWith(
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _callSupport,
+            icon: const Icon(
+              Icons.headset_mic_rounded,
+              color: AppColors.primaryDark,
+            ),
+            label: Text(
+              'Login with Support',
+              style: AppTextStyles.labelLarge.copyWith(
+                color: AppColors.primaryDark,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              side: const BorderSide(color: AppColors.primaryDark),
+              shape: const StadiumBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              Text(
+                'New Pilot? ',
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: AppColors.textPrimary,
                 ),
               ),
-              const SizedBox(height: 8),
-              AppButton(
-                label: 'Log in',
-                onPressed: _submit,
-                isLoading: _isSubmitting,
+              GestureDetector(
+                onTap: () => context.push(RoutePaths.register),
+                child: Text(
+                  'Register Here',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: AppColors.primary,
+                    fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.underline,
+                    decorationColor: AppColors.primary,
+                  ),
+                ),
               ),
             ],
           ),
-        ),
+        ],
       ),
     );
   }

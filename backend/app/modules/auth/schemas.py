@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, EmailStr, StringConstraints
 Phone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[1-9][0-9]{7,14}$")]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
+# Same values as the users.gender CHECK (migration 0008).
+Gender = Literal["male", "female", "other"]
 
 
 class OtpRequestIn(BaseModel):
@@ -31,6 +33,12 @@ class FirebaseAuthIn(BaseModel):
     id_token: Annotated[str, StringConstraints(min_length=1, max_length=4096)]
     # Only used for a brand-new account; the phone number itself comes from the token.
     full_name: Name | None = None
+    # The app signing in: the customer app (default), Garuda Pilot or Garuda Partner. A Pilot or
+    # Partner number with no account and no full_name is a 404 (the app offers "Register here");
+    # with full_name it signs up.
+    role: Literal["customer", "delivery_partner", "restaurant_owner"] = "customer"
+    # Pilot / Partner sign-up; also fills an account's gender once if it was never set.
+    gender: Gender | None = None
 
 
 class Msg91AuthIn(BaseModel):
@@ -81,6 +89,7 @@ class RefreshIn(BaseModel):
 class MeUpdateIn(BaseModel):
     full_name: Name | None = None
     phone_number: Phone | None = None
+    gender: Gender | None = None
     # Required only when phone_number differs: the code #1 sent to the NEW number.
     otp: Otp | None = None
 
@@ -94,6 +103,7 @@ class UserOut(BaseModel):
     full_name: str
     role: str
     profile_image_url: str | None
+    gender: str | None
     is_phone_verified: bool
     is_email_verified: bool
     is_active: bool

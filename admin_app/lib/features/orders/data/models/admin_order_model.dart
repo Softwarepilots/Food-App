@@ -1,10 +1,14 @@
 import 'package:equatable/equatable.dart';
 
+import 'order_bill_model.dart';
+
 double _parseDecimal(dynamic value, {double fallback = 0}) {
   if (value == null) return fallback;
   if (value is num) return value.toDouble();
   return double.tryParse(value.toString()) ?? fallback;
 }
+
+double? _parseNullableDecimal(dynamic value) => value == null ? null : _parseDecimal(value);
 
 DateTime _parseDate(dynamic value) {
   if (value == null) return DateTime.now();
@@ -127,6 +131,17 @@ class AdminOrderModel extends Equatable {
   final String? deliveryPartnerName;
   final String? deliveryPartnerPhone;
 
+  /// The frozen bill; null on orders placed before GST + slab billing.
+  final OrderBillModel? bill;
+  final double packingCharge;
+  final double roundOff;
+
+  /// Settlement figures frozen at checkout (admin sees all of them). Null on older orders.
+  final double? restaurantPayout;
+  final double? commissionAmount;
+  final double? commissionGst;
+  final double? riderPay;
+
   const AdminOrderModel({
     required this.id,
     required this.orderNumber,
@@ -147,6 +162,13 @@ class AdminOrderModel extends Equatable {
     required this.createdAt,
     this.deliveryPartnerName,
     this.deliveryPartnerPhone,
+    this.bill,
+    this.packingCharge = 0,
+    this.roundOff = 0,
+    this.restaurantPayout,
+    this.commissionAmount,
+    this.commissionGst,
+    this.riderPay,
   });
 
   factory AdminOrderModel.fromJson(Map<String, dynamic> json) => AdminOrderModel(
@@ -169,7 +191,17 @@ class AdminOrderModel extends Equatable {
         createdAt: _parseDate(json['created_at']),
         deliveryPartnerName: json['delivery_partner_name'] as String?,
         deliveryPartnerPhone: json['delivery_partner_phone'] as String?,
+        bill: json['bill'] is Map<String, dynamic> ? OrderBillModel.fromJson(json['bill'] as Map<String, dynamic>) : null,
+        packingCharge: _parseDecimal(json['packing_charge']),
+        roundOff: _parseDecimal(json['round_off']),
+        restaurantPayout: _parseNullableDecimal(json['restaurant_payout']),
+        commissionAmount: _parseNullableDecimal(json['commission_amount']),
+        commissionGst: _parseNullableDecimal(json['commission_gst']),
+        riderPay: _parseNullableDecimal(json['rider_pay']),
       );
+
+  bool get hasSettlement =>
+      restaurantPayout != null || commissionAmount != null || commissionGst != null || riderPay != null;
 
   @override
   List<Object?> get props => [
@@ -192,5 +224,12 @@ class AdminOrderModel extends Equatable {
         createdAt,
         deliveryPartnerName,
         deliveryPartnerPhone,
+        bill,
+        packingCharge,
+        roundOff,
+        restaurantPayout,
+        commissionAmount,
+        commissionGst,
+        riderPay,
       ];
 }

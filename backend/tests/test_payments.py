@@ -6,11 +6,11 @@ import pytest
 from sqlalchemy import text
 
 from app.core.database import engine
-from tests.test_orders import _open_restaurant_with_menu
+from tests.test_orders import ADDRESS, _open_restaurant_with_menu
 
 
 async def _place_online_order(client, customer, rid, ids) -> dict:
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     body = {
         "restaurant_id": rid,
@@ -62,7 +62,7 @@ async def test_create_payment_refuses_a_cod_or_already_paid_order(client, sent_o
 
     rid, ids, _ = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     cod = await client.post(
         "/api/v1/orders/",

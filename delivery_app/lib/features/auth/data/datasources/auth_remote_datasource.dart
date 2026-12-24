@@ -4,79 +4,41 @@ import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../models/user_model.dart';
 
+/// Garuda Pilot signs in with phone + OTP: Firebase sends and checks the SMS code on the
+/// device ([FirebasePhoneAuthDataSource]), then #66 swaps the Firebase ID token for
+/// Garuda's own tokens.
 class AuthRemoteDataSource {
   AuthRemoteDataSource(this._dio);
 
   final Dio _dio;
 
-  /// #4 POST /auth/login/ → `{ user, access, refresh }`.
-  /// `role` makes the server refuse customer, owner and admin accounts with 403
-  /// ("This account does not have access to this app.") and issue no tokens (N10).
-  Future<AuthResultModel> login({
-    required String email,
-    required String password,
+  /// #66 POST /auth/firebase/ `{ id_token, role: "delivery_partner", full_name?, gender? }`
+  /// → `{ user, access, refresh }`.
+  ///
+  /// Login sends no name. A number with no Pilot account then gets a 404 (`not_found`),
+  /// which the login screen turns into "Register here". Registration sends the name (and
+  /// gender), which creates the account; the router then shows Setup. A number that
+  /// belongs to a customer or restaurant account is a 403.
+  Future<AuthResultModel> firebaseLogin({
+    required String idToken,
+    String? fullName,
+    String? gender,
   }) => apiCall(() async {
+    final name = fullName?.trim() ?? '';
     final res = await _dio.post<Map<String, dynamic>>(
-      ApiEndpoints.login,
+      ApiEndpoints.firebaseAuth,
       data: {
-        'email': email.trim(),
-        'password': password,
+        'id_token': idToken,
         'role': 'delivery_partner',
-      },
-    );
-    return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);
-  });
-
-  /// #3 POST /auth/register/ → `{ user, access, refresh }` (HTTP 201). Creates a
-  /// `delivery_partner` user with no rider profile yet, so the router shows Setup.
-  /// A duplicate email/phone is a [ValidationException] with field errors.
-  Future<AuthResultModel> register({
-    required String email,
-    required String phoneNumber,
-    required String fullName,
-    required String password,
-  }) => apiCall(() async {
-    final res = await _dio.post<Map<String, dynamic>>(
-      ApiEndpoints.register,
-      data: {
-        'email': email.trim(),
-        'phone_number': phoneNumber.trim(),
-        'full_name': fullName.trim(),
-        'password': password,
-        'role': 'delivery_partner',
+        // "" would fail the server's name rule, so only registration sends it.
+        if (name.isNotEmpty) 'full_name': name,
+        'gender': ?gender,
       },
     );
     return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
   /// #6 POST /auth/logout/ `{ refresh }` → revokes this device's refresh token only.
-  /// #77 POST /auth/password/forgot/ → always `null`. Emails a 6-digit code when the email
-  /// belongs to an active delivery_partner account; the answer is the same either way.
-  Future<void> forgotPassword(String email) => apiCall(() async {
-    await _dio.post<Map<String, dynamic>>(
-      ApiEndpoints.forgotPassword,
-      data: {'email': email.trim(), 'role': 'delivery_partner'},
-    );
-  });
-
-  /// #78 POST /auth/password/reset/ → `null`. A wrong or expired code is a 400 with a `code`
-  /// field error; success signs the account out on every device.
-  Future<void> resetPassword({
-    required String email,
-    required String code,
-    required String newPassword,
-  }) => apiCall(() async {
-    await _dio.post<Map<String, dynamic>>(
-      ApiEndpoints.resetPassword,
-      data: {
-        'email': email.trim(),
-        'code': code.trim(),
-        'new_password': newPassword,
-        'role': 'delivery_partner',
-      },
-    );
-  });
-
   Future<void> logout(String refreshToken) => apiCall(() async {
     await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.logout,
@@ -84,9 +46,22 @@ class AuthRemoteDataSource {
     );
   });
 
-  /// #7 GET /auth/me/ → the signed-in user (D1 Splash restores the session with it).
+  /// #7 GET /auth/me/ → the signed-in user (Splash restores the session with it).
   Future<UserModel> getCurrentUser() => apiCall(() async {
     final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.me);
+    return UserModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #8 PATCH /auth/me/ `{ full_name, gender }` → the updated user (Profile → Personal
+  /// Details). The phone number is the login identity, so it isn't editable here.
+  Future<UserModel> updateProfile({
+    required String fullName,
+    String? gender,
+  }) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.me,
+      data: {'full_name': fullName.trim(), 'gender': ?gender},
+    );
     return UserModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 }

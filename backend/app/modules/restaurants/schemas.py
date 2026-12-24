@@ -15,6 +15,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.modules.riders.schemas import BankAccountIn
+
 
 def _upper_or_none(v: object) -> object:
     # The app sends "" for an empty optional GST field; the DB CHECK would reject "".
@@ -67,6 +69,8 @@ class OwnerRestaurantOut(BaseModel):
     is_accepting_orders: bool
     approval_status: str
     display_status: DisplayStatus
+    # #106: km from the restaurant that #13 lists it within; null = no limit.
+    delivery_radius_km: float | None
 
 
 class RestaurantLocationPatch(BaseModel):
@@ -82,6 +86,103 @@ class RestaurantStatusPatch(BaseModel):
     """#34 request body: the only field the owner may flip from this endpoint."""
 
     is_accepting_orders: bool
+
+
+# ---------- earnings (#98) ----------
+EarningsPeriod = Literal["today", "week", "month"]
+
+
+class RestaurantEarningsDayOut(BaseModel):
+    date: date  # local (Asia/Kolkata) calendar day
+    amount: Decimal  # payout that day (see RestaurantEarningsOut)
+    orders: int
+
+
+class RestaurantEarningsOut(BaseModel):
+    """#98 R-Earnings over delivered orders. total = payout = each order's frozen restaurant_payout
+    (item total + packing - restaurant offer - commission - GST on commission, migration 0011); older
+    orders: subtotal - subtotal x the current commission rate."""
+
+    period: EarningsPeriod
+    total: Decimal
+    sales: Decimal  # food subtotal (no delivery fee, tax or coupon discount)
+    # frozen commission + its GST; older orders: subtotal x restaurants.commission_rate_percent
+    commission: Decimal
+    completed_orders: int
+    previous_total: Decimal
+    change_percent: float | None  # vs previous_total; null when that is 0
+    daily: list[RestaurantEarningsDayOut]  # always 7: the last 7 local days ending today, oldest first
+
+
+# ---------- analytics (#102) ----------
+AnalyticsRange = Literal["7d", "30d", "90d"]
+
+
+class AnalyticsBucketOut(BaseModel):
+    start_date: date  # local day; for 90d the Monday of the week
+    orders: int
+    earnings: Decimal  # payout, as #98
+
+
+class RestaurantAnalyticsOut(BaseModel):
+    """#102 R-Analytics. Delivered orders only; earnings = payout (same formula as #98)."""
+
+    range: AnalyticsRange
+    total_orders: int
+    previous_total_orders: int
+    orders_change_percent: float | None
+    earnings: Decimal
+    previous_earnings: Decimal
+    earnings_change_percent: float | None
+    buckets: list[AnalyticsBucketOut]  # oldest first: 7 / 30 daily, or 13 weekly
+
+
+# ---------- payouts (#103-#105) ----------
+def _blank_to_none(v: object) -> object:
+    if isinstance(v, str):
+        return v.strip() or None
+    return v
+
+
+class RestaurantBankAccountIn(BankAccountIn):
+    """#104. The rider's #60 rules (and the same CHECKs on restaurant_bank_accounts), plus the
+    holder's name and an optional bank name."""
+
+    account_holder_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
+    bank_name: Annotated[
+        Annotated[str, StringConstraints(max_length=100)] | None, BeforeValidator(_blank_to_none)
+    ] = None
+
+
+class RestaurantBankAccountOut(BaseModel):
+    """#103/#104. Never the full number: only enough for the owner to recognise the account."""
+
+    account_holder_name: str
+    account_last4: str
+    ifsc_code: str
+    bank_name: str | None
+    updated_at: datetime
+
+
+class PayoutRowOut(BaseModel):
+    """#105: one delivered order's share. An earnings ledger, not money actually paid out."""
+
+    order_id: UUID
+    order_number: str
+    delivered_at: datetime
+    sales: Decimal  # item total (subtotal)
+    commission: Decimal  # commission + its GST; older orders: subtotal x the current rate
+    commission_gst: Decimal | None  # null on orders placed before migration 0011
+    restaurant_discount: Decimal  # the restaurant's own offer on this order ("0.00" if none)
+    payout: Decimal  # orders.restaurant_payout; older orders: sales - commission
+
+
+class DeliveryRadiusPatch(BaseModel):
+    """#106. Required key; null removes the limit. Mirrors restaurants_delivery_radius_range."""
+
+    delivery_radius_km: Annotated[Decimal, Field(ge=1, le=30, decimal_places=1)] | None
 
 
 class DashboardOut(BaseModel):
@@ -144,6 +245,7 @@ class AdminRestaurantOut(BaseModel):
     is_accepting_orders: bool
     rejection_reason: str | None
     commission_rate_percent: Decimal
+    packing_charge: Decimal  # added to every order's bill, taxed as food (migration 0011)
     created_at: datetime
 
 
@@ -153,9 +255,11 @@ class RestaurantRejectIn(BaseModel):
 
 
 class CommissionPatchIn(BaseModel):
-    """Admin: A9 Restaurants table "Commission %" edit."""
+    """#63 admin: A9 Restaurants table "Commission %" (and packing charge) edit."""
 
     commission_rate_percent: Annotated[Decimal, Field(ge=0, le=100)]
+    # Optional: left out = unchanged. Per order, before the restaurant offer and GST.
+    packing_charge: Annotated[Decimal, Field(ge=0, le=500, decimal_places=2)] | None = None
 
 
 class TopRestaurantOut(BaseModel):
@@ -251,7 +355,7 @@ class RestaurantDetailOut(RestaurantCardOut):
     """#15: the card plus what the detail page adds. Days with no business_hours row are closed."""
 
     description: str | None
-    delivery_radius_km: Decimal
+    delivery_radius_km: Decimal | None  # null = no limit (#106)
     business_hours: list[BusinessHoursEntry]
 
 

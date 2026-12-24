@@ -15,11 +15,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.exceptions import Conflict, NotFound, ValidationFailed
+from app.core.periods import (
+    IST,
+    Period,
+    change_percent,
+    day_start,
+    earnings_window,
+    last_7_days,
+    money,
+)
 from app.core.rate_limit import hit
 from app.core.responses import Page
 from app.core.storage import upload_image
 from app.modules.admin.models import AdminAuditLog
 from app.modules.auth.models import User
+from app.modules.notifications import service as notifications
 from app.modules.restaurants import repository as repo
 from app.modules.restaurants import storage
 from app.modules.restaurants.models import Restaurant, RestaurantDocument
@@ -27,6 +37,8 @@ from app.modules.restaurants.schemas import (
     DOCUMENT_NUMBER,
     AdminCategoryOut,
     AdminRestaurantOut,
+    AnalyticsBucketOut,
+    AnalyticsRange,
     BusinessHoursEntry,
     BusinessHoursIn,
     CategoryOut,
@@ -36,10 +48,16 @@ from app.modules.restaurants.schemas import (
     HomeCategoryOut,
     HomeCategoryPatch,
     OwnerRestaurantOut,
+    PayoutRowOut,
+    RestaurantAnalyticsOut,
+    RestaurantBankAccountIn,
+    RestaurantBankAccountOut,
     RestaurantCardOut,
     RestaurantCreateIn,
     RestaurantDetailOut,
     RestaurantDocumentOut,
+    RestaurantEarningsDayOut,
+    RestaurantEarningsOut,
     RestaurantImageOut,
     RestaurantLocationPatch,
     TopRestaurantOut,
@@ -80,6 +98,7 @@ async def to_owner_out(db: AsyncSession, r: Restaurant) -> OwnerRestaurantOut:
         is_accepting_orders=r.is_accepting_orders,
         approval_status=r.approval_status,
         display_status=display,
+        delivery_radius_km=float(r.delivery_radius_km) if r.delivery_radius_km is not None else None,
     )
 
 
@@ -142,6 +161,168 @@ async def dashboard(db: AsyncSession, owner: User, restaurant_id: UUID) -> Dashb
     return DashboardOut(**stats, display_status=await _display_status(db, r))
 
 
+# ---------- earnings (#98) ----------
+def payout(
+    sales: Decimal | None, commission: Decimal | None, earned: Decimal | None
+) -> tuple[Decimal, Decimal, Decimal]:
+    """(sales, commission, payout) in rupees, each rounded. Since migration 0011 payout isn't
+    sales - commission: packing charge and the restaurant's own offers sit in between."""
+    return money(sales), money(commission), money(earned)
+
+
+async def earnings(
+    db: AsyncSession, owner: User, restaurant_id: UUID, period: Period
+) -> RestaurantEarningsOut:
+    """#98 R-Earnings. What the restaurant earns from its delivered orders, by orders.delivered_at:
+    sales = sum of the item total (subtotal); commission = commission + GST on it, and total =
+    payout = restaurant_payout, both frozen per order by #24 (migration 0011: item total + packing
+    - the restaurant's offer - commission - its GST; Garuda's coupons don't touch it). Older orders
+    fall back to subtotal x the current rate. Same windows as the rider's #93 (app/core/periods.py)."""
+    r = await _owned(db, owner, restaurant_id)
+    now = datetime.now(UTC)
+    w = earnings_window(period, now)
+    sales, commission, earned, count = await repo.delivered_totals(db, r.id, w.start, None)
+    previous = money((await repo.delivered_totals(db, r.id, w.previous_start, w.previous_end))[2])
+    days = last_7_days(now)
+    by_day = await repo.delivered_by_day(db, r.id, day_start(days[0]))
+    daily = []
+    for d in days:
+        _, _, day_payout, day_orders = by_day.get(d, (None, None, None, 0))
+        daily.append(RestaurantEarningsDayOut(date=d, amount=money(day_payout), orders=day_orders))
+    sales, commission, total = payout(sales, commission, earned)
+    return RestaurantEarningsOut(
+        period=period,
+        total=total,
+        sales=sales,
+        commission=commission,
+        completed_orders=count,
+        previous_total=previous,
+        change_percent=change_percent(total, previous),
+        daily=daily,
+    )
+
+
+# ---------- analytics (#102) ----------
+_RANGE_DAYS = {"7d": 7, "30d": 30}
+_WEEKS_90D = 13
+
+
+def analytics_days(range_: AnalyticsRange, now: datetime) -> tuple[list[date], int]:
+    """(bucket start dates oldest first, window length in days). The window ends today (Asia/Kolkata).
+    7d / 30d: one bucket per day. 90d: 13 weekly buckets, Monday-based, so the window starts on the
+    Monday 12 weeks before this week's and is 85-91 days long (always whole buckets)."""
+    today = now.astimezone(IST).date()
+    if range_ in _RANGE_DAYS:
+        n = _RANGE_DAYS[range_]
+        return [today - timedelta(days=k) for k in range(n - 1, -1, -1)], n
+    monday = today - timedelta(days=today.weekday())
+    starts = [monday - timedelta(weeks=k) for k in range(_WEEKS_90D - 1, -1, -1)]
+    return starts, (today - starts[0]).days + 1
+
+
+async def analytics(
+    db: AsyncSession, owner: User, restaurant_id: UUID, range_: AnalyticsRange
+) -> RestaurantAnalyticsOut:
+    """#102 R-Analytics: delivered orders and payout (the #98 formula) per day or week, vs the
+    window of the same length just before."""
+    r = await _owned(db, owner, restaurant_id)
+    now = datetime.now(UTC)
+    starts, length = analytics_days(range_, now)
+    start = day_start(starts[0])
+    previous_start = day_start(starts[0] - timedelta(days=length))
+    _, _, earned, count = await repo.delivered_totals(db, r.id, start, None)
+    _, _, prev_earned, prev_count = await repo.delivered_totals(db, r.id, previous_start, start)
+
+    weekly = range_ == "90d"
+    sums: dict[date, list] = {d: [Decimal(0), 0] for d in starts}
+    for d, (_, _, day_payout, day_orders) in (await repo.delivered_by_day(db, r.id, start)).items():
+        bucket = sums[d - timedelta(days=d.weekday())] if weekly else sums[d]
+        bucket[0] += day_payout
+        bucket[1] += day_orders
+
+    earnings_now = money(earned)
+    earnings_before = money(prev_earned)
+    return RestaurantAnalyticsOut(
+        range=range_,
+        total_orders=count,
+        previous_total_orders=prev_count,
+        orders_change_percent=change_percent(Decimal(count), Decimal(prev_count)),
+        earnings=earnings_now,
+        previous_earnings=earnings_before,
+        earnings_change_percent=change_percent(earnings_now, earnings_before),
+        buckets=[
+            AnalyticsBucketOut(start_date=d, orders=n, earnings=money(p_)) for d, (p_, n) in sums.items()
+        ],
+    )
+
+
+# ---------- payouts (#103-#105) ----------
+def _bank_out(row: dict) -> RestaurantBankAccountOut:
+    return RestaurantBankAccountOut(
+        account_holder_name=row["account_holder_name"],
+        account_last4=row["account_number"][-4:],
+        ifsc_code=row["ifsc_code"],
+        bank_name=row["bank_name"],
+        updated_at=row["updated_at"],
+    )
+
+
+async def get_bank_account(
+    db: AsyncSession, owner: User, restaurant_id: UUID
+) -> RestaurantBankAccountOut | None:
+    """#103: null until the owner saves one. The full number is never sent back."""
+    r = await _owned(db, owner, restaurant_id)
+    row = await repo.bank_account(db, r.id)
+    return _bank_out(row) if row else None
+
+
+async def save_bank_account(
+    db: AsyncSession, owner: User, restaurant_id: UUID, body: RestaurantBankAccountIn
+) -> RestaurantBankAccountOut:
+    """#104: add or replace the account the restaurant's earnings are paid to.
+    Admins see it on the weekly payout statements (#113/#115, migration 0012)."""
+    r = await _owned(db, owner, restaurant_id)
+    row = await repo.save_bank_account(db, r.id, body.model_dump())
+    await db.commit()
+    return _bank_out(row)
+
+
+async def payouts(
+    db: AsyncSession, owner: User, restaurant_id: UUID, page: Page
+) -> tuple[list[PayoutRowOut], int]:
+    """#105: what each delivered order earned the restaurant, newest first. A ledger of earnings,
+    not of transfers: Garuda has no payout system yet."""
+    r = await _owned(db, owner, restaurant_id)
+    rows, total = await repo.delivered_rows(db, r.id, page.offset, page.page_size)
+    out = []
+    for row in rows:
+        sales, commission, earned = payout(row["sales"], row["commission"], row["payout"])
+        out.append(
+            PayoutRowOut(
+                order_id=row["order_id"],
+                order_number=row["order_number"],
+                delivered_at=row["delivered_at"],
+                sales=sales,
+                commission=commission,
+                commission_gst=row["commission_gst"],
+                restaurant_discount=money(row["restaurant_discount"]),
+                payout=earned,
+            )
+        )
+    return out, total
+
+
+async def set_delivery_radius(
+    db: AsyncSession, owner: User, restaurant_id: UUID, km: Decimal | None
+) -> OwnerRestaurantOut:
+    """#106: R-Settings "Delivery radius". #13 then hides the restaurant from customers further away."""
+    r = await _owned(db, owner, restaurant_id)
+    await repo.set_delivery_radius(db, r, km)
+    await db.commit()
+    await db.refresh(r)
+    return await to_owner_out(db, r)
+
+
 async def get_business_hours(db: AsyncSession, owner: User, restaurant_id: UUID) -> list[BusinessHoursEntry]:
     r = await _owned(db, owner, restaurant_id)
     # Days with no row are closed (restaurant_is_open_now treats them so); the app fills them in.
@@ -193,28 +374,39 @@ async def review(
             ip_address=ip,
         )
     )
+    notifications.notify_restaurant_reviewed(db, r.owner_id, r.id, decision, reason)
     await db.commit()
     await db.refresh(r)
     return AdminRestaurantOut.model_validate(r)
 
 
 async def set_commission(
-    db: AsyncSession, admin: User, restaurant_id: UUID, rate: Decimal, ip: str | None
+    db: AsyncSession,
+    admin: User,
+    restaurant_id: UUID,
+    rate: Decimal,
+    ip: str | None,
+    packing_charge: Decimal | None = None,
 ) -> AdminRestaurantOut:
-    """A9 Restaurants table "Commission %" edit."""
+    """#63: A9 Restaurants table "Commission %" edit, plus the optional packing charge (0011).
+    Both apply to new orders only; placed orders keep what #24 froze."""
     r = await repo.for_review(db, restaurant_id)
     if r is None:
         raise NotFound("Restaurant not found.")
-    old_rate = r.commission_rate_percent
-    await repo.set_commission(db, r, rate)
+    old_values = {"commission_rate_percent": str(r.commission_rate_percent)}
+    new_values = {"commission_rate_percent": str(rate)}
+    if packing_charge is not None:
+        old_values["packing_charge"] = str(r.packing_charge)
+        new_values["packing_charge"] = str(packing_charge)
+    await repo.set_commission(db, r, rate, packing_charge)
     db.add(
         AdminAuditLog(
             admin_id=admin.id,
             action="restaurant.commission",
             entity_type="restaurant",
             entity_id=r.id,
-            old_values={"commission_rate_percent": str(old_rate)},
-            new_values={"commission_rate_percent": str(rate)},
+            old_values=old_values,
+            new_values=new_values,
             ip_address=ip,
         )
     )
@@ -546,6 +738,11 @@ async def review_document(
             ip_address=ip,
         )
     )
+    owner_id = await repo.owner_id_of(db, restaurant_id)
+    if owner_id is not None:
+        notifications.notify_document_reviewed(
+            db, owner_id, restaurant_id, d.id, d.document_type, decision, reason
+        )
     await db.commit()
     await db.refresh(d)  # updated_at from the trigger
     return await _document_out(d)

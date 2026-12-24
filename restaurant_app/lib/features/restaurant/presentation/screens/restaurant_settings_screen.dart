@@ -8,9 +8,11 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
+import '../../../../core/widgets/partner_app_bar.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../providers/restaurant_provider.dart';
 
+/// Restaurant Details (Profile → Restaurant Details): open/close, location and hours.
 class RestaurantSettingsScreen extends ConsumerWidget {
   const RestaurantSettingsScreen({super.key});
 
@@ -47,7 +49,7 @@ class RestaurantSettingsScreen extends ConsumerWidget {
     final user = ref.watch(authProvider).user;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: const PartnerAppBar(title: 'Restaurant Details'),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

@@ -1,9 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Live tracking (#70): foreground only, while a delivery is in progress. -->
+    <!-- Release builds only get network access when this is declared (debug adds it automatically). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <application
-        android:label="garuda_delivery"
+        android:label="Garuda Pilot"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

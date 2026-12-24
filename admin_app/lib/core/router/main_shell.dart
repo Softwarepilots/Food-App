@@ -57,6 +57,7 @@ class _Sidebar extends StatelessWidget {
       [
         _NavEntry(4, Icons.receipt_long_outlined, Icons.receipt_long, 'Orders'),
         _NavEntry(1, Icons.storefront_outlined, Icons.storefront, 'Restaurants'),
+        _NavEntry(11, Icons.account_balance_wallet_outlined, Icons.account_balance_wallet, 'Payouts'),
         _NavEntry(8, Icons.restaurant_menu_outlined, Icons.restaurant_menu, 'Food Menus'),
       ],
     ),
@@ -74,6 +75,7 @@ class _Sidebar extends StatelessWidget {
         _NavEntry(5, Icons.local_offer_outlined, Icons.local_offer, 'Coupons & Offers'),
         _NavEntry(6, Icons.view_carousel_outlined, Icons.view_carousel, 'Banners'),
         _NavEntry(9, Icons.category_outlined, Icons.category, 'Home Categories'),
+        _NavEntry(10, Icons.request_quote_outlined, Icons.request_quote, 'Billing & Rates'),
       ],
     ),
   ];

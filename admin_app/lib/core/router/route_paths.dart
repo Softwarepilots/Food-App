@@ -15,5 +15,7 @@ class RoutePaths {
   static const String gigs = '/gigs';
   static const String foodMenus = '/food-menus';
   static const String homeCategories = '/home-categories';
+  static const String billing = '/billing';
+  static const String payouts = '/payouts';
   static String foodMenu(String restaurantId) => '$foodMenus?restaurant=$restaurantId';
 }

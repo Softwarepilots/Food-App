@@ -1,40 +1,46 @@
 import 'package:dio/dio.dart';
 
-import '../../../../core/constants/api_constants.dart';
-import '../../../../core/network/api_response.dart';
+import '../../../../core/network/api_endpoints.dart';
+import '../../../../core/network/api_error.dart';
 import '../models/coupon_model.dart';
 
 class CouponRemoteDataSource {
-  final Dio _dio;
-
   CouponRemoteDataSource(this._dio);
 
-  Future<List<CouponModel>> getActiveCoupons() async {
-    try {
-      final response = await _dio.get(ApiConstants.coupons);
-      final data = unwrapData(response) as List<dynamic>;
-      return data
-          .map((e) => CouponModel.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+  final Dio _dio;
 
-  Future<CouponValidationResult> validateCoupon({
+  /// #53 GET /coupons/?restaurant_id= → active platform coupons plus [restaurantId]'s
+  /// own active offers (platform coupons only when [restaurantId] is null).
+  Future<List<CouponModel>> getCoupons({String? restaurantId}) =>
+      apiCall(() async {
+        final res = await _dio.get<Map<String, dynamic>>(
+          ApiEndpoints.coupons,
+          queryParameters: {'restaurant_id': ?restaurantId},
+        );
+        return (res.data!['data'] as List<dynamic>)
+            .map((json) => CouponModel.fromJson(json as Map<String, dynamic>))
+            .toList();
+      });
+
+  /// #54 POST /coupons/validate/ → the coupon and the discount it would give on
+  /// [subtotal]. A preview only: #24 re-prices the order on the server. Sends the
+  /// subtotal as a 2-decimal string so the backend's `Decimal` never sees a float.
+  /// A restaurant's coupon needs its [restaurantId] or the server refuses it (400).
+  Future<CouponValidationResult> validate({
     required String code,
     required double subtotal,
-  }) async {
-    try {
-      final response = await _dio.post(
-        ApiConstants.couponValidate,
-        data: {'code': code, 'subtotal': subtotal},
-      );
-      return CouponValidationResult.fromJson(
-        unwrapData(response) as Map<String, dynamic>,
-      );
-    } on DioException catch (e) {
-      throw mapDioExceptionToAppException(e);
-    }
-  }
+    String? restaurantId,
+  }) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.couponValidate,
+      data: {
+        'code': code,
+        'subtotal': subtotal.toStringAsFixed(2),
+        'restaurant_id': ?restaurantId,
+      },
+    );
+    return CouponValidationResult.fromJson(
+      res.data!['data'] as Map<String, dynamic>,
+    );
+  });
 }

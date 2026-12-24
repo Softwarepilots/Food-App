@@ -302,6 +302,19 @@ Cards show the photo (or "Upload photo"), name, display order and how many resta
 
 ---
 
+## A14 · Billing & Rates (Dec 2026, migration 0011)
+
+- **GET/PUT** `/billing/admin/settings/` (#108/#109): minimum order, food GST %, service GST %, rider base pay, base distance (km), rider ₹/km, and 1–10 delivery slabs `{ max_distance_km, fee }` (fee includes GST; the last slab is the delivery area). PUT replaces everything in one transaction, field errors in `details` (`details.slabs` for the table), audited as `billing.settings`. Applies to new bills only.
+- A5 Restaurants: #63 takes an optional `packing_charge` (₹0–500) next to the commission; #45 rows include `packing_charge`.
+- A8 Orders: #52 rows add `bill`, `packing_charge`, `round_off`, `restaurant_payout`, `commission_amount`, `commission_gst`, `rider_pay` (bill/payout null on older orders; `rider_pay` falls back to `delivery_fee`).
+- A4 Dashboard: `revenue.total_commission` = Σ `coalesce(orders.commission_amount, subtotal × current rate)` (commission without its GST).
+
+## A15 · Payouts (Dec 2026, migration 0012)
+
+- **Wallets tab:** **GET** `/wallet/admin/balances/?party=restaurant|rider&search=&page` (#113), largest |balance| first, with UPI ID and bank (last 4). "Record cash deposit" (riders) / "Adjustment" (± amount, note required) → **POST** `/wallet/admin/entries/` (#114), audited.
+- **Statements tab:** **GET** `/wallet/admin/statements/?status=unpaid|paid|all&party=` (#115) with `payout_to` (UPI and the FULL account number + IFSC). "Create last week's statements" → **POST** `/wallet/admin/statements/generate/` (#116; the Monday 01:00 UTC cron does the same; safe to repeat). "Mark paid" → **POST** `/wallet/admin/statements/{id}/pay/` `{ reference }` (#117; can't be undone; idempotent). "Download CSV" → **GET** `/wallet/admin/statements/export/?status=unpaid` (#118, `text/csv`, formula cells prefixed with `'`).
+- **Billing & Rates (A14)** gains `rider_cash_limit` (₹, 0–50000) on #108/#109.
+
 ## Admin app: recommendations summary
 
 1. Check the admin role on the server for every `/admin/` and dashboard endpoint.

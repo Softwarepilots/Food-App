@@ -106,6 +106,9 @@ class PartnerProfileModel extends Equatable {
   final int totalDeliveries;
   final DateTime createdAt;
 
+  /// Optional UPI ID weekly payouts can go to (#37 reads it, #120 saves it); null = bank only.
+  final String? upiId;
+
   const PartnerProfileModel({
     required this.id,
     required this.fullName,
@@ -118,6 +121,7 @@ class PartnerProfileModel extends Equatable {
     required this.ratingAvg,
     required this.totalDeliveries,
     required this.createdAt,
+    this.upiId,
   });
 
   factory PartnerProfileModel.fromJson(Map<String, dynamic> json) => PartnerProfileModel(
@@ -133,6 +137,7 @@ class PartnerProfileModel extends Equatable {
         ratingAvg: _parseDecimal(json['rating_avg']),
         totalDeliveries: json['total_deliveries'] as int? ?? 0,
         createdAt: _parseDate(json['created_at']),
+        upiId: json['upi_id'] as String?,
       );
 
   bool get isOnline => status == PartnerStatus.online;
@@ -151,6 +156,23 @@ class PartnerProfileModel extends Equatable {
         ratingAvg: ratingAvg,
         totalDeliveries: totalDeliveries,
         createdAt: createdAt,
+        upiId: upiId,
+      );
+
+  /// The same profile after #120 saved a new UPI ID (or removed it with null).
+  PartnerProfileModel withUpiId(String? value) => PartnerProfileModel(
+        id: id,
+        fullName: fullName,
+        phoneNumber: phoneNumber,
+        vehicleType: vehicleType,
+        vehicleNumber: vehicleNumber,
+        licenseNumber: licenseNumber,
+        status: status,
+        isVerified: isVerified,
+        ratingAvg: ratingAvg,
+        totalDeliveries: totalDeliveries,
+        createdAt: createdAt,
+        upiId: value,
       );
 
   @override
@@ -166,5 +188,6 @@ class PartnerProfileModel extends Equatable {
         ratingAvg,
         totalDeliveries,
         createdAt,
+        upiId,
       ];
 }

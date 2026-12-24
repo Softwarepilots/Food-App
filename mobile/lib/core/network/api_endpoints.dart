@@ -53,9 +53,17 @@ class ApiEndpoints {
   // Banners, customer side (#58)
   static const String banners = '/banners/';
 
+  // Coupons, customer side (#53, #54). #53 takes `?restaurant_id=` to add that
+  // restaurant's own offers to the platform ones.
+  static const String coupons = '/coupons/';
+  static const String couponValidate = '/coupons/validate/';
+
   // Orders, customer side (#24-#28)
   static const String orders = '/orders/';
   static String order(String id) => '/orders/$id/';
+
+  /// #107 POST - the server's bill for a cart before it's placed (no writes).
+  static const String orderQuote = '/orders/quote/';
   static String cancelOrder(String id) => '/orders/$id/cancel/';
   static String orderReview(String id) => '/orders/$id/review/';
 

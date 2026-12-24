@@ -19,6 +19,9 @@ class RestaurantAdminModel extends Equatable {
   final bool isAcceptingOrders;
   final double commissionRatePercent;
 
+  /// Flat ₹ added to every order from this restaurant (taxed with the food, kept by the restaurant).
+  final double packingCharge;
+
   const RestaurantAdminModel({
     required this.id,
     required this.name,
@@ -28,6 +31,7 @@ class RestaurantAdminModel extends Equatable {
     required this.isActive,
     required this.isAcceptingOrders,
     required this.commissionRatePercent,
+    this.packingCharge = 0,
   });
 
   factory RestaurantAdminModel.fromJson(Map<String, dynamic> json) => RestaurantAdminModel(
@@ -39,11 +43,12 @@ class RestaurantAdminModel extends Equatable {
         isActive: json['is_active'] as bool? ?? true,
         isAcceptingOrders: json['is_accepting_orders'] as bool? ?? true,
         commissionRatePercent: _parseDecimal(json['commission_rate_percent'], fallback: 15),
+        packingCharge: _parseDecimal(json['packing_charge']),
       );
 
   bool get isPending => approvalStatus == 'pending';
 
   @override
   List<Object?> get props =>
-      [id, name, city, approvalStatus, rejectionReason, isActive, isAcceptingOrders, commissionRatePercent];
+      [id, name, city, approvalStatus, rejectionReason, isActive, isAcceptingOrders, commissionRatePercent, packingCharge];
 }

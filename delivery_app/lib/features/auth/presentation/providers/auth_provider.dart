@@ -1,10 +1,12 @@
 import 'package:equatable/equatable.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/providers/core_providers.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
+import '../../data/datasources/firebase_phone_auth_datasource.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 import '../../domain/repositories/auth_repository.dart';
@@ -13,9 +15,14 @@ final authRemoteDataSourceProvider = Provider<AuthRemoteDataSource>((ref) {
   return AuthRemoteDataSource(ref.watch(dioProvider));
 });
 
+final firebasePhoneAuthDataSourceProvider = Provider<FirebasePhoneAuthDataSource>((ref) {
+  return FirebasePhoneAuthDataSource(FirebaseAuth.instance);
+});
+
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepositoryImpl(
     remoteDataSource: ref.watch(authRemoteDataSourceProvider),
+    firebaseDataSource: ref.watch(firebasePhoneAuthDataSourceProvider),
     storageService: ref.watch(secureStorageServiceProvider),
   );
 });
@@ -70,28 +77,19 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  Future<void> login({required String email, required String password}) async {
+  /// #66 with a Firebase ID token (after OTP, or Android auto-verification). [fullName]
+  /// and [gender] only when registering; the router moves on once the state flips.
+  Future<void> signInWithIdToken({required String idToken, String? fullName, String? gender}) async {
     final result = await ref
         .read(authRepositoryProvider)
-        .login(email: email, password: password);
+        .signIn(idToken: idToken, fullName: fullName, gender: gender);
     state = AuthState.authenticated(result.user);
   }
 
-  Future<void> register({
-    required String email,
-    required String phoneNumber,
-    required String fullName,
-    required String password,
-  }) async {
-    final result = await ref
-        .read(authRepositoryProvider)
-        .register(
-          email: email,
-          phoneNumber: phoneNumber,
-          fullName: fullName,
-          password: password,
-        );
-    state = AuthState.authenticated(result.user);
+  /// #8: Profile → Personal Details.
+  Future<void> updateProfile({required String fullName, String? gender}) async {
+    final user = await ref.read(authRepositoryProvider).updateProfile(fullName: fullName, gender: gender);
+    state = AuthState.authenticated(user);
   }
 
   /// Always ends up logged out: the repository clears storage even when the server

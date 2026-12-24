@@ -6,6 +6,13 @@ class AppColors {
 
   static const Color primary = Color(0xFF800020); // Garuda maroon
   static const Color primaryDark = Color(0xFF5C0016);
+
+  /// Near-black maroon for the Pilot's dark headers and the login hero, so the logo's
+  /// dark artwork blends in instead of sitting in a visible box.
+  /// The cream login card on Garuda Pilot's Login (sampled from the design).
+  static const Color cream = Color(0xFFFFF4E6);
+
+  static const Color primaryDeep = Color(0xFF2A0008);
   static const Color secondary = Color(0xFFD4AF37); // Garuda gold
   static const Color secondaryDark = Color(0xFFB6912B);
   static const Color background = Color(0xFFFFF8F0); // warm ivory

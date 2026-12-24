@@ -132,6 +132,17 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
         );
     state = AsyncValue.data(updated);
   }
+
+  /// #106 from Settings → Delivery Radius; [km] null = no limit. Throws on failure; the
+  /// restaurant is replaced by the server's copy only once it has saved.
+  Future<void> updateDeliveryRadius(double? km) async {
+    final current = state.value;
+    if (current == null) return;
+    final updated = await ref
+        .read(restaurantRemoteDataSourceProvider)
+        .updateDeliveryRadius(restaurantId: current.id, km: km);
+    state = AsyncValue.data(updated);
+  }
 }
 
 final myRestaurantProvider = AsyncNotifierProvider<MyRestaurantNotifier, RestaurantModel?>(MyRestaurantNotifier.new);
@@ -150,4 +161,11 @@ class BusinessHoursNotifier extends FamilyAsyncNotifier<List<BusinessHoursEntry>
 
 final businessHoursProvider = AsyncNotifierProvider.family<BusinessHoursNotifier, List<BusinessHoursEntry>, String>(
   BusinessHoursNotifier.new,
+);
+
+/// Profile → GST / Documents (#53): the owner's FSSAI / PAN / GSTIN rows and their admin
+/// review status. Their `file_url`s expire within minutes, so this is never cached past
+/// the page (autoDispose).
+final restaurantDocumentsProvider = FutureProvider.autoDispose.family<List<RestaurantDocumentModel>, String>(
+  (ref, restaurantId) => ref.watch(restaurantRemoteDataSourceProvider).getDocuments(restaurantId),
 );

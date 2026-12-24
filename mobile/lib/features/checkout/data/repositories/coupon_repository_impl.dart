@@ -8,14 +8,19 @@ class CouponRepositoryImpl implements CouponRepository {
   CouponRepositoryImpl(this._remoteDataSource);
 
   @override
-  Future<List<CouponModel>> getActiveCoupons() =>
-      _remoteDataSource.getActiveCoupons();
+  Future<List<CouponModel>> getCoupons({String? restaurantId}) =>
+      _remoteDataSource.getCoupons(restaurantId: restaurantId);
 
   @override
-  Future<CouponValidationResult> validateCoupon({
+  Future<CouponValidationResult> validate({
     required String code,
     required double subtotal,
+    String? restaurantId,
   }) {
-    return _remoteDataSource.validateCoupon(code: code, subtotal: subtotal);
+    return _remoteDataSource.validate(
+      code: code,
+      subtotal: subtotal,
+      restaurantId: restaurantId,
+    );
   }
 }

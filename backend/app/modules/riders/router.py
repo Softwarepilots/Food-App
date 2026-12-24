@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +11,7 @@ from app.modules.auth.models import User
 from app.modules.riders import service
 from app.modules.riders.schemas import (
     BankAccountIn,
+    EarningsPeriod,
     LocationIn,
     PartnerCreateIn,
     PartnerStatusPatch,
@@ -72,6 +73,17 @@ async def set_status(
 ):
     """#39: D6/D9 go online or offline. Online needs verification (403); not during a delivery (409)."""
     return ok(await service.set_status(db, rider, body))
+
+
+@router.get("/delivery/partners/me/earnings/")
+async def my_earnings(
+    period: EarningsPeriod = Query("today"),
+    rider: User = Depends(rider_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#93: D-Earnings. Delivery fees of delivered orders for today / this week / this month
+    (Asia/Kolkata), vs the previous period, plus the last 7 days. No profile: 404."""
+    return ok(await service.earnings(db, rider, period))
 
 
 @router.put("/delivery/partners/me/location/")

@@ -6,10 +6,11 @@ import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/pressable_scale.dart';
 import '../../../restaurants/data/models/restaurant_model.dart';
 
-/// Home "What's on your mind?": a Swiggy-style row of round food tiles, two rows deep,
-/// scrolling sideways. A tile shows the category's `icon_url` photo when it has one,
-/// otherwise a large food emoji. Tapping filters the restaurant list (#13 `?category=`).
-class CategoryChipList extends StatelessWidget {
+/// Home "What's on your mind?": a cream card holding a five-column grid of food tiles.
+/// It shows two rows at first, and "See all" expands it to every category. A tile shows
+/// the category's `icon_url` photo (set by admins, A13) when it has one, otherwise a
+/// large food emoji. Tapping a tile filters the restaurant list (#13 `?category=`).
+class CategoryChipList extends StatefulWidget {
   final List<RestaurantCategoryModel> categories;
   final String? selectedSlug;
   final void Function(RestaurantCategoryModel category) onTap;
@@ -21,9 +22,15 @@ class CategoryChipList extends StatelessWidget {
     this.selectedSlug,
   });
 
-  static const double _tile = 76;
-  static const double _itemWidth = 86;
-  static const double _itemHeight = 112;
+  @override
+  State<CategoryChipList> createState() => _CategoryChipListState();
+}
+
+class _CategoryChipListState extends State<CategoryChipList> {
+  static const int _columns = 5;
+  static const int _collapsedCount = _columns * 2;
+
+  bool _expanded = false;
 
   /// Emoji per seeded category slug (backend migration 0007). Unknown slugs get a plate.
   static const Map<String, String> _emoji = {
@@ -43,34 +50,94 @@ class CategoryChipList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final categories = widget.categories;
     if (categories.isEmpty) return const SizedBox.shrink();
 
-    // One row when there are only a few; two rows (like Swiggy) otherwise.
-    final rows = categories.length > 5 ? 2 : 1;
-    return SizedBox(
-      height: _itemHeight * rows + (rows - 1) * 8,
-      child: GridView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: rows,
-          mainAxisSpacing: 4,
-          crossAxisSpacing: 8,
-          childAspectRatio: _itemHeight / _itemWidth,
-        ),
-        itemCount: categories.length,
-        itemBuilder: (context, index) {
-          final category = categories[index];
-          final selected =
-              category.slug.isNotEmpty && category.slug == selectedSlug;
-          return _CategoryTile(
-            category: category,
-            emoji: _emoji[category.slug] ?? '🍽️',
-            selected: selected,
-            size: _tile,
-            onTap: () => onTap(category),
-          );
-        },
+    final canExpand = categories.length > _collapsedCount;
+    final visible = _expanded || !canExpand
+        ? categories
+        : categories.take(_collapsedCount).toList();
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
+      decoration: BoxDecoration(
+        color: AppColors.chipBackground.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.restaurant_menu_rounded,
+                color: AppColors.primary,
+                size: 24,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  "What's on your mind?",
+                  style: AppTextStyles.titleLarge,
+                ),
+              ),
+              if (canExpand)
+                TextButton(
+                  onPressed: () => setState(() => _expanded = !_expanded),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _expanded ? 'Show less' : 'See all',
+                        style: AppTextStyles.labelLarge.copyWith(
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        _expanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.arrow_forward_rounded,
+                        color: AppColors.primary,
+                        size: 18,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+            alignment: Alignment.topCenter,
+            child: GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: _columns,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 6,
+                childAspectRatio: 0.72,
+              ),
+              itemCount: visible.length,
+              itemBuilder: (context, index) {
+                final category = visible[index];
+                return _CategoryTile(
+                  category: category,
+                  emoji: _emoji[category.slug] ?? '🍽️',
+                  selected:
+                      category.slug.isNotEmpty &&
+                      category.slug == widget.selectedSlug,
+                  onTap: () => widget.onTap(category),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -80,14 +147,12 @@ class _CategoryTile extends StatelessWidget {
   final RestaurantCategoryModel category;
   final String emoji;
   final bool selected;
-  final double size;
   final VoidCallback onTap;
 
   const _CategoryTile({
     required this.category,
     required this.emoji,
     required this.selected,
-    required this.size,
     required this.onTap,
   });
 
@@ -95,75 +160,81 @@ class _CategoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasPhoto = (category.iconUrl ?? '').isNotEmpty;
     return PressableScale(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Column(
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: size,
-              height: size,
-              padding: EdgeInsets.all(selected ? 3 : 0),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected ? AppColors.primary : Colors.transparent,
-                  width: 2,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.shadow,
-                    blurRadius: selected ? 12 : 6,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: selected ? AppColors.primary : AppColors.surface,
+                width: 1.5,
               ),
-              child: Container(
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: hasPhoto
-                      ? null
-                      : RadialGradient(
-                          colors: [
-                            AppColors.surface,
-                            AppColors.chipBackground,
-                            AppColors.secondary.withValues(alpha: 0.35),
-                          ],
-                          stops: const [0.0, 0.65, 1.0],
-                        ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.shadow,
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
                 ),
-                child: hasPhoto
-                    ? AppNetworkImage(
-                        url: category.iconUrl!,
-                        width: size,
-                        height: size,
-                      )
-                    : Padding(
-                        padding: EdgeInsets.all(size * 0.18),
-                        // FittedBox scales the emoji to the circle, no fixed font size.
-                        child: FittedBox(child: Text(emoji)),
-                      ),
-              ),
+              ],
             ),
-            const SizedBox(height: 6),
-            Text(
-              category.name,
-              style: selected
-                  ? AppTextStyles.caption.copyWith(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w700,
-                    )
-                  : AppTextStyles.caption.copyWith(
-                      color: AppColors.textPrimary,
-                      fontWeight: FontWeight.w500,
+            child: Column(
+              children: [
+                Expanded(
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: ClipOval(
+                      child: hasPhoto
+                          ? AppNetworkImage(url: category.iconUrl!)
+                          : DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: RadialGradient(
+                                  colors: [
+                                    AppColors.surface,
+                                    AppColors.chipBackground,
+                                    AppColors.secondary.withValues(alpha: 0.35),
+                                  ],
+                                  stops: const [0.0, 0.65, 1.0],
+                                ),
+                              ),
+                              // FittedBox scales the emoji to the circle, no fixed font size.
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: FittedBox(child: Text(emoji)),
+                              ),
+                            ),
                     ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: 30,
+                  child: Center(
+                    child: Text(
+                      category.name,
+                      style: AppTextStyles.caption.copyWith(
+                        color: selected
+                            ? AppColors.primary
+                            : AppColors.textPrimary,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        height: 1.15,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

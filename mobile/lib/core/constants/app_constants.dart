@@ -11,9 +11,14 @@ class AppConstants {
   static const String phoneCountryCode = '+91';
   static const String appTagline = 'Good Food. Fast. For You.';
   static const String cityTagline = 'Karaikal First. Always.';
+  static const String homeTagline = 'Good Food... Good Mood...';
   static const int defaultPageSize = 20;
   static const double defaultSearchRadiusKm = 10;
   static const Duration searchDebounce = Duration(milliseconds: 400);
+
+  /// Checkout re-asks #107 for the bill this long after the cart, address or coupon
+  /// last changed, so tapping + three times costs one request, not three.
+  static const Duration billQuoteDebounce = Duration(milliseconds: 400);
   static const Duration orderPollInterval = Duration(seconds: 15);
 
   /// C14 live map (#71): the rider shares a point every ~5 s, so 10 s keeps the pin fresh

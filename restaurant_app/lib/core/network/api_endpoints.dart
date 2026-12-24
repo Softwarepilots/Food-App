@@ -23,9 +23,11 @@ class ApiEndpoints {
         : 'http://10.0.2.2:8000/api/v1';
   }
 
-  // Auth (#3-#7)
+  // Auth. Partners sign in with phone + Firebase OTP (#66), then #5-#8 with the issued tokens.
+  static const String firebaseAuth = '/auth/firebase/';
+
+  /// #4 - email + password, kept for owners who have one.
   static const String login = '/auth/login/';
-  static const String register = '/auth/register/';
 
   /// #77 / #78 - Forgot password: email a 6-digit code, then reset with it (no token).
   static const String forgotPassword = '/auth/password/forgot/';
@@ -37,6 +39,26 @@ class ApiEndpoints {
   // Restaurant management (#31-#36)
   static const String myRestaurants = '/restaurants/mine/';
   static const String restaurants = '/restaurants/';
+
+  /// #98 GET `?period=today|week|month` - payout (delivered food sales minus Garuda's
+  /// commission) and a 7-day trend.
+  static String restaurantEarnings(String id) => '/restaurants/$id/earnings/';
+
+  /// #103 GET / #104 PUT /restaurants/{id}/bank-account/ - payout account (number masked).
+  static String restaurantBankAccount(String id) =>
+      '/restaurants/$id/bank-account/';
+
+  /// #105 GET /restaurants/{id}/payouts/ - payout ledger: one row per delivered order, paged.
+  static String restaurantPayouts(String id) => '/restaurants/$id/payouts/';
+
+  /// #111 GET /restaurants/{id}/wallet/ - balance, 30 newest entries, 12 newest statements.
+  static String restaurantWallet(String id) => '/restaurants/$id/wallet/';
+
+  /// #112 GET /wallet/statements/{id}/ - one weekly statement and its entries.
+  static String walletStatement(String id) => '/wallet/statements/$id/';
+
+  /// #119 GET / PUT /restaurants/{id}/upi/ - optional payout UPI ID.
+  static String restaurantUpi(String id) => '/restaurants/$id/upi/';
 
   /// #33 GET /restaurants/{id}/dashboard/ - today's figures.
   static String restaurantDashboard(String id) => '/restaurants/$id/dashboard/';
@@ -52,6 +74,21 @@ class ApiEndpoints {
 
   /// #53 GET / #54 POST (multipart) /restaurants/{id}/documents/ - FSSAI, PAN and GSTIN proofs.
   static String restaurantDocuments(String id) => '/restaurants/$id/documents/';
+
+  /// #99 GET / #100 POST /restaurants/{id}/coupons/ - the restaurant's own offers (coupons
+  /// valid only on its orders), newest first.
+  static String restaurantCoupons(String id) => '/restaurants/$id/coupons/';
+
+  /// #101 PATCH - edit an offer or switch it on/off (`is_active`).
+  static String restaurantCoupon(String id, String couponId) =>
+      '/restaurants/$id/coupons/$couponId/';
+
+  /// #102 GET `?range=7d|30d|90d` - delivered orders and payout vs the previous window.
+  static String restaurantAnalytics(String id) => '/restaurants/$id/analytics/';
+
+  /// #106 PATCH `{ delivery_radius_km: number|null }` - null means no limit.
+  static String restaurantDeliveryRadius(String id) =>
+      '/restaurants/$id/delivery-radius/';
 
   // Owner menu (#21-#23)
   /// #21 GET / #22 POST /menu/restaurants/{id}/foods/ - the owner's dishes.
@@ -73,13 +110,19 @@ class ApiEndpoints {
   /// #30 PATCH - accept / start preparing / mark ready / reject.
   static String orderStatus(String orderId) => '/orders/$orderId/status/';
 
+  // Notifications (#94-#97)
+  static const String notifications = '/notifications/';
+  static const String notificationsUnreadCount = '/notifications/unread-count/';
+  static String readNotification(String id) => '/notifications/$id/read/';
+  static const String readAllNotifications = '/notifications/read-all/';
+
   /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
   /// not an expired session, so the interceptor must not try to refresh.
   static const Set<String> public = {
+    firebaseAuth,
     login,
-    register,
-    tokenRefresh,
     forgotPassword,
     resetPassword,
+    tokenRefresh,
   };
 }
