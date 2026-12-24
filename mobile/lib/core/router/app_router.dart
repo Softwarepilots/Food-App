@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/presentation/screens/otp_verify_screen.dart';
 import '../../features/auth/presentation/screens/phone_entry_screen.dart';
+import '../../features/auth/presentation/screens/welcome_screen.dart';
 import '../../features/cart/presentation/screens/cart_screen.dart';
 import '../../features/checkout/presentation/screens/add_address_screen.dart';
 import '../../features/checkout/presentation/screens/checkout_screen.dart';
@@ -46,6 +47,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       final authState = ref.read(authProvider);
       final currentPath = state.matchedLocation;
       final isAuthRoute =
+          currentPath == RoutePaths.welcome ||
           currentPath == RoutePaths.phoneEntry ||
           currentPath == RoutePaths.otpVerify;
 
@@ -53,7 +55,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         return currentPath == RoutePaths.splash ? null : RoutePaths.splash;
       }
       if (authState.status == AuthStatus.unauthenticated) {
-        return isAuthRoute ? null : RoutePaths.phoneEntry;
+        return isAuthRoute ? null : RoutePaths.welcome;
       }
       // Authenticated.
       if (currentPath == RoutePaths.splash || isAuthRoute) {
@@ -65,6 +67,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.splash,
         builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.welcome,
+        builder: (context, state) => const WelcomeScreen(),
       ),
       GoRoute(
         path: RoutePaths.phoneEntry,

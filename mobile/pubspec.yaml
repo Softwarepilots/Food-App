@@ -73,3 +73,7 @@ flutter:
     - assets/images/logo.png
     - assets/images/login_brand.jpg
     - assets/images/splash.jpg
+    - assets/images/welcome_hero.jpg
+    - assets/images/welcome_skyline.jpg
+    - assets/images/login_hero.jpg
+    - assets/images/login_tagline.jpg

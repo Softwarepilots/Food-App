@@ -10,6 +10,9 @@ class AppColors {
   /// Near-black maroon at the heart of the Home header, so the logo's dark artwork
   /// melts into the header instead of sitting in a visible box.
   static const Color primaryDeep = Color(0xFF2A0008);
+
+  /// The wine red under the Welcome and Login artwork, so the art blends into the page.
+  static const Color wine = Color(0xFF6F0A11);
   static const Color secondary = Color(0xFFD4AF37); // Garuda gold
   static const Color secondaryDark = Color(0xFFB6912B);
   static const Color background = Color(0xFFFFF8F0); // warm ivory

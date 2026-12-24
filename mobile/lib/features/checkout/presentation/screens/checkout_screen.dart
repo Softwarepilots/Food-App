@@ -12,6 +12,7 @@ import '../../../cart/presentation/widgets/cart_summary.dart';
 import '../providers/address_provider.dart';
 import '../providers/checkout_provider.dart';
 import '../widgets/address_tile.dart';
+import '../widgets/coupon_section.dart';
 
 class CheckoutScreen extends ConsumerWidget {
   const CheckoutScreen({super.key});
@@ -113,10 +114,11 @@ class CheckoutScreen extends ConsumerWidget {
                   activeColor: AppColors.primary,
                   title: Text(method.label),
                   onChanged: (value) {
-                    if (value != null)
+                    if (value != null) {
                       ref
                           .read(checkoutProvider.notifier)
                           .setPaymentMethod(value);
+                    }
                   },
                 ),
             ],
@@ -130,8 +132,19 @@ class CheckoutScreen extends ConsumerWidget {
             onChanged: (value) =>
                 ref.read(checkoutProvider.notifier).setNotes(value),
           ),
+          if (cart.restaurantId != null) ...[
+            const SizedBox(height: 20),
+            Text('Offers', style: AppTextStyles.titleMedium),
+            const SizedBox(height: 8),
+            CouponSection(restaurantId: cart.restaurantId!),
+          ],
           const SizedBox(height: 20),
-          CartSummary(subtotal: cart.subtotal, itemCount: cart.itemCount),
+          CartSummary(
+            subtotal: cart.subtotal,
+            itemCount: cart.itemCount,
+            discount: checkoutState.couponDiscount,
+            couponCode: checkoutState.appliedCoupon?.code,
+          ),
           const SizedBox(height: 100),
         ],
       ),

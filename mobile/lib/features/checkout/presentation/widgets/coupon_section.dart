@@ -3,30 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/utils/formatters.dart';
 import '../providers/checkout_provider.dart';
+import 'coupon_sheet.dart';
 
-/// Checkout's "Have a coupon code?" block — a text field + apply button when
-/// no coupon is active, or a green confirmation banner with a remove (x)
-/// once one is applied. Validation happens server-side via
-/// [CheckoutNotifier.applyCoupon] since only the backend knows usage limits.
-class CouponSection extends ConsumerStatefulWidget {
-  const CouponSection({super.key});
+/// Checkout's coupon row: "Apply coupon" (opens [showCouponSheet] with the offers
+/// and a code field) when none is applied, or a green confirmation with a remove
+/// (x) once #54 has accepted one.
+class CouponSection extends ConsumerWidget {
+  const CouponSection({super.key, required this.restaurantId});
 
-  @override
-  ConsumerState<CouponSection> createState() => _CouponSectionState();
-}
-
-class _CouponSectionState extends ConsumerState<CouponSection> {
-  final _controller = TextEditingController();
+  /// The cart's restaurant, so the sheet lists its own offers too.
+  final String restaurantId;
 
   @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(checkoutProvider);
     final coupon = state.appliedCoupon;
 
@@ -58,7 +49,7 @@ class _CouponSectionState extends ConsumerState<CouponSection> {
                     ),
                   ),
                   Text(
-                    'You saved ₹${state.couponDiscount.toStringAsFixed(0)}',
+                    'You save ${Formatters.currency(state.couponDiscount)} on this order',
                     style: AppTextStyles.caption.copyWith(
                       color: AppColors.textSecondary,
                     ),
@@ -67,6 +58,7 @@ class _CouponSectionState extends ConsumerState<CouponSection> {
               ),
             ),
             IconButton(
+              tooltip: 'Remove coupon',
               icon: const Icon(Icons.close, size: 18),
               onPressed: () =>
                   ref.read(checkoutProvider.notifier).removeCoupon(),
@@ -76,56 +68,49 @@ class _CouponSectionState extends ConsumerState<CouponSection> {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  hintText: 'Have a coupon code?',
-                  prefixIcon: Icon(Icons.local_offer_outlined, size: 20),
+    return Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          ref.read(checkoutProvider.notifier).clearCouponError();
+          showCouponSheet(context, restaurantId: restaurantId);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.divider),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.local_offer_outlined,
+                color: AppColors.primary,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Apply coupon',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            ElevatedButton(
-              // Overrides the app theme's default 52px minimum button height
-              // (rather than wrapping in a shorter SizedBox) — a fixed-height
-              // SizedBox smaller than the theme's minimumSize produces
-              // conflicting layout constraints and crashes the renderer.
-              style: ElevatedButton.styleFrom(minimumSize: const Size(64, 48)),
-              onPressed: state.isApplyingCoupon
-                  ? null
-                  : () {
-                      final code = _controller.text.trim();
-                      if (code.isNotEmpty)
-                        ref.read(checkoutProvider.notifier).applyCoupon(code);
-                    },
-              child: state.isApplyingCoupon
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Text('Apply'),
-            ),
-          ],
-        ),
-        if (state.couponError != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            state.couponError!,
-            style: AppTextStyles.caption.copyWith(color: AppColors.error),
+              Text(
+                'View offers',
+                style: AppTextStyles.bodySmall.copyWith(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: AppColors.primary),
+            ],
           ),
-        ],
-      ],
+        ),
+      ),
     );
   }
 }

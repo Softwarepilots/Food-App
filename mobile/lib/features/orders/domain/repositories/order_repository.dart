@@ -11,6 +11,7 @@ abstract class OrderRepository {
     required String paymentMethod,
     String? notes,
     String? idempotencyKey,
+    String? couponCode,
   });
 
   Future<PaginatedResult<OrderModel>> getOrders({int page = 1});

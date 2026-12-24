@@ -16,6 +16,8 @@ class OrderRemoteDataSource {
   /// #24 POST /orders/ → the new order. Only ids and quantities are sent; the server
   /// prices everything. Resending the same [idempotencyKey] returns the first order
   /// (200) instead of placing a second one.
+  /// [couponCode] is optional; the server re-checks it (incl. that a restaurant's own
+  /// coupon matches this order's restaurant) and computes the discount itself.
   Future<OrderModel> createOrder({
     required String restaurantId,
     required String addressId,
@@ -23,6 +25,7 @@ class OrderRemoteDataSource {
     required String paymentMethod,
     String? notes,
     String? idempotencyKey,
+    String? couponCode,
   }) => apiCall(() async {
     final res = await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.orders,
@@ -32,6 +35,7 @@ class OrderRemoteDataSource {
         'payment_method': paymentMethod,
         if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
         'idempotency_key': ?idempotencyKey,
+        'coupon_code': ?couponCode,
         'items': items,
       },
     );
@@ -69,19 +73,25 @@ class OrderRemoteDataSource {
   /// #71 GET /orders/{id}/tracking/ → map pins; `rider` only while out for delivery.
   /// Another customer's order → 404.
   Future<OrderTrackingModel> getTracking(String id) => apiCall(() async {
-    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.orderTracking(id));
-    return OrderTrackingModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.orderTracking(id),
+    );
+    return OrderTrackingModel.fromJson(
+      res.data!['data'] as Map<String, dynamic>,
+    );
   });
 
   /// #75 GET /orders/{id}/messages/ → the chat with the delivery partner, oldest first.
   /// With [after] (the last message id already shown) only newer messages come back.
-  Future<OrderChatModel> getChat(String id, {String? after}) => apiCall(() async {
-    final res = await _dio.get<Map<String, dynamic>>(
-      ApiEndpoints.orderMessages(id),
-      queryParameters: {'after': ?after},
-    );
-    return OrderChatModel.fromJson(res.data!['data'] as Map<String, dynamic>);
-  });
+  Future<OrderChatModel> getChat(String id, {String? after}) => apiCall(
+    () async {
+      final res = await _dio.get<Map<String, dynamic>>(
+        ApiEndpoints.orderMessages(id),
+        queryParameters: {'after': ?after},
+      );
+      return OrderChatModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+    },
+  );
 
   /// #76 POST /orders/{id}/messages/ → the saved message. 409 once the chat is closed
   /// (no rider yet, or the order is finished).

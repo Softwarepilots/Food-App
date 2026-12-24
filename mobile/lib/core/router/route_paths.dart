@@ -2,6 +2,9 @@ class RoutePaths {
   RoutePaths._();
 
   static const String splash = '/splash';
+
+  /// Shown after the splash while signed out; "Get Started" opens [phoneEntry].
+  static const String welcome = '/welcome';
   static const String phoneEntry = '/phone-entry';
   static const String otpVerify = '/otp-verify';
 

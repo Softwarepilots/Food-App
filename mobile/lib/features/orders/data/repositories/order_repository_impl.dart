@@ -18,6 +18,7 @@ class OrderRepositoryImpl implements OrderRepository {
     required String paymentMethod,
     String? notes,
     String? idempotencyKey,
+    String? couponCode,
   }) {
     return _remoteDataSource.createOrder(
       restaurantId: restaurantId,
@@ -26,6 +27,7 @@ class OrderRepositoryImpl implements OrderRepository {
       paymentMethod: paymentMethod,
       notes: notes,
       idempotencyKey: idempotencyKey,
+      couponCode: couponCode,
     );
   }
 
