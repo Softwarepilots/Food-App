@@ -3,17 +3,17 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/banner_model.dart';
 
 class BannerAdminRemoteDataSource {
-  BannerAdminRemoteDataSource(this._dio);
+  BannerAdminRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
 
-  /// #59 GET /banners/admin/all/ → every banner.
-  Future<PaginatedResult<BannerModel>> getBanners() => apiCall(() async {
-    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.adminBanners);
-    final body = res.data!;
+  static PaginatedResult<BannerModel> _parsePage(Map<String, dynamic> body) {
     final items = (body['data'] as List<dynamic>)
         .map((json) => BannerModel.fromJson(json as Map<String, dynamic>))
         .toList();
@@ -26,6 +26,17 @@ class BannerAdminRemoteDataSource {
         previous: meta?['previous'] as String?,
       ),
     );
+  }
+
+  /// The last #59 reply; null when nothing is saved.
+  PaginatedResult<BannerModel>? cachedBanners() =>
+      _cache.read(ApiEndpoints.adminBanners, _parsePage);
+
+  /// #59 GET /banners/admin/all/ → every banner.
+  Future<PaginatedResult<BannerModel>> getBanners() => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.adminBanners);
+    _cache.write(ApiEndpoints.adminBanners, res.data);
+    return _parsePage(res.data!);
   });
 
   /// #60 POST /banners/admin/ → the new banner.

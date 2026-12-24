@@ -3,11 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/home_category_remote_datasource.dart';
 import '../../data/models/home_category_model.dart';
 
 final homeCategoryRemoteDataSourceProvider = Provider<HomeCategoryRemoteDataSource>((ref) {
-  return HomeCategoryRemoteDataSource(ref.watch(dioProvider));
+  return HomeCategoryRemoteDataSource(ref.watch(dioProvider), cache: ref.watch(apiCacheProvider));
 });
 
 class HomeCategoryState extends Equatable {
@@ -41,7 +42,8 @@ class HomeCategoryNotifier extends Notifier<HomeCategoryState> {
   @override
   HomeCategoryState build() {
     Future.microtask(refresh);
-    return const HomeCategoryState(isLoading: true);
+    // The last saved list shows at once; the screen keeps it while the fresh one loads.
+    return HomeCategoryState(categories: _ds.cachedAll() ?? const [], isLoading: true);
   }
 
   Future<void> refresh() async {

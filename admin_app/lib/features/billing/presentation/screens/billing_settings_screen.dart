@@ -326,7 +326,9 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
                 label: 'Save rates',
                 icon: Icons.save_outlined,
                 isLoading: state.isSaving,
-                onPressed: _save,
+                // The form may still hold the saved copy from the last visit: only save once
+                // the current rates have loaded, so stale ones can never overwrite them.
+                onPressed: state.isLoading ? null : _save,
               ),
             ),
             const SizedBox(width: 16),

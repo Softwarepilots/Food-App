@@ -3,12 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/coupon_admin_remote_datasource.dart';
 import '../../data/models/coupon_model.dart';
 
 final couponAdminRemoteDataSourceProvider =
     Provider<CouponAdminRemoteDataSource>((ref) {
-      return CouponAdminRemoteDataSource(ref.watch(dioProvider));
+      return CouponAdminRemoteDataSource(
+        ref.watch(dioProvider),
+        cache: ref.watch(apiCacheProvider),
+      );
     });
 
 class CouponAdminListState extends Equatable {
@@ -43,7 +47,16 @@ class CouponAdminListNotifier extends Notifier<CouponAdminListState> {
   @override
   CouponAdminListState build() {
     Future.microtask(refresh);
-    return const CouponAdminListState(isLoading: true);
+    // The last saved list shows at once; the screen keeps it while the fresh one loads.
+    return CouponAdminListState(
+      coupons:
+          ref
+              .read(couponAdminRemoteDataSourceProvider)
+              .cachedCoupons()
+              ?.items ??
+          const [],
+      isLoading: true,
+    );
   }
 
   Future<void> refresh() async {

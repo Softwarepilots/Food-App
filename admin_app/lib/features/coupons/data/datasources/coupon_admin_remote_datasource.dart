@@ -3,17 +3,17 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/coupon_model.dart';
 
 class CouponAdminRemoteDataSource {
-  CouponAdminRemoteDataSource(this._dio);
+  CouponAdminRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
 
-  /// #55 GET /coupons/admin/all/ → every coupon, newest first.
-  Future<PaginatedResult<CouponModel>> getCoupons() => apiCall(() async {
-    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.adminCoupons);
-    final body = res.data!;
+  static PaginatedResult<CouponModel> _parsePage(Map<String, dynamic> body) {
     final items = (body['data'] as List<dynamic>)
         .map((json) => CouponModel.fromJson(json as Map<String, dynamic>))
         .toList();
@@ -26,6 +26,17 @@ class CouponAdminRemoteDataSource {
         previous: meta?['previous'] as String?,
       ),
     );
+  }
+
+  /// The last #55 reply; null when nothing is saved.
+  PaginatedResult<CouponModel>? cachedCoupons() =>
+      _cache.read(ApiEndpoints.adminCoupons, _parsePage);
+
+  /// #55 GET /coupons/admin/all/ → every coupon, newest first.
+  Future<PaginatedResult<CouponModel>> getCoupons() => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.adminCoupons);
+    _cache.write(ApiEndpoints.adminCoupons, res.data);
+    return _parsePage(res.data!);
   });
 
   /// #56 POST /coupons/admin/ → the new coupon.

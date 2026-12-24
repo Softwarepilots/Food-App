@@ -3,12 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/banner_admin_remote_datasource.dart';
 import '../../data/models/banner_model.dart';
 
 final bannerAdminRemoteDataSourceProvider =
     Provider<BannerAdminRemoteDataSource>((ref) {
-      return BannerAdminRemoteDataSource(ref.watch(dioProvider));
+      return BannerAdminRemoteDataSource(
+        ref.watch(dioProvider),
+        cache: ref.watch(apiCacheProvider),
+      );
     });
 
 class BannerAdminListState extends Equatable {
@@ -43,7 +47,15 @@ class BannerAdminListNotifier extends Notifier<BannerAdminListState> {
   @override
   BannerAdminListState build() {
     Future.microtask(refresh);
-    return const BannerAdminListState(isLoading: true);
+    // The last saved list shows at once; the screen keeps it while the fresh one loads.
+    final cached = ref
+        .read(bannerAdminRemoteDataSourceProvider)
+        .cachedBanners()
+        ?.items;
+    return BannerAdminListState(
+      banners: [...?cached]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)),
+      isLoading: true,
+    );
   }
 
   Future<void> refresh() async {

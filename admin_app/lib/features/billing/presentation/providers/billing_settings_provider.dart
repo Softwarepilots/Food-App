@@ -3,12 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/billing_admin_remote_datasource.dart';
 import '../../data/models/billing_settings_model.dart';
 
 final billingAdminRemoteDataSourceProvider =
     Provider<BillingAdminRemoteDataSource>((ref) {
-      return BillingAdminRemoteDataSource(ref.watch(dioProvider));
+      return BillingAdminRemoteDataSource(
+        ref.watch(dioProvider),
+        cache: ref.watch(apiCacheProvider),
+      );
     });
 
 class BillingSettingsState extends Equatable {
@@ -60,7 +64,11 @@ class BillingSettingsNotifier extends Notifier<BillingSettingsState> {
   @override
   BillingSettingsState build() {
     Future.microtask(load);
-    return const BillingSettingsState(isLoading: true);
+    // The last saved rates show at once; still `isLoading`, so Save waits for the fresh ones.
+    return BillingSettingsState(
+      settings: ref.read(billingAdminRemoteDataSourceProvider).cachedSettings(),
+      isLoading: true,
+    );
   }
 
   Future<void> load() async {
