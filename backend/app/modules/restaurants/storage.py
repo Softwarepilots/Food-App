@@ -23,7 +23,10 @@ class StorageUnavailable(AppError):
 
 
 def _base() -> str:
-    if not settings.supabase_url or settings.supabase_service_role_key is None:
+    key = settings.supabase_service_role_key
+    # An empty SUPABASE_SERVICE_ROLE_KEY= line parses as SecretStr(""), not None.
+    if not settings.supabase_url or key is None or not key.get_secret_value():
+        log.warning("storage not configured: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY")
         raise StorageUnavailable("File storage is not configured.")
     return f"{settings.supabase_url.rstrip('/')}/storage/v1"
 
