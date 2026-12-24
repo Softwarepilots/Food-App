@@ -7,6 +7,8 @@ import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/otp_verify_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/earnings/presentation/screens/earnings_screen.dart';
+import '../../features/earnings/presentation/screens/statement_detail_screen.dart';
+import '../../features/earnings/presentation/screens/wallet_screen.dart';
 import '../../features/gigs/presentation/screens/gigs_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_screen.dart';
@@ -101,6 +103,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.deliveryChatPattern,
         builder: (context, state) => OrderChatScreen(orderId: state.pathParameters['id']!, customerName: state.extra as String?),
+      ),
+      GoRoute(path: RoutePaths.wallet, builder: (context, state) => const WalletScreen()),
+      GoRoute(
+        path: RoutePaths.statementPattern,
+        builder: (context, state) => StatementDetailScreen(statementId: state.pathParameters['id']!),
       ),
       GoRoute(path: RoutePaths.gigs, builder: (context, state) => const GigsScreen()),
       GoRoute(path: RoutePaths.profile, builder: (context, state) => const ProfileScreen()),

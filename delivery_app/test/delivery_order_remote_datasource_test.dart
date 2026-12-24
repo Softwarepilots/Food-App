@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:garuda_delivery/core/error/app_exception.dart';
 import 'package:garuda_delivery/features/orders/data/datasources/delivery_order_remote_datasource.dart';
 import 'package:garuda_delivery/features/orders/data/models/order_model.dart';
 import 'package:garuda_delivery/features/orders/data/models/tracking_model.dart';
+import 'package:garuda_delivery/features/orders/presentation/widgets/delivery_order_card.dart';
 
 /// Answers every request with one canned response and records what was sent.
 class _FakeAdapter implements HttpClientAdapter {
@@ -228,5 +230,43 @@ void main() {
     expect(t.delivery, isNull);
     expect(t.rider, const MapPointModel(latitude: 10.9201, longitude: 79.8312));
     expect(t.riderRecordedAt, isNotNull);
+  });
+
+  group('trip pay', () {
+    test('#40 rider_pay is the Pilot\'s earning, not the customer delivery fee', () async {
+      final adapter = _FakeAdapter(200, {
+        'success': true,
+        'data': [
+          {..._order('ready_for_pickup'), 'delivery_fee': '29.66', 'rider_pay': '29.00'},
+        ],
+        'meta': {'count': 1, 'next': null, 'previous': null},
+      });
+
+      final order = (await _datasource(adapter).getAvailableOrders()).items.single;
+
+      expect(order.riderPay, 29.0);
+      expect(order.deliveryFee, 29.66);
+      expect(order.tripPay, 29.0);
+    });
+
+    test('an order without rider_pay falls back to the delivery fee', () {
+      final order = OrderModel.fromJson({..._order('delivered'), 'delivery_fee': '30.00', 'rider_pay': null});
+
+      expect(order.riderPay, isNull);
+      expect(order.tripPay, 30.0);
+    });
+
+    testWidgets('the job board card shows trip pay', (tester) async {
+      final order = OrderModel.fromJson({
+        ..._order('ready_for_pickup'),
+        'delivery_fee': '29.66',
+        'rider_pay': '29.00',
+      });
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: DeliveryOrderCard(order: order))));
+
+      expect(find.text('Trip pay'), findsOneWidget);
+      expect(find.textContaining('29.00'), findsOneWidget);
+      expect(find.textContaining('29.66'), findsNothing);
+    });
   });
 }

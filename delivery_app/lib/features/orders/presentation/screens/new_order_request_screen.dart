@@ -17,6 +17,7 @@ import '../../../../core/widgets/loading_indicator.dart';
 import '../../data/models/order_model.dart';
 import '../providers/available_orders_provider.dart';
 import '../providers/new_order_alert_provider.dart';
+import '../widgets/cash_limit_dialog.dart';
 import '../widgets/new_order_widgets.dart';
 
 /// New Order Request: one open order (#40) to accept (#41) or decline. Opened by Home's
@@ -73,6 +74,12 @@ class _NewOrderRequestScreenState extends ConsumerState<NewOrderRequestScreen> {
     } catch (e) {
       final failure = Failure.fromException(e);
       if (!mounted) return;
+      if (failure.code == cashLimitErrorCode) {
+        // Holding too much COD cash: the order is still open, so stay on the request.
+        setState(() => _isAccepting = false);
+        await showCashLimitDialog(context, failure);
+        return;
+      }
       if (failure.code == 'conflict') {
         // Another Pilot took it first: it's gone from the board, so close the request.
         messenger.showSnackBar(
@@ -172,9 +179,9 @@ class _NewOrderRequestScreenState extends ConsumerState<NewOrderRequestScreen> {
                       ),
                     ],
                     const SizedBox(height: 12),
-                    Text('Delivery fee', style: AppTextStyles.caption),
+                    Text('Trip pay', style: AppTextStyles.caption),
                     Text(
-                      Formatters.currency(order.deliveryFee),
+                      Formatters.currency(order.tripPay),
                       style: AppTextStyles.displayLarge.copyWith(
                         color: AppColors.primary,
                       ),

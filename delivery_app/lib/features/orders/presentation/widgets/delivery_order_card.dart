@@ -108,12 +108,12 @@ class DeliveryOrderCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      Formatters.currency(order.deliveryFee),
+                      Formatters.currency(order.tripPay),
                       style: AppTextStyles.titleLarge.copyWith(
                         color: AppColors.primary,
                       ),
                     ),
-                    Text('Delivery fee', style: AppTextStyles.caption),
+                    Text('Trip pay', style: AppTextStyles.caption),
                   ],
                 ),
               ],

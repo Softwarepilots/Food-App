@@ -34,6 +34,13 @@ class RoutePaths {
   static const String deliveryChatPattern = '/deliveries/:id/chat';
   static String deliveryChat(String orderId) => '/deliveries/$orderId/chat';
 
+  /// Wallet (#110): what Garuda owes the Pilot or the cash they hold, and weekly statements.
+  static const String wallet = '/wallet';
+
+  /// One weekly payout statement (#112).
+  static const String statementPattern = '/wallet/statements/:id';
+  static String statement(String id) => '/wallet/statements/$id';
+
   static const String gigs = '/gigs';
   static const String profile = '/profile';
   static const String notifications = '/notifications';

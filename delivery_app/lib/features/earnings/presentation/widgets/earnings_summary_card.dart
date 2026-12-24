@@ -6,7 +6,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../data/models/earnings_model.dart';
 import 'earnings_display.dart';
 
-/// "Total Earnings ₹850 ↑12%" plus the Deliveries / Incentive / Tips breakdown.
+/// "Total Earnings ₹850 ↑12%" plus the Deliveries / Trip pay / Incentive / Tips breakdown.
 class EarningsSummaryCard extends StatelessWidget {
   final EarningsModel earnings;
 
@@ -89,6 +89,18 @@ class EarningsSummaryCard extends StatelessWidget {
           ),
           const Divider(height: 1, color: AppColors.divider),
           _Row(label: 'Deliveries', value: '${earnings.deliveries}'),
+          _Row(
+            label: 'Trip pay',
+            value: Formatters.currency(earnings.deliveryFees),
+          ),
+          // Generic on purpose: the base pay and per-km rate are admin-editable (#109).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
+            child: Text(
+              'Base pay per trip + extra per km on longer trips',
+              style: AppTextStyles.caption,
+            ),
+          ),
           _Row(
             label: 'Incentive',
             value: Formatters.currency(earnings.incentives),

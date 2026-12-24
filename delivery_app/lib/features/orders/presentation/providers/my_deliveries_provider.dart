@@ -83,7 +83,7 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
     // The server put the rider back online with one more delivery: the board resumes
     // and the Profile switch unlocks.
     unawaited(ref.read(myPartnerProfileProvider.notifier).refresh());
-    // The delivery fee just counted towards today's / this month's earnings.
+    // The trip pay just counted towards today's / this month's earnings.
     ref.invalidate(earningsProvider);
   }
 }

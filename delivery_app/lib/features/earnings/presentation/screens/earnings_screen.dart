@@ -15,7 +15,7 @@ import '../widgets/earnings_period_tabs.dart';
 import '../widgets/earnings_summary_card.dart';
 import '../widgets/earnings_trend_chart.dart';
 
-/// Earnings tab (#93). A Pilot earns each delivered order's delivery fee; the server
+/// Earnings tab (#93). A Pilot earns each delivered order's trip pay; the server
 /// computes every number, this screen only shows them.
 class EarningsScreen extends ConsumerStatefulWidget {
   const EarningsScreen({super.key});
@@ -113,6 +113,14 @@ class _EarningsBody extends StatelessWidget {
         AppButton(
           label: 'View Details',
           onPressed: () => context.push(RoutePaths.deliveries),
+        ),
+        const SizedBox(height: 12),
+        AppButton(
+          key: const Key('earnings-wallet'),
+          label: 'Wallet & Payouts',
+          icon: Icons.account_balance_wallet_outlined,
+          variant: AppButtonVariant.outlined,
+          onPressed: () => context.push(RoutePaths.wallet),
         ),
         const SizedBox(height: 16),
         EarningsTrendChart(daily: earnings.daily),

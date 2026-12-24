@@ -109,6 +109,12 @@ void main() {
       expect(find.byKey(const Key('earnings-change')), findsNothing);
       expect(find.text('18'), findsOneWidget);
     });
+
+    testWidgets('shows #93 delivery_fees as Trip pay', (tester) async {
+      await pump(tester, null);
+      expect(find.text('Trip pay'), findsOneWidget);
+      expect(find.text('Delivery fee'), findsNothing);
+    });
   });
 
   test('notification types map to their icons, unknown types to a default', () {

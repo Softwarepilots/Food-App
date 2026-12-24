@@ -43,6 +43,12 @@ class MoreScreen extends ConsumerWidget {
                 onTap: () => context.push(RoutePaths.deliveries),
               ),
               MenuRow(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'Wallet',
+                subtitle: 'Balance, cash held and weekly payouts',
+                onTap: () => context.push(RoutePaths.wallet),
+              ),
+              MenuRow(
                 icon: Icons.event_available_outlined,
                 title: 'Gigs',
                 subtitle: 'Book delivery shifts',

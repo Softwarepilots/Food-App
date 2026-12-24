@@ -20,7 +20,7 @@ class SupportFaqs extends StatelessWidget {
     ),
     (
       'How much do I earn and when am I paid?',
-      'You earn the delivery fee of every order you deliver. Earnings are paid to the bank account you '
+      'You earn trip pay for every order you deliver: a base pay per trip plus extra per km on longer trips. Earnings are paid to the bank account you '
           'added during setup. You can update it from Profile → Bank Account.',
     ),
     (

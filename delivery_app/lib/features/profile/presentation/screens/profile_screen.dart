@@ -122,6 +122,7 @@ class _ProfileBody extends ConsumerWidget {
               MenuRow(
                 icon: Icons.account_balance_rounded,
                 title: 'Bank Account',
+                subtitle: 'Bank account and UPI ID for payouts',
                 onTap: () => showProfileSheet(
                   context,
                   title: 'Bank Account',

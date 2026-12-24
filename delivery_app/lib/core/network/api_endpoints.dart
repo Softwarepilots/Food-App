@@ -43,6 +43,15 @@ class ApiEndpoints {
   /// 7-day trend.
   static const String myEarnings = '/delivery/partners/me/earnings/';
 
+  /// #110 GET - the Pilot's wallet: balance, cash limit, recent entries and weekly statements.
+  static const String myWallet = '/delivery/partners/me/wallet/';
+
+  /// #112 GET - one weekly payout statement with its entries.
+  static String walletStatement(String id) => '/wallet/statements/$id/';
+
+  /// #120 PUT `{upi_id|null}` - the optional UPI ID payouts can go to.
+  static const String myUpi = '/delivery/partners/me/upi/';
+
   // Rider orders (#40-#43)
   static const String myDeliveries = '/delivery/orders/mine/';
   static String deliverOrder(String orderId) =>

@@ -100,6 +100,17 @@ class PartnerRemoteDataSource {
     );
   });
 
+  /// #120 PUT /delivery/partners/me/upi/ `{upi_id}` → the saved UPI ID (null removes it).
+  /// Allowed even after verification, unlike the bank account; a bad ID is a
+  /// [ValidationException] on `upi_id`.
+  Future<String?> saveUpiId(String? upiId) => apiCall(() async {
+    final res = await _dio.put<Map<String, dynamic>>(
+      ApiEndpoints.myUpi,
+      data: {'upi_id': upiId},
+    );
+    return (res.data!['data'] as Map<String, dynamic>)['upi_id'] as String?;
+  });
+
   /// #39 PATCH /delivery/partners/me/status/ `{ status: online|offline }` → the profile.
   /// Going online unverified is a 403; changing status during a delivery is a 409.
   Future<PartnerProfileModel> updateStatus(String status) => apiCall(() async {

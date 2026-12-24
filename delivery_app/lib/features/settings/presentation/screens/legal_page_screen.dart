@@ -34,7 +34,7 @@ class LegalPageScreen extends StatelessWidget {
         ),
         (
           'Earnings',
-          'You earn the delivery fee of each delivered order, paid to your registered bank account.',
+          'You earn trip pay for each delivered order, paid to your registered bank account.',
         ),
         (
           'Account',

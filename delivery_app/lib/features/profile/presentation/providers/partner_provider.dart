@@ -66,6 +66,13 @@ class MyPartnerProfileNotifier extends AsyncNotifier<PartnerProfileModel?> {
     state = AsyncValue.data(_withContact(profile));
   }
 
+  /// Shows the UPI ID #120 just saved without refetching the whole profile.
+  void applyUpiId(String? upiId) {
+    final profile = state.valueOrNull;
+    if (profile == null) return;
+    state = AsyncValue.data(profile.withUpiId(upiId));
+  }
+
   Future<void> goOnline() async {
     final profile = await ref.read(partnerRemoteDataSourceProvider).updateStatus('online');
     state = AsyncValue.data(_withContact(profile));

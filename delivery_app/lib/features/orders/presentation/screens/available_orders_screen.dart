@@ -16,6 +16,7 @@ import '../../../../core/widgets/loading_indicator.dart';
 import '../../../profile/data/models/partner_profile_model.dart';
 import '../../../profile/presentation/providers/partner_provider.dart';
 import '../providers/available_orders_provider.dart';
+import '../widgets/cash_limit_dialog.dart';
 import '../widgets/delivery_order_card.dart';
 
 /// Pending Orders: the open-orders board (#40). Tap a card for its New Order Request, or
@@ -63,6 +64,10 @@ class _AvailableOrdersScreenState extends ConsumerState<AvailableOrdersScreen> {
     } catch (e) {
       if (!mounted) return;
       final failure = Failure.fromException(e);
+      if (failure.code == cashLimitErrorCode) {
+        unawaited(showCashLimitDialog(context, failure));
+        return;
+      }
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(failure.message)));

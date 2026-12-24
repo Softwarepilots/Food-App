@@ -172,7 +172,7 @@ class CustomerAddressCard extends StatelessWidget {
   }
 }
 
-/// Delivery Fee (what the Pilot earns) and what to collect. Orders carry no tip, so
+/// Trip pay (what the Pilot earns) and what to collect. Orders carry no tip, so
 /// there's no tip card.
 class OrderMoneyRow extends StatelessWidget {
   final OrderModel order;
@@ -186,8 +186,8 @@ class OrderMoneyRow extends StatelessWidget {
       children: [
         Expanded(
           child: _MoneyCard(
-            label: 'Delivery Fee',
-            value: Formatters.currency(order.deliveryFee),
+            label: 'Trip pay',
+            value: Formatters.currency(order.tripPay),
           ),
         ),
         const SizedBox(width: 10),

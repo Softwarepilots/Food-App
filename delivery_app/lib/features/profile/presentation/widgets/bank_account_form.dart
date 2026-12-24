@@ -9,9 +9,11 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../providers/bank_account_provider.dart';
 import 'profile_sheet.dart';
+import 'upi_id_form.dart';
 
-/// Bank Account: where earnings are paid (#60). The server locks it once the Pilot is
-/// verified, so verified Pilots are pointed to Support instead of a form that would fail.
+/// Bank Account: where earnings are paid (#60), plus the optional UPI ID (#120). The server
+/// locks the bank account once the Pilot is verified, so verified Pilots are pointed to
+/// Support instead of a form that would fail; the UPI ID stays editable.
 class BankAccountForm extends ConsumerStatefulWidget {
   final bool isVerified;
 
@@ -67,7 +69,7 @@ class _BankAccountFormState extends ConsumerState<BankAccountForm> {
         children: [
           const ProfileDetailLine(
             label: 'Payouts',
-            value: 'Delivery fee of every delivered order',
+            value: 'Trip pay for every delivered order',
           ),
           Text(
             'Your bank account is locked after verification to keep your earnings safe. '
@@ -83,6 +85,9 @@ class _BankAccountFormState extends ConsumerState<BankAccountForm> {
               context.go(RoutePaths.support);
             },
           ),
+          // The UPI ID isn't locked by verification, so it stays editable here.
+          const _Separator(),
+          const UpiIdForm(),
         ],
       );
     }
@@ -160,8 +165,21 @@ class _BankAccountFormState extends ConsumerState<BankAccountForm> {
             onPressed: _save,
             isLoading: state.isSaving,
           ),
+          const _Separator(),
+          // Its own form: saving the UPI ID must not require re-entering the bank account.
+          const UpiIdForm(),
         ],
       ),
     );
   }
+}
+
+class _Separator extends StatelessWidget {
+  const _Separator();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.symmetric(vertical: 20),
+    child: Divider(height: 1, color: AppColors.divider),
+  );
 }

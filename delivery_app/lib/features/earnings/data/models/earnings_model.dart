@@ -24,8 +24,8 @@ class EarningsDayModel extends Equatable {
   List<Object?> get props => [date, amount, deliveries];
 }
 
-/// #93 GET /delivery/partners/me/earnings/. A Pilot earns each delivered order's delivery
-/// fee; `incentives` and `tips` are always 0 until those features exist server-side.
+/// #93 GET /delivery/partners/me/earnings/. A Pilot earns each delivered order's trip pay
+/// (`delivery_fees` keeps its name but now means trip pay); `incentives` and `tips` are always 0 until those features exist server-side.
 class EarningsModel extends Equatable {
   final String period;
   final double total;
