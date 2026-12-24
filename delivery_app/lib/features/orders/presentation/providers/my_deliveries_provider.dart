@@ -14,10 +14,15 @@ class MyDeliveriesState extends Equatable {
   final bool isLoading;
   final Failure? failure;
 
+  /// [orders] are the last saved list, not yet confirmed by the server. Shown, but nothing
+  /// acts on them (e.g. location sharing waits for the fresh list).
+  final bool fromCache;
+
   const MyDeliveriesState({
     this.orders = const [],
     this.isLoading = false,
     this.failure,
+    this.fromCache = false,
   });
 
   MyDeliveriesState copyWith({
@@ -25,16 +30,18 @@ class MyDeliveriesState extends Equatable {
     bool? isLoading,
     Failure? failure,
     bool clearFailure = false,
+    bool? fromCache,
   }) {
     return MyDeliveriesState(
       orders: orders ?? this.orders,
       isLoading: isLoading ?? this.isLoading,
       failure: clearFailure ? null : (failure ?? this.failure),
+      fromCache: fromCache ?? this.fromCache,
     );
   }
 
   @override
-  List<Object?> get props => [orders, isLoading, failure];
+  List<Object?> get props => [orders, isLoading, failure, fromCache];
 }
 
 /// Fetches the partner's own assigned orders (unfiltered — the screen splits
@@ -45,7 +52,15 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
   @override
   MyDeliveriesState build() {
     Future.microtask(refresh);
-    return const MyDeliveriesState(isLoading: true);
+    // The last saved list shows at once; the screen keeps it while the fresh one loads.
+    final cached = ref
+        .read(deliveryOrderRemoteDataSourceProvider)
+        .cachedMyDeliveries();
+    return MyDeliveriesState(
+      orders: cached?.items ?? const [],
+      isLoading: true,
+      fromCache: cached != null,
+    );
   }
 
   Future<void> refresh() async {
@@ -54,7 +69,11 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
       final result = await ref
           .read(deliveryOrderRemoteDataSourceProvider)
           .getMyDeliveries();
-      state = state.copyWith(orders: result.items, isLoading: false);
+      state = state.copyWith(
+        orders: result.items,
+        isLoading: false,
+        fromCache: false,
+      );
     } catch (e) {
       state = state.copyWith(
         isLoading: false,

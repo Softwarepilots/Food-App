@@ -6,13 +6,30 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/partner_profile_model.dart';
 import '../models/rider_document_model.dart';
 
 class PartnerRemoteDataSource {
-  PartnerRemoteDataSource(this._dio);
+  PartnerRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
+
+  static PartnerProfileModel _parseProfile(Map<String, dynamic> body) =>
+      PartnerProfileModel.fromJson(body['data'] as Map<String, dynamic>);
+
+  /// The last #37 reply (or #38/#39, which return the same profile), for an instant start;
+  /// null when nothing is saved. A rider without a profile saves nothing, so Setup always
+  /// asks the server.
+  PartnerProfileModel? cachedProfile() =>
+      _cache.read(ApiEndpoints.myPartner, _parseProfile);
+
+  PartnerProfileModel _savedProfile(Map<String, dynamic> body) {
+    _cache.write(ApiEndpoints.myPartner, body);
+    return _parseProfile(body);
+  }
 
   /// #37 GET /delivery/partners/me/. Returns `null` when the rider hasn't created a
   /// profile yet (the server's 404), so the router can send them to Setup. Any other
@@ -23,9 +40,7 @@ class PartnerRemoteDataSource {
         final res = await _dio.get<Map<String, dynamic>>(
           ApiEndpoints.myPartner,
         );
-        return PartnerProfileModel.fromJson(
-          res.data!['data'] as Map<String, dynamic>,
-        );
+        return _savedProfile(res.data!);
       });
     } on ServerException catch (e) {
       if (e.code == 'not_found') return null;
@@ -49,9 +64,7 @@ class PartnerRemoteDataSource {
         'license_number': licenseNumber.trim(),
       },
     );
-    return PartnerProfileModel.fromJson(
-      res.data!['data'] as Map<String, dynamic>,
-    );
+    return _savedProfile(res.data!);
   });
 
   /// #58 GET /delivery/partners/me/documents/ → the Setup files uploaded so far.
@@ -108,7 +121,18 @@ class PartnerRemoteDataSource {
       ApiEndpoints.myUpi,
       data: {'upi_id': upiId},
     );
-    return (res.data!['data'] as Map<String, dynamic>)['upi_id'] as String?;
+    final saved =
+        (res.data!['data'] as Map<String, dynamic>)['upi_id'] as String?;
+    // Keep the saved profile's UPI ID in step, so the next launch shows the new one.
+    final cached = _cache.read(ApiEndpoints.myPartner, (body) => body);
+    final profile = cached?['data'];
+    if (profile is Map<String, dynamic>) {
+      _cache.write(ApiEndpoints.myPartner, {
+        ...cached!,
+        'data': {...profile, 'upi_id': saved},
+      });
+    }
+    return saved;
   });
 
   /// #39 PATCH /delivery/partners/me/status/ `{ status: online|offline }` → the profile.
@@ -118,8 +142,6 @@ class PartnerRemoteDataSource {
       ApiEndpoints.myPartnerStatus,
       data: {'status': status},
     );
-    return PartnerProfileModel.fromJson(
-      res.data!['data'] as Map<String, dynamic>,
-    );
+    return _savedProfile(res.data!);
   });
 }

@@ -68,7 +68,9 @@ class LocationSharingNotifier extends Notifier<LocationSharingState> {
 
   @override
   LocationSharingState build() {
-    final deliveries = ref.watch(myDeliveriesProvider).orders;
+    final myDeliveries = ref.watch(myDeliveriesProvider);
+    // A saved list may be out of date: share only once the server has confirmed the order.
+    final deliveries = myDeliveries.fromCache ? const <OrderModel>[] : myDeliveries.orders;
     final OrderModel? active = deliveries.where((o) => o.status == OrderStatus.outForDelivery).firstOrNull;
     ref.onDispose(_stop);
     if (active == null) return const LocationSharingState();

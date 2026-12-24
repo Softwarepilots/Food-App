@@ -291,7 +291,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            walletProvider.overrideWith((ref) async => wallet),
+            walletProvider.overrideWith((ref) => Stream.value(wallet)),
             statementProvider.overrideWith(
               (ref, id) async => PayoutStatementModel.fromJson({
                 ...(_walletJson['statements'] as List).single

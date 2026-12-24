@@ -3,13 +3,22 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/shift_model.dart';
 
 /// Gigs P1-P4. The server keeps `booked_count` (a DB trigger); the app never sends it.
 class ShiftRemoteDataSource {
-  ShiftRemoteDataSource(this._dio);
+  ShiftRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
+
+  /// The last P1 / P2 lists; null when nothing is saved.
+  List<ShiftModel>? cachedUpcomingShifts() =>
+      _cache.read(ApiEndpoints.shifts, (body) => _list(body['data']));
+  List<ShiftModel>? cachedMyShifts() =>
+      _cache.read(ApiEndpoints.myShifts, (body) => _list(body['data']));
 
   /// P1 GET /delivery/shifts/ → slots that haven't ended, soonest first.
   // ponytail: one page of 100 (the API max); page through if there are ever more slots.
@@ -18,6 +27,7 @@ class ShiftRemoteDataSource {
       ApiEndpoints.shifts,
       queryParameters: {'page_size': 100},
     );
+    _cache.write(ApiEndpoints.shifts, res.data);
     final items = _list(res.data!['data']);
     final meta = res.data!['meta'] as Map<String, dynamic>?;
     return PaginatedResult(
@@ -33,6 +43,7 @@ class ShiftRemoteDataSource {
   /// P2 GET /delivery/shifts/mine/ → the rider's upcoming booked slots.
   Future<PaginatedResult<ShiftModel>> getMyShifts() => apiCall(() async {
     final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.myShifts);
+    _cache.write(ApiEndpoints.myShifts, res.data);
     return PaginatedResult.single(_list(res.data!['data']));
   });
 

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../../profile/presentation/providers/partner_provider.dart';
 import '../../data/datasources/delivery_order_remote_datasource.dart';
 import '../../data/models/order_model.dart';
@@ -13,7 +14,10 @@ import 'my_deliveries_provider.dart';
 
 final deliveryOrderRemoteDataSourceProvider =
     Provider<DeliveryOrderRemoteDataSource>((ref) {
-      return DeliveryOrderRemoteDataSource(ref.watch(dioProvider));
+      return DeliveryOrderRemoteDataSource(
+        ref.watch(dioProvider),
+        cache: ref.watch(apiCacheProvider),
+      );
     });
 
 class AvailableOrdersState extends Equatable {
@@ -55,8 +59,11 @@ class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
 
   @override
   AvailableOrdersState build() {
-    final profile = ref.watch(myPartnerProfileProvider).valueOrNull;
-    final isOnline = profile?.isOnline ?? false;
+    // Only the online flag: the profile now arrives twice (saved, then fresh), and that
+    // mustn't restart the poll.
+    final isOnline = ref.watch(
+      myPartnerProfileProvider.select((p) => p.valueOrNull?.isOnline ?? false),
+    );
 
     ref.onDispose(() => _timer?.cancel());
 

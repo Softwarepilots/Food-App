@@ -3,11 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/shift_remote_datasource.dart';
 import '../../data/models/shift_model.dart';
 
 final shiftRemoteDataSourceProvider = Provider<ShiftRemoteDataSource>((ref) {
-  return ShiftRemoteDataSource(ref.watch(dioProvider));
+  return ShiftRemoteDataSource(ref.watch(dioProvider), cache: ref.watch(apiCacheProvider));
 });
 
 class ShiftListState extends Equatable {
@@ -45,7 +46,13 @@ class ShiftListNotifier extends Notifier<ShiftListState> {
   @override
   ShiftListState build() {
     Future.microtask(refresh);
-    return const ShiftListState(isLoading: true);
+    // The last saved lists show at once; the tabs keep them while the fresh ones load.
+    final dataSource = ref.read(shiftRemoteDataSourceProvider);
+    return ShiftListState(
+      availableShifts: dataSource.cachedUpcomingShifts() ?? const [],
+      myShifts: dataSource.cachedMyShifts() ?? const [],
+      isLoading: true,
+    );
   }
 
   Future<void> refresh() async {

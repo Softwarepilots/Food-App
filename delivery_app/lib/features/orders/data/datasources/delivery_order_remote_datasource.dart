@@ -3,15 +3,21 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/order_message_model.dart';
 import '../models/order_model.dart';
 import '../models/tracking_model.dart';
 
 /// Rider orders: #40-#43, plus live tracking #70 and #71.
 class DeliveryOrderRemoteDataSource {
-  DeliveryOrderRemoteDataSource(this._dio);
+  DeliveryOrderRemoteDataSource(this._dio, {ApiCache? cache}) : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
+
+  /// The last #42 reply; null when nothing is saved. (#40 is never saved: open jobs go
+  /// within seconds, and a saved one could pop up as a New Order Request.)
+  PaginatedResult<OrderModel>? cachedMyDeliveries() => _cache.read(ApiEndpoints.myDeliveries, _page);
 
   /// #40 GET /delivery/orders/available/ → `ready_for_pickup` orders no rider has claimed,
   /// oldest first, without customer details. Offline or unverified riders get a 403.
@@ -33,6 +39,7 @@ class DeliveryOrderRemoteDataSource {
           ApiEndpoints.myDeliveries,
           queryParameters: {'page_size': 100},
         );
+        _cache.write(ApiEndpoints.myDeliveries, res.data);
         return _page(res.data!);
       });
 
