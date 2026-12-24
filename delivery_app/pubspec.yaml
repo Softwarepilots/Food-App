@@ -84,6 +84,8 @@ flutter:
   assets:
     - assets/images/logo.png
     - assets/images/login_brand.jpg
+    - assets/images/pilot_login_hero.jpg
+    - assets/images/pilot_login_tagline.jpg
     - assets/images/pilot_hero.jpg
     - assets/images/pilot_splash.jpg
 

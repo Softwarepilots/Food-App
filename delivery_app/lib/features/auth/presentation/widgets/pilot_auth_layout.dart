@@ -53,14 +53,14 @@ class PilotAuthLayout extends StatelessWidget {
                             height: 220 + topInset,
                             width: double.infinity,
                             child: Image.asset(
-                              'assets/images/login_brand.jpg',
+                              'assets/images/pilot_login_hero.jpg',
                               fit: BoxFit.cover,
                             ),
                           )
                         : AspectRatio(
-                            aspectRatio: 778 / 718,
+                            aspectRatio: 738 / 740,
                             child: Image.asset(
-                              'assets/images/login_brand.jpg',
+                              'assets/images/pilot_login_hero.jpg',
                               fit: BoxFit.cover,
                             ),
                           ),

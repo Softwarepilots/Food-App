@@ -1,6 +1,6 @@
 {
-    "name": "garuda_delivery",
-    "short_name": "garuda_delivery",
+    "name": "Garuda Pilot",
+    "short_name": "Garuda Pilot",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
