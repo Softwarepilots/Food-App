@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/error/failure.dart';
 import '../../data/models/restaurant_model.dart';
 import 'restaurant_repository_provider.dart';
+import '../../../home/presentation/providers/delivery_location_provider.dart';
 
 class RestaurantListFilters extends Equatable {
   final String? search;
@@ -100,20 +101,42 @@ class RestaurantListNotifier extends Notifier<RestaurantListState> {
   @override
   RestaurantListState build() {
     Future.microtask(loadFirstPage);
+    // Home's delivery location (GPS or a picked address): #13 then hides restaurants that
+    // don't deliver there, so a customer never fills a cart they can't order.
+    ref.listen(
+      deliveryLocationProvider.select((l) => (l.latitude, l.longitude)),
+      (_, _) => loadFirstPage(),
+    );
     return const RestaurantListState();
   }
+
+  DeliveryLocationState get _where => ref.read(deliveryLocationProvider);
 
   Future<void> loadFirstPage() async {
     state = state.copyWith(isLoading: true, clearFailure: true);
     try {
+      // The last saved list for these filters shows while the fresh one loads.
+      final cached = ref.read(restaurantRepositoryProvider).cachedRestaurants(
+            search: state.filters.search,
+            category: state.filters.category,
+            cuisine: state.filters.cuisine,
+            city: state.filters.city,
+            lat: state.filters.lat ?? _where.latitude,
+            lng: state.filters.lng ?? _where.longitude,
+            onlyOpen: state.filters.onlyOpen,
+            vegFilter: state.filters.vegFilter,
+          );
+      if (cached != null) {
+        state = state.copyWith(restaurants: cached.items, hasMore: cached.meta.hasMore, page: 1);
+      }
       final result = await ref.read(restaurantRepositoryProvider).getRestaurants(
             page: 1,
             search: state.filters.search,
             category: state.filters.category,
             cuisine: state.filters.cuisine,
             city: state.filters.city,
-            lat: state.filters.lat,
-            lng: state.filters.lng,
+            lat: state.filters.lat ?? _where.latitude,
+            lng: state.filters.lng ?? _where.longitude,
             onlyOpen: state.filters.onlyOpen,
             vegFilter: state.filters.vegFilter,
           );
@@ -139,8 +162,8 @@ class RestaurantListNotifier extends Notifier<RestaurantListState> {
             category: state.filters.category,
             cuisine: state.filters.cuisine,
             city: state.filters.city,
-            lat: state.filters.lat,
-            lng: state.filters.lng,
+            lat: state.filters.lat ?? _where.latitude,
+            lng: state.filters.lng ?? _where.longitude,
             onlyOpen: state.filters.onlyOpen,
             vegFilter: state.filters.vegFilter,
           );

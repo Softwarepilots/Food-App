@@ -35,4 +35,7 @@ class AppColors {
 
   static const Color vegGreen = Color(0xFF2E7D32);
   static const Color nonVegRed = Color(0xFFB3261E);
+
+  /// The "you are here" dot on maps (the usual map-app blue, not a brand colour).
+  static const Color locationBlue = Color(0xFF1A73E8);
 }

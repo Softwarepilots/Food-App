@@ -48,4 +48,36 @@ class RestaurantRepositoryImpl implements RestaurantRepository {
   @override
   Future<bool> setFavorite(String restaurantId, bool isFavorite) =>
       _remoteDataSource.setFavorite(restaurantId, isFavorite);
+
+  @override
+  PaginatedResult<RestaurantModel>? cachedRestaurants({
+    String? city,
+    String? category,
+    String? cuisine,
+    String? search,
+    double? lat,
+    double? lng,
+    bool onlyOpen = false,
+    String? vegFilter,
+  }) {
+    return _remoteDataSource.cachedRestaurants(
+      city: city,
+      category: category,
+      cuisine: cuisine,
+      search: search,
+      lat: lat,
+      lng: lng,
+      onlyOpen: onlyOpen,
+      vegFilter: vegFilter,
+    );
+  }
+
+  @override
+  RestaurantModel? cachedRestaurantDetail(String id) => _remoteDataSource.cachedRestaurantDetail(id);
+
+  @override
+  List<RestaurantCategoryModel>? cachedCategories() => _remoteDataSource.cachedCategories();
+
+  @override
+  PaginatedResult<RestaurantModel>? cachedFavorites() => _remoteDataSource.cachedFavorites();
 }

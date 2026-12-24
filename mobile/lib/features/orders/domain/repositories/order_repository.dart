@@ -25,6 +25,9 @@ abstract class OrderRepository {
 
   Future<PaginatedResult<OrderModel>> getOrders({int page = 1});
 
+  /// The last saved first page of My Orders; null when nothing is saved.
+  PaginatedResult<OrderModel>? cachedOrders();
+
   Future<OrderModel> getOrderDetail(String id);
 
   Future<OrderTrackingModel> getTracking(String id);

@@ -13,7 +13,9 @@ import '../../../restaurants/presentation/providers/restaurant_list_provider.dar
 import '../../../restaurants/presentation/providers/restaurant_repository_provider.dart';
 import '../../../restaurants/presentation/widgets/restaurant_card.dart';
 import '../providers/banner_repository_provider.dart';
+import '../providers/delivery_location_provider.dart';
 import '../widgets/category_chip_list.dart';
+import '../widgets/delivery_location_sheet.dart';
 import '../widgets/home_header.dart';
 import '../widgets/promo_banner_carousel.dart';
 import '../widgets/quick_action_row.dart';
@@ -27,6 +29,15 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  /// The pill's text: the area or address name, "Locating…" while the first GPS fix is
+  /// on its way, and "Set location" when there is neither.
+  String _locationLabel(DeliveryLocationState location) {
+    if (location.label != null) return location.label!;
+    if (location.isLocating) return 'Locating…';
+    if (location.hasPoint) return 'Current location';
+    return 'Set location';
+  }
+
   void _toggleCategory(String slug) {
     final current = ref.read(restaurantListProvider).filters;
     final next = current.category == slug ? '' : slug;
@@ -62,8 +73,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             slivers: [
               SliverToBoxAdapter(
                 child: HomeHeader(
-                  locationLabel: 'Karaikal',
-                  onLocationTap: () => context.push(RoutePaths.addressList),
+                  locationLabel: _locationLabel(
+                    ref.watch(deliveryLocationProvider),
+                  ),
+                  onLocationTap: () => showDeliveryLocationSheet(context),
                   onNotificationsTap: () => _comingSoon('No new notifications'),
                   onSearchTap: () => context.push(RoutePaths.restaurants),
                   onFilterTap: () => context.push(RoutePaths.restaurants),

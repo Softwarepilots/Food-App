@@ -1,13 +1,18 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../constants/storage_keys.dart';
+import 'api_cache.dart';
 
 /// Thin wrapper over [FlutterSecureStorage] so the rest of the app never
 /// touches the storage package directly — makes it trivial to swap or mock.
 class SecureStorageService {
   final FlutterSecureStorage _storage;
 
-  SecureStorageService({FlutterSecureStorage? storage})
-      : _storage = storage ??
+  /// Wiped with the tokens so the next person to sign in never sees this user's data.
+  final ApiCache? _cache;
+
+  SecureStorageService({FlutterSecureStorage? storage, ApiCache? cache})
+      : _cache = cache,
+        _storage = storage ??
             const FlutterSecureStorage(
               aOptions: AndroidOptions(encryptedSharedPreferences: true),
             );
@@ -29,5 +34,6 @@ class SecureStorageService {
     await _storage.delete(key: StorageKeys.accessToken);
     await _storage.delete(key: StorageKeys.refreshToken);
     await _storage.delete(key: StorageKeys.cachedUser);
+    await _cache?.clear();
   }
 }

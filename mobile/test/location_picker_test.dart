@@ -51,6 +51,10 @@ class _FakeLocation implements DeviceLocationDataSource {
   }
 
   @override
+  Future<({double latitude, double longitude})?> lastKnownPosition() async =>
+      null;
+
+  @override
   Future<bool> openSettings() async => true;
 }
 

@@ -9,4 +9,7 @@ class BannerRepositoryImpl implements BannerRepository {
 
   @override
   Future<List<BannerModel>> getBanners() => _remoteDataSource.getBanners();
+
+  @override
+  List<BannerModel>? cachedBanners() => _remoteDataSource.cachedBanners();
 }

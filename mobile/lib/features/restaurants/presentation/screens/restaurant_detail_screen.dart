@@ -9,7 +9,9 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
+import '../../../cart/data/models/cart_item_model.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
+import '../../../cart/presentation/utils/cart_actions.dart';
 import '../../../menu/data/models/food_model.dart';
 import '../../../menu/presentation/providers/menu_provider.dart';
 import '../../../menu/presentation/widgets/food_grid_tile.dart';
@@ -74,22 +76,30 @@ class RestaurantDetailScreen extends ConsumerWidget {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.shopping_bag_outlined,
-                            color: AppColors.secondary,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            '${cart.itemCount} Item${cart.itemCount > 1 ? 's' : ''}  •  ${Formatters.currency(cart.subtotal)}',
-                            style: AppTextStyles.titleMedium.copyWith(
-                              color: Colors.white,
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.shopping_bag_outlined,
+                              color: AppColors.secondary,
+                              size: 20,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 10),
+                            // Shrinks on narrow phones rather than pushing "View Cart" off.
+                            Flexible(
+                              child: Text(
+                                '${cart.itemCount} Item${cart.itemCount > 1 ? 's' : ''}  •  ${Formatters.currency(cart.subtotal)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.titleMedium.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -158,9 +168,49 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
     }
   }
 
+  /// ADD on a menu card: straight into the cart, no new screen and no message (the cart
+  /// bar at the bottom shows it). A dish with sizes or add-ons opens its details instead,
+  /// so the customer can choose them.
+  Future<void> _addOne(FoodModel food) async {
+    if (food.variants.isNotEmpty || food.addons.isNotEmpty) {
+      widget.onFoodTap(food);
+      return;
+    }
+    await addItemToCart(
+      context,
+      ref,
+      CartItemModel(
+        restaurantId: widget.restaurant.id,
+        restaurantName: widget.restaurant.name,
+        food: food,
+        quantity: 1,
+      ),
+    );
+  }
+
+  /// − on a menu card: one fewer of the dish's newest cart line (removed at zero).
+  void _removeOne(FoodModel food) {
+    final lines = ref
+        .read(cartProvider)
+        .items
+        .where((item) => item.food.id == food.id);
+    if (lines.isEmpty) return;
+    final line = lines.last;
+    ref
+        .read(cartProvider.notifier)
+        .updateQuantity(line.lineId, line.quantity - 1);
+  }
+
   @override
   Widget build(BuildContext context) {
     final menuAsync = ref.watch(restaurantMenuProvider(widget.restaurant.id));
+    final cart = ref.watch(cartProvider);
+    final cartIsHere = cart.restaurantId == widget.restaurant.id;
+    int quantityOf(FoodModel food) => !cartIsHere
+        ? 0
+        : cart.items
+              .where((item) => item.food.id == food.id)
+              .fold(0, (sum, item) => sum + item.quantity);
 
     return RefreshIndicator(
       // Lets a customer who opened this page before the owner finished setting up the
@@ -315,6 +365,14 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
                 for (final category in menu.categories) ...category.foods,
               ].where((food) => food.isBestseller).toList();
 
+              // Every dish veg: a pure-veg restaurant, so a Non-Veg filter would only ever
+              // show an empty list.
+              final isPureVeg = [
+                ...menu.uncategorized,
+                for (final category in menu.categories) ...category.foods,
+              ].every((food) => food.isVeg);
+              final vegFilter = isPureVeg ? _VegFilter.all : _vegFilter;
+
               final recommended = menu.uncategorized.isNotEmpty
                   ? menu.uncategorized
                   : [for (final category in menu.categories) ...category.foods];
@@ -328,7 +386,7 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
               ];
               final selected = _selectedTab < tabs.length ? _selectedTab : 0;
               final visibleFoods = tabs[selected].foods
-                  .where(_vegFilter.matches)
+                  .where(vegFilter.matches)
                   .toList();
 
               return SliverMainAxisGroup(
@@ -380,19 +438,21 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                      child: Row(
-                        children: [
-                          for (final filter in _VegFilter.values) ...[
-                            _VegFilterChip(
-                              filter: filter,
-                              selected: _vegFilter == filter,
-                              onSelected: () =>
-                                  setState(() => _vegFilter = filter),
+                      child: isPureVeg
+                          ? const _PureVegBadge()
+                          : Row(
+                              children: [
+                                for (final filter in _VegFilter.values) ...[
+                                  _VegFilterChip(
+                                    filter: filter,
+                                    selected: _vegFilter == filter,
+                                    onSelected: () =>
+                                        setState(() => _vegFilter = filter),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                          ],
-                        ],
-                      ),
                     ),
                   ),
                   if (visibleFoods.isEmpty)
@@ -406,7 +466,13 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
                     )
                   else
                     SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                      // Clear of the cart bar along the bottom once something is added.
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        12,
+                        16,
+                        cartIsHere ? 100 : 32,
+                      ),
                       sliver: SliverGrid(
                         gridDelegate:
                             const SliverGridDelegateWithFixedCrossAxisCount(
@@ -419,7 +485,10 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
                           final food = visibleFoods[index];
                           return FoodGridTile(
                             food: food,
+                            quantity: quantityOf(food),
                             onTap: () => widget.onFoodTap(food),
+                            onAdd: () => _addOne(food),
+                            onRemove: () => _removeOne(food),
                           );
                         }, childCount: visibleFoods.length),
                       ),
@@ -439,6 +508,40 @@ class _MenuTab {
   final List<FoodModel> foods;
 
   const _MenuTab(this.label, this.foods);
+}
+
+/// Shown instead of the Veg / Non-Veg filter when every dish on the menu is veg.
+class _PureVegBadge extends StatelessWidget {
+  const _PureVegBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppColors.vegGreen.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.vegGreen),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const VegIndicator(isVeg: true, size: 12),
+              const SizedBox(width: 6),
+              Text(
+                'Pure Veg',
+                style: AppTextStyles.labelLarge.copyWith(
+                  color: AppColors.vegGreen,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 enum _VegFilter { all, veg, nonVeg }

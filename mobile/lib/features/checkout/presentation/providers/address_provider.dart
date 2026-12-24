@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/address_remote_datasource.dart';
 import '../../data/models/address_model.dart';
 import '../../data/repositories/address_repository_impl.dart';
@@ -11,7 +12,10 @@ import '../../domain/repositories/address_repository.dart';
 final addressRemoteDataSourceProvider = Provider<AddressRemoteDataSource>((
   ref,
 ) {
-  return AddressRemoteDataSource(ref.watch(dioProvider));
+  return AddressRemoteDataSource(
+    ref.watch(dioProvider),
+    cache: ref.watch(apiCacheProvider),
+  );
 });
 
 final addressRepositoryProvider = Provider<AddressRepository>((ref) {
@@ -67,7 +71,13 @@ class AddressListNotifier extends Notifier<AddressListState> {
   @override
   AddressListState build() {
     Future.microtask(loadAddresses);
-    return const AddressListState();
+    // The last saved list shows at once. Checkout still waits for the fresh one
+    // (`isLoading`) before it lets the customer pay.
+    final cached = ref.read(addressRepositoryProvider).cachedAddresses();
+    return AddressListState(
+      addresses: cached ?? const [],
+      isLoading: cached != null,
+    );
   }
 
   Future<void> loadAddresses() async {

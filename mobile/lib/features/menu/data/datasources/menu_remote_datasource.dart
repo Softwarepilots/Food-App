@@ -3,13 +3,24 @@ import 'package:dio/dio.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/food_model.dart';
 
 /// TODO: dish-review writing has no endpoint in the contract yet (C11 recommendation).
 class MenuRemoteDataSource {
-  MenuRemoteDataSource(this._dio);
+  MenuRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
+
+  static RestaurantMenuModel _parseMenu(Map<String, dynamic> body) =>
+      RestaurantMenuModel.fromJson(body['data'] as Map<String, dynamic>);
+
+  /// The last #19 reply for [restaurantId]; null when nothing is saved. Display only: the
+  /// bill is always priced by the server (#107 / #24).
+  RestaurantMenuModel? cachedRestaurantMenu(String restaurantId) =>
+      _cache.read(ApiEndpoints.restaurantMenu(restaurantId), _parseMenu);
 
   /// #19 GET /menu/restaurants/{id}/menu/ → dishes grouped by menu category, each with its
   /// server-computed `pricing`, variants and add-ons. Unavailable dishes come back with
@@ -19,9 +30,8 @@ class MenuRemoteDataSource {
         final res = await _dio.get<Map<String, dynamic>>(
           ApiEndpoints.restaurantMenu(restaurantId),
         );
-        return RestaurantMenuModel.fromJson(
-          res.data!['data'] as Map<String, dynamic>,
-        );
+        _cache.write(ApiEndpoints.restaurantMenu(restaurantId), res.data);
+        return _parseMenu(res.data!);
       });
 
   /// #20 GET /menu/foods/{id}/reviews/ → the dish's reviews, newest first (first page).

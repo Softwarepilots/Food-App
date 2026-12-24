@@ -7,7 +7,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../cart/data/models/cart_item_model.dart';
-import '../../../cart/presentation/providers/cart_provider.dart';
+import '../../../cart/presentation/utils/cart_actions.dart';
 import '../../data/models/food_model.dart';
 import '../providers/food_selection_provider.dart';
 import '../widgets/addon_selector.dart';
@@ -37,35 +37,9 @@ class FoodDetailsScreen extends ConsumerWidget {
       notes: selection.notes,
     );
 
-    try {
-      ref.read(cartProvider.notifier).addItem(cartItem);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${food.name} added to cart')));
-        Navigator.of(context).pop();
-      }
-    } on DifferentRestaurantException catch (e) {
-      if (!context.mounted) return;
-      final shouldReplace = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Start a new cart?'),
-          content: Text(
-            'Your cart has items from ${e.existingRestaurantName}. Adding this item will clear your current cart.',
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Start new cart')),
-          ],
-        ),
-      );
-      if (shouldReplace == true) {
-        ref.read(cartProvider.notifier).clear();
-        ref.read(cartProvider.notifier).addItem(cartItem);
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${food.name} added to cart')));
-          Navigator.of(context).pop();
-        }
-      }
+    // No message: the cart bar on the menu shows what was added.
+    if (await addItemToCart(context, ref, cartItem) && context.mounted) {
+      Navigator.of(context).pop();
     }
   }
 

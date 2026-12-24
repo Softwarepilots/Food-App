@@ -9,12 +9,24 @@ import 'veg_indicator.dart';
 
 /// Image-forward grid card for a restaurant's menu — a photo of the dish up
 /// top, name/rating below, and the price + "ADD" button side by side at the
-/// bottom, fully contained within the card.
+/// bottom, fully contained within the card. ADD puts the dish straight into the cart and
+/// turns into a − qty + stepper ([quantity] = how many are in the cart); tapping the card
+/// opens the dish's details.
 class FoodGridTile extends StatelessWidget {
   final FoodModel food;
   final VoidCallback onTap;
+  final int quantity;
+  final VoidCallback onAdd;
+  final VoidCallback onRemove;
 
-  const FoodGridTile({super.key, required this.food, required this.onTap});
+  const FoodGridTile({
+    super.key,
+    required this.food,
+    required this.onTap,
+    required this.onAdd,
+    required this.onRemove,
+    this.quantity = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -111,24 +123,74 @@ class FoodGridTile extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      if (!disabled)
+                      if (!disabled && quantity == 0)
                         SizedBox(
                           height: 30,
                           child: OutlinedButton(
-                            onPressed: onTap,
+                            onPressed: onAdd,
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size(54, 30),
                               padding: const EdgeInsets.symmetric(horizontal: 10),
                             ),
                             child: const Text('ADD', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
                           ),
-                        ),
+                        )
+                      else if (!disabled)
+                        _QuantityStepper(quantity: quantity, onAdd: onAdd, onRemove: onRemove),
                     ],
                   ),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The ADD button once the dish is in the cart: − qty +.
+class _QuantityStepper extends StatelessWidget {
+  final int quantity;
+  final VoidCallback onAdd;
+  final VoidCallback onRemove;
+
+  const _QuantityStepper({required this.quantity, required this.onAdd, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 30,
+      decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _StepButton(icon: Icons.remove, tooltip: 'Remove one', onTap: onRemove),
+          Text('$quantity', style: AppTextStyles.labelLarge.copyWith(color: AppColors.surface)),
+          _StepButton(icon: Icons.add, tooltip: 'Add one more', onTap: onAdd),
+        ],
+      ),
+    );
+  }
+}
+
+class _StepButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _StepButton({required this.icon, required this.tooltip, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Icon(icon, size: 16, color: AppColors.surface),
         ),
       ),
     );

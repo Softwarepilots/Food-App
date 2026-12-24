@@ -134,10 +134,16 @@ class _LocationPill extends StatelessWidget {
             children: [
               const Icon(Icons.location_on, color: AppColors.surface, size: 18),
               const SizedBox(width: 6),
-              Text(
-                label,
-                style: AppTextStyles.labelLarge.copyWith(
-                  color: AppColors.surface,
+              // Area names can be long: one line, cut short.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.labelLarge.copyWith(
+                    color: AppColors.surface,
+                  ),
                 ),
               ),
               const Icon(

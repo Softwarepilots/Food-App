@@ -32,6 +32,10 @@ class LocationPickerState extends Equatable {
   /// Bumped when the map should fly to [latitude]/[longitude] (a GPS fix). Drags don't
   /// bump it, since the map is already there.
   final int recenterCount;
+
+  /// Where the phone is (the last GPS fix), drawn as a blue dot; null until known.
+  final double? deviceLatitude;
+  final double? deviceLongitude;
   final Failure? failure;
 
   const LocationPickerState({
@@ -42,6 +46,8 @@ class LocationPickerState extends Equatable {
     this.isResolving = false,
     this.place,
     this.recenterCount = 0,
+    this.deviceLatitude,
+    this.deviceLongitude,
     this.failure,
   });
 
@@ -53,6 +59,8 @@ class LocationPickerState extends Equatable {
     bool? isResolving,
     PlaceAddressModel? place,
     int? recenterCount,
+    double? deviceLatitude,
+    double? deviceLongitude,
     Failure? failure,
     bool clearFailure = false,
   }) => LocationPickerState(
@@ -63,6 +71,8 @@ class LocationPickerState extends Equatable {
     isResolving: isResolving ?? this.isResolving,
     place: place ?? this.place,
     recenterCount: recenterCount ?? this.recenterCount,
+    deviceLatitude: deviceLatitude ?? this.deviceLatitude,
+    deviceLongitude: deviceLongitude ?? this.deviceLongitude,
     failure: clearFailure ? null : (failure ?? this.failure),
   );
 
@@ -75,6 +85,8 @@ class LocationPickerState extends Equatable {
     isResolving,
     place,
     recenterCount,
+    deviceLatitude,
+    deviceLongitude,
     failure,
   ];
 }
@@ -112,6 +124,8 @@ class LocationPickerNotifier extends AutoDisposeNotifier<LocationPickerState> {
         hasPin: true,
         isLocating: false,
         recenterCount: state.recenterCount + 1,
+        deviceLatitude: p.latitude,
+        deviceLongitude: p.longitude,
       );
       _resolveSoon();
     } catch (e) {

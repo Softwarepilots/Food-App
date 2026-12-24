@@ -54,6 +54,10 @@ class OrderRepositoryImpl implements OrderRepository {
       _remoteDataSource.getOrders(page: page);
 
   @override
+  PaginatedResult<OrderModel>? cachedOrders() =>
+      _remoteDataSource.cachedOrders();
+
+  @override
   Future<OrderModel> getOrderDetail(String id) =>
       _remoteDataSource.getOrderDetail(id);
 

@@ -63,6 +63,21 @@ class _LocationPickerMapState extends ConsumerState<LocationPickerMap> {
                 urlTemplate: AppConstants.mapTileUrl,
                 userAgentPackageName: AppConstants.mapUserAgentPackage,
               ),
+              if (picker.deviceLatitude != null &&
+                  picker.deviceLongitude != null)
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: LatLng(
+                        picker.deviceLatitude!,
+                        picker.deviceLongitude!,
+                      ),
+                      width: 44,
+                      height: 44,
+                      child: const _YouAreHereDot(),
+                    ),
+                  ],
+                ),
               RichAttributionWidget(
                 alignment: AttributionAlignment.bottomLeft,
                 attributions: [
@@ -103,6 +118,32 @@ class _LocationPickerMapState extends ConsumerState<LocationPickerMap> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The phone's position under the pin: a blue dot in a soft halo, as map apps show it.
+class _YouAreHereDot extends StatelessWidget {
+  const _YouAreHereDot();
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppColors.locationBlue.withValues(alpha: 0.18),
+      ),
+      child: Center(
+        child: Container(
+          width: 16,
+          height: 16,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.locationBlue,
+            border: Border.all(color: AppColors.surface, width: 2.5),
+          ),
+        ),
       ),
     );
   }

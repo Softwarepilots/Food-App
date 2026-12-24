@@ -11,6 +11,9 @@ class AddressRepositoryImpl implements AddressRepository {
   Future<List<AddressModel>> getAddresses() => _remoteDataSource.getAddresses();
 
   @override
+  List<AddressModel>? cachedAddresses() => _remoteDataSource.cachedAddresses();
+
+  @override
   Future<AddressModel> createAddress(AddressModel address) =>
       _remoteDataSource.createAddress(address);
 

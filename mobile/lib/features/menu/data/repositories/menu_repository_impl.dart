@@ -11,6 +11,9 @@ class MenuRepositoryImpl implements MenuRepository {
   Future<RestaurantMenuModel> getRestaurantMenu(String restaurantId) => _remoteDataSource.getRestaurantMenu(restaurantId);
 
   @override
+  RestaurantMenuModel? cachedRestaurantMenu(String restaurantId) => _remoteDataSource.cachedRestaurantMenu(restaurantId);
+
+  @override
   Future<List<FoodReviewModel>> getFoodReviews(String foodId) => _remoteDataSource.getFoodReviews(foodId);
 
   @override

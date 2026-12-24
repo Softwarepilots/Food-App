@@ -66,7 +66,13 @@ class OrderListNotifier extends Notifier<OrderListState> {
       _pollTimer?.cancel();
     });
     Future.microtask(loadFirstPage);
-    return const OrderListState();
+    // The last saved page shows at once; the screen keeps it while the fresh one loads.
+    final cached = ref.read(orderRepositoryProvider).cachedOrders();
+    return OrderListState(
+      orders: cached?.items ?? const [],
+      hasMore: cached?.meta.hasMore ?? true,
+      isLoading: cached != null,
+    );
   }
 
   Future<void> loadFirstPage() async {

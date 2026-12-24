@@ -51,6 +51,7 @@ dependencies:
   latlong2: ^0.10.1
   # Add Address: "use my current location" on the map picker (foreground, while-in-use only).
   geolocator: ^14.0.2
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   flutter_test:

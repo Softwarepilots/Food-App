@@ -49,6 +49,9 @@ class _FakeAddresses implements AddressRepository {
   ];
 
   @override
+  List<AddressModel>? cachedAddresses() => null;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }
 

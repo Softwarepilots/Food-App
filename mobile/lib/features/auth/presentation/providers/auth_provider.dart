@@ -19,6 +19,7 @@ import '../../data/models/auth_result_model.dart';
 import '../../data/models/user_model.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../../home/presentation/providers/delivery_location_provider.dart';
 
 final authRemoteDataSourceProvider = Provider<AuthRemoteDataSource>((ref) {
   return AuthRemoteDataSource(ref.watch(dioProvider));
@@ -145,7 +146,8 @@ class AuthNotifier extends Notifier<AuthState> {
       ..invalidate(orderDetailProvider)
       ..invalidate(favoritesProvider)
       ..invalidate(restaurantListProvider)
-      ..invalidate(restaurantDetailProvider);
+      ..invalidate(restaurantDetailProvider)
+      ..invalidate(deliveryLocationProvider);
   }
 
   /// Called by the auth interceptor when the refresh token is rejected (expired,

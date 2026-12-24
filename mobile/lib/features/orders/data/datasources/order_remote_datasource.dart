@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
 import '../../../../core/network/api_response.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/bill_model.dart';
 import '../models/order_message_model.dart';
 import '../models/order_model.dart';
@@ -10,9 +11,30 @@ import '../models/order_tracking_model.dart';
 
 /// Customer orders: #24-#28.
 class OrderRemoteDataSource {
-  OrderRemoteDataSource(this._dio);
+  OrderRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
+
+  static PaginatedResult<OrderModel> _parseOrders(Map<String, dynamic> body) {
+    final items = (body['data'] as List<dynamic>)
+        .map((json) => OrderModel.fromJson(json as Map<String, dynamic>))
+        .toList();
+    final meta = body['meta'] as Map<String, dynamic>? ?? const {};
+    return PaginatedResult(
+      items: items,
+      meta: ApiMeta(
+        count: meta['count'] as int? ?? items.length,
+        next: meta['next'] as String?,
+        previous: meta['previous'] as String?,
+      ),
+    );
+  }
+
+  /// The last first page of #25; null when nothing is saved.
+  PaginatedResult<OrderModel>? cachedOrders() =>
+      _cache.read(ApiEndpoints.orders, _parseOrders);
 
   /// #24 POST /orders/ → the new order. Only ids and quantities are sent; the server
   /// prices everything. Resending the same [idempotencyKey] returns the first order
@@ -77,18 +99,8 @@ class OrderRemoteDataSource {
           ApiEndpoints.orders,
           queryParameters: {'page': page},
         );
-        final items = (res.data!['data'] as List<dynamic>)
-            .map((json) => OrderModel.fromJson(json as Map<String, dynamic>))
-            .toList();
-        final meta = res.data!['meta'] as Map<String, dynamic>? ?? const {};
-        return PaginatedResult(
-          items: items,
-          meta: ApiMeta(
-            count: meta['count'] as int? ?? items.length,
-            next: meta['next'] as String?,
-            previous: meta['previous'] as String?,
-          ),
-        );
+        if (page == 1) _cache.write(ApiEndpoints.orders, res.data);
+        return _parseOrders(res.data!);
       });
 
   /// #26 GET /orders/{id}/ → one of the caller's orders (another customer's id is a 404).

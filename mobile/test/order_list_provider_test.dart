@@ -29,6 +29,9 @@ class _FakeRepo implements OrderRepository {
       );
 
   @override
+  PaginatedResult<OrderModel>? cachedOrders() => null;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
 }
 

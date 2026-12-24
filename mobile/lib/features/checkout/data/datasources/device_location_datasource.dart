@@ -38,11 +38,31 @@ class DeviceLocationDataSource {
       );
       return (latitude: p.latitude, longitude: p.longitude);
     } catch (_) {
+      // Indoors a fresh fix often times out: the phone's last known point is close enough
+      // to start from (the customer fine-tunes the pin on the map).
+      final last = await lastKnownPosition();
+      if (last != null) return last;
       // Timeouts and platform errors: the map stays usable, so one generic message is enough.
       throw const ServerException(
         "Couldn't find your location. Move the map to your address.",
         code: 'location_unavailable',
       );
+    }
+  }
+
+  /// The phone's last known point, instantly and without asking (null when there is none,
+  /// permission isn't granted yet, or the platform can't say, e.g. web).
+  Future<({double latitude, double longitude})?> lastKnownPosition() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return null;
+      }
+      final p = await Geolocator.getLastKnownPosition();
+      return p == null ? null : (latitude: p.latitude, longitude: p.longitude);
+    } catch (_) {
+      return null;
     }
   }
 
