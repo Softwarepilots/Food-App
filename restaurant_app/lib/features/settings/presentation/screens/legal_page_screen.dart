@@ -35,7 +35,9 @@ class LegalPageScreen extends StatelessWidget {
         (
           'Payouts',
           'You receive the food value of each delivered order minus Garuda\'s commission at your '
-              'agreed rate.',
+              'agreed rate and the GST on that commission. Garuda pays what it owes you weekly, '
+              'every Monday for the previous week, to your UPI ID or bank account; corrections '
+              'such as refunds are made as adjustments.',
         ),
         (
           'Account',

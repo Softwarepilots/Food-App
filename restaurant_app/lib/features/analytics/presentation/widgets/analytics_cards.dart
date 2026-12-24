@@ -195,7 +195,7 @@ class AnalyticsEarningsCard extends StatelessWidget {
                   ],
                 ),
                 Text(
-                  'After commission · ${Formatters.currency(analytics.previousEarnings)} before',
+                  'After commission + GST · ${Formatters.currency(analytics.previousEarnings)} before',
                   style: AppTextStyles.caption,
                 ),
               ],

@@ -1,62 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../earnings/data/datasources/earnings_remote_datasource.dart';
 import '../../../earnings/presentation/providers/earnings_provider.dart';
+import '../../data/models/wallet_model.dart';
 
-/// Wallet & Payouts header: this month's payout from #98 (delivered food sales minus Garuda's
-/// commission). Deliberately not called a "balance": there is no payout system, so nothing
-/// says how much of it has been transferred.
+/// Wallet & Payouts header: the wallet balance from #111. Positive reads "Garuda owes you",
+/// negative (an adjustment took more than was owed) reads "You owe Garuda". This month's
+/// earnings (#98) stay as a secondary line, since the balance drops after each payout.
 class PayoutSummaryCard extends ConsumerWidget {
-  final VoidCallback onViewHistory;
+  final WalletModel wallet;
+  final VoidCallback onViewEarnings;
 
-  const PayoutSummaryCard({super.key, required this.onViewHistory});
+  const PayoutSummaryCard({
+    super.key,
+    required this.wallet,
+    required this.onViewEarnings,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final earnings = ref.watch(earningsProvider(EarningsPeriod.month));
+    final month = ref.watch(earningsProvider(EarningsPeriod.month)).valueOrNull;
     final onMaroon = AppTextStyles.bodyMedium.copyWith(
       color: AppColors.surface.withValues(alpha: 0.85),
-    );
-
-    final Widget amount = earnings.when(
-      data: (e) => Text(
-        Formatters.currency(e.total),
-        key: const Key('wallet-month-payout'),
-        style: AppTextStyles.headlineLarge.copyWith(color: AppColors.surface),
-      ),
-      loading: () => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 6),
-        child: SizedBox(
-          height: 22,
-          width: 22,
-          child: CircularProgressIndicator(
-            strokeWidth: 2.4,
-            color: AppColors.secondary,
-          ),
-        ),
-      ),
-      error: (e, _) => Row(
-        children: [
-          Expanded(
-            child: Text(Failure.fromException(e).message, style: onMaroon),
-          ),
-          TextButton(
-            onPressed: () =>
-                ref.invalidate(earningsProvider(EarningsPeriod.month)),
-            child: Text(
-              'Retry',
-              style: AppTextStyles.labelLarge.copyWith(
-                color: AppColors.secondary,
-              ),
-            ),
-          ),
-        ],
-      ),
     );
 
     return Container(
@@ -99,23 +68,42 @@ class PayoutSummaryCard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      "This month's payout",
+                      wallet.owesGaruda ? 'You owe Garuda' : 'Garuda owes you',
+                      key: const Key('wallet-balance-label'),
                       style: AppTextStyles.titleMedium.copyWith(
                         color: AppColors.surface,
                       ),
                     ),
-                    amount,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        Formatters.currency(wallet.balance.abs()),
+                        key: const Key('wallet-balance'),
+                        style: AppTextStyles.headlineLarge.copyWith(
+                          color: wallet.owesGaruda
+                              ? AppColors.secondary
+                              : AppColors.surface,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          Text('Delivered food sales minus Garuda commission', style: onMaroon),
+          Text('Paid every Monday for the previous week', style: onMaroon),
+          if (month != null)
+            Text(
+              "This month's earnings: ${Formatters.currency(month.total)}",
+              key: const Key('wallet-month-payout'),
+              style: onMaroon,
+            ),
           const SizedBox(height: 12),
           Align(
             child: FilledButton(
-              onPressed: onViewHistory,
+              onPressed: onViewEarnings,
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.secondary,
                 foregroundColor: AppColors.primaryDeep,
@@ -123,7 +111,7 @@ class PayoutSummaryCard extends ConsumerWidget {
                 minimumSize: const Size(0, 36),
                 padding: const EdgeInsets.symmetric(horizontal: 22),
               ),
-              child: const Text('View history'),
+              child: const Text('Order earnings'),
             ),
           ),
         ],

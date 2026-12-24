@@ -104,4 +104,15 @@ class Validators {
     if (!RegExp(r'^[A-Z]{4}0[A-Z0-9]{6}$').hasMatch(v)) return 'For example: SBIN0001234';
     return null;
   }
+
+  /// Optional payout UPI ID (#119): empty is fine (no UPI); otherwise the server's
+  /// `name@bank` pattern.
+  static String? upiId(String? value) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return null;
+    if (!RegExp(r'^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$').hasMatch(v)) {
+      return 'For example: name@okaxis';
+    }
+    return null;
+  }
 }

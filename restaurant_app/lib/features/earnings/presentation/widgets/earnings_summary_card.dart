@@ -6,7 +6,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../data/models/earnings_model.dart';
 import 'earnings_display.dart';
 
-/// "Total Earnings ₹2,850 ↑12%" plus the Sales / Garuda Commission / Completed Orders
+/// "Total Earnings ₹2,850 ↑12%" plus the Sales / Commission + GST / Completed Orders
 /// breakdown. The mock's Incentive and Tips rows don't exist for restaurants: the payout
 /// is food sales minus commission, so those are the two numbers that explain it.
 class EarningsSummaryCard extends StatelessWidget {
@@ -80,7 +80,7 @@ class EarningsSummaryCard extends StatelessWidget {
                         ],
                       ),
                       Text(
-                        'Your payout after Garuda commission',
+                        'Payout = sales − commission − GST on commission',
                         style: AppTextStyles.caption,
                       ),
                     ],
@@ -98,7 +98,7 @@ class EarningsSummaryCard extends StatelessWidget {
           _Row(label: 'Completed Orders', value: '${earnings.completedOrders}'),
           _Row(label: 'Food Sales', value: Formatters.currency(earnings.sales)),
           _Row(
-            label: 'Garuda Commission',
+            label: 'Commission + GST',
             value: '− ${Formatters.currency(earnings.commission)}',
             valueColor: AppColors.error,
           ),

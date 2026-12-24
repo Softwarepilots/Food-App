@@ -15,7 +15,7 @@ import '../widgets/earnings_period_tabs.dart';
 import '../widgets/earnings_summary_card.dart';
 import '../widgets/earnings_trend_chart.dart';
 
-/// Earnings (#98). The owner's payout is delivered food sales minus Garuda's commission;
+/// Earnings (#98). Payout = sales − commission − GST on commission, for delivered orders;
 /// the server computes every number, this screen only shows them.
 class EarningsScreen extends ConsumerStatefulWidget {
   const EarningsScreen({super.key});

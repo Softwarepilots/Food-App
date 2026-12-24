@@ -7,6 +7,7 @@ import '../../features/offers/presentation/screens/create_offer_screen.dart';
 import '../../features/offers/presentation/screens/offers_screen.dart';
 import '../../features/support/presentation/screens/help_center_screen.dart';
 import '../../features/support/presentation/screens/support_screen.dart';
+import '../../features/wallet/presentation/screens/statement_detail_screen.dart';
 import '../../features/wallet/presentation/screens/wallet_screen.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
@@ -111,6 +112,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: RoutePaths.createOffer, builder: (context, state) => const CreateOfferScreen()),
       GoRoute(path: RoutePaths.analytics, builder: (context, state) => const AnalyticsScreen()),
       GoRoute(path: RoutePaths.wallet, builder: (context, state) => const WalletScreen()),
+      GoRoute(
+        path: RoutePaths.statementDetailPattern,
+        builder: (context, state) => StatementDetailScreen(statementId: state.pathParameters['id']!),
+      ),
       GoRoute(path: RoutePaths.support, builder: (context, state) => const SupportScreen()),
       GoRoute(path: RoutePaths.helpCenter, builder: (context, state) => const HelpCenterScreen()),
       GoRoute(path: RoutePaths.earnings, builder: (context, state) => const EarningsScreen()),

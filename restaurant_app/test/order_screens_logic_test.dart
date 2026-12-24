@@ -180,6 +180,86 @@ void main() {
     expect(order.items.single.unitPrice, 30);
   });
 
+  /// The contract's worked example: ₹300 of food, ₹20 packing, a ₹30 restaurant offer,
+  /// 2 km, 10% commission.
+  Map<String, dynamic> billedJson() => {
+    'id': 'o-2',
+    'order_number': 'GD2',
+    'items': [
+      {'food_name': 'Biryani', 'quantity': 1, 'line_total': '300.00'},
+    ],
+    'status': 'accepted',
+    'subtotal': '300.00',
+    'packing_charge': '20.00',
+    'delivery_fee': '21.19',
+    'tax_amount': '18.31',
+    'discount_amount': '30.00',
+    'round_off': '0.50',
+    'total_amount': '330.00',
+    'bill': {
+      'distance_km': '2.0',
+      'item_total': '300.00',
+      'packing_charge': '20.00',
+      'restaurant_discount': '30.00',
+      'food_taxable': '290.00',
+      'food_gst': '14.50',
+      'delivery_fee_total': '25.00',
+      'delivery_fee': '21.19',
+      'delivery_gst': '3.81',
+      'platform_discount': '0.00',
+      'coupon_code': 'BIRYANI30',
+      'total': '329.50',
+      'round_off': '0.50',
+      'payable': '330.00',
+    },
+    'restaurant_payout': '255.78',
+    'commission_amount': '29.00',
+    'commission_gst': '5.22',
+    'created_at': '2026-12-23T09:20:00Z',
+  };
+
+  test('OrderModel reads the frozen bill and the payout fields', () {
+    final order = OrderModel.fromJson(billedJson());
+    expect(order.packingCharge, 20);
+    expect(order.roundOff, 0.5);
+    expect(order.bill!.foodTaxable, 290);
+    expect(order.bill!.restaurantDiscount, 30);
+    expect(order.bill!.payable, 330);
+    expect(order.restaurantPayout, 255.78);
+    expect(order.commissionAmount, 29);
+    expect(order.commissionGst, 5.22);
+    expect(order.commissionPercentLabel, '10');
+  });
+
+  test('pre-billing orders have no payout fields', () {
+    final order = OrderModel.fromJson({
+      'id': 'o-3',
+      'status': 'delivered',
+      'subtotal': '60.00',
+      'total_amount': '93.00',
+      'bill': null,
+      'restaurant_payout': null,
+      'commission_amount': null,
+      'commission_gst': null,
+    });
+    expect(order.bill, isNull);
+    expect(order.packingCharge, 0);
+    expect(order.roundOff, 0);
+    expect(order.restaurantPayout, isNull);
+    expect(order.commissionPercentLabel, isNull);
+  });
+
+  test(
+    'commission % is shown only when it reproduces the frozen commission',
+    () {
+      final json = billedJson();
+      json['commission_amount'] = '36.25'; // 12.5% of 290
+      expect(OrderModel.fromJson(json).commissionPercentLabel, '12.5');
+      json['bill'] = null;
+      expect(OrderModel.fromJson(json).commissionPercentLabel, isNull);
+    },
+  );
+
   group('OrderDetailsScreen', () {
     Future<void> pump(
       WidgetTester tester,
@@ -230,6 +310,31 @@ void main() {
       expect(find.text('Taxes'), findsNothing);
       expect(find.text('Total Amount'), findsOneWidget);
       expect(find.textContaining('Waiting for a Garuda Pilot'), findsOneWidget);
+    });
+    testWidgets('shows the payout breakdown when the order carries one', (
+      tester,
+    ) async {
+      final order = OrderModel.fromJson(billedJson());
+      await pump(tester, order, [order]);
+
+      expect(find.text('Packing charges'), findsNWidgets(2));
+      expect(find.text('Round off'), findsOneWidget);
+      expect(find.text('Your Payout'), findsOneWidget);
+      expect(find.text('Restaurant offer'), findsOneWidget);
+      expect(find.text('Commission (10%)'), findsOneWidget);
+      expect(find.text('GST on commission'), findsOneWidget);
+      expect(find.text('Your payout'), findsOneWidget);
+      expect(find.textContaining('255.78'), findsOneWidget);
+    });
+
+    testWidgets('an old order has no payout card', (tester) async {
+      final old = _order('8', OrderStatus.delivered, subtotal: 120);
+      await pump(tester, old, [old]);
+
+      expect(find.text('Your Payout'), findsNothing);
+      expect(find.text('Packing charges'), findsNothing);
+      expect(find.text('Round off'), findsNothing);
+      expect(find.text('Total Amount'), findsOneWidget);
     });
   });
 }

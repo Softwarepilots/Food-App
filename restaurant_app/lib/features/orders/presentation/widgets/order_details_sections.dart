@@ -196,25 +196,37 @@ class OrderBillSummary extends StatelessWidget {
     return Column(
       children: [
         if (order.subtotal != null)
-          _BillRow(
+          OrderBillRow(
             label: 'Item total',
             value: Formatters.currency(order.subtotal!),
           ),
+        if (order.packingCharge > 0)
+          OrderBillRow(
+            label: 'Packing charges',
+            value: Formatters.currency(order.packingCharge),
+          ),
         if (order.taxAmount != null)
-          _BillRow(
+          OrderBillRow(
             label: 'Taxes',
             value: Formatters.currency(order.taxAmount!),
           ),
         if (order.deliveryFee != null)
-          _BillRow(
+          OrderBillRow(
             label: 'Delivery fee',
             value: Formatters.currency(order.deliveryFee!),
           ),
         if (discount != null && discount > 0)
-          _BillRow(
+          OrderBillRow(
             label: 'Discount',
             value: '- ${Formatters.currency(discount)}',
             color: AppColors.success,
+          ),
+        if (order.roundOff != 0)
+          OrderBillRow(
+            label: 'Round off',
+            value: order.roundOff > 0
+                ? '+ ${Formatters.currency(order.roundOff)}'
+                : '- ${Formatters.currency(-order.roundOff)}',
           ),
         const Divider(height: 20, color: AppColors.divider),
         Row(
@@ -255,12 +267,18 @@ class OrderBillSummary extends StatelessWidget {
   }
 }
 
-class _BillRow extends StatelessWidget {
+/// One "label … amount" line of a bill (customer bill, payout breakdown).
+class OrderBillRow extends StatelessWidget {
   final String label;
   final String value;
   final Color? color;
 
-  const _BillRow({required this.label, required this.value, this.color});
+  const OrderBillRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.color,
+  });
 
   @override
   Widget build(BuildContext context) {

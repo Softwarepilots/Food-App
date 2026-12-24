@@ -9,6 +9,7 @@ import '../../data/models/order_model.dart';
 import '../providers/order_list_provider.dart';
 import '../widgets/order_actions.dart';
 import '../widgets/order_details_sections.dart';
+import '../widgets/order_payout_card.dart';
 import '../widgets/order_status_badge.dart';
 
 /// Order Details. [order] is the copy the list or the New Order popup pushed; the screen
@@ -91,6 +92,10 @@ class _OrderDetailsScreenState extends ConsumerState<OrderDetailsScreen> {
                 OrderBillSummary(order: order),
               ],
             ),
+            if (order.restaurantPayout != null) ...[
+              const SizedBox(height: 14),
+              OrderPayoutCard(order: order),
+            ],
           ],
         ),
       ),

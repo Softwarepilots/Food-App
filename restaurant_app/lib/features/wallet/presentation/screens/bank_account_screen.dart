@@ -11,10 +11,11 @@ import '../../../../core/widgets/partner_app_bar.dart';
 import '../providers/wallet_provider.dart';
 import '../widgets/bank_account_details.dart';
 import '../widgets/bank_account_form.dart';
+import '../widgets/upi_id_section.dart';
 
-/// Bank Details: the saved payout account (#103, masked) or, when there is none or the owner
-/// wants to replace it, the form (#104). The full number is never shown back, so replacing
-/// it means typing the whole number again.
+/// Bank & UPI: the saved payout account (#103, masked) or, when there is none or the owner
+/// wants to replace it, the form (#104), plus the optional UPI ID (#119). The full number is
+/// never shown back, so replacing it means typing the whole number again.
 class BankAccountScreen extends ConsumerStatefulWidget {
   const BankAccountScreen({super.key});
 
@@ -49,6 +50,7 @@ class _BankAccountScreenState extends ConsumerState<BankAccountScreen> {
       body = RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(bankAccountProvider);
+          ref.invalidate(upiIdProvider);
           await ref.read(bankAccountProvider.future).catchError((_) => null);
         },
         child: ListView(
@@ -68,7 +70,7 @@ class _BankAccountScreenState extends ConsumerState<BankAccountScreen> {
               )
             else ...[
               Text(
-                'Payouts for your delivered orders go to this account.',
+                'Your weekly payouts go to this account (or to your UPI ID, if you add one).',
                 style: AppTextStyles.bodySmall.copyWith(
                   color: AppColors.textSecondary,
                 ),
@@ -81,13 +83,17 @@ class _BankAccountScreenState extends ConsumerState<BankAccountScreen> {
                 onPressed: () => setState(() => _editing = true),
               ),
             ],
+            const SizedBox(height: 24),
+            const Divider(color: AppColors.divider),
+            const SizedBox(height: 16),
+            const UpiIdSection(),
           ],
         ),
       );
     }
 
     return Scaffold(
-      appBar: const PartnerAppBar(title: 'Bank Details'),
+      appBar: const PartnerAppBar(title: 'Bank & UPI'),
       body: body,
     );
   }

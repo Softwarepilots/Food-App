@@ -33,9 +33,19 @@ class HelpArticles {
       ),
       HelpSection(
         'How is my payout calculated?',
-        'For every delivered order, your payout is the food sales minus Garuda\'s commission at '
-            'your restaurant\'s commission rate. Delivery fees go to the rider. See Earnings and '
-            'Wallet & Payouts > Transactions for the figures per order.',
+        'For every delivered order, payout = sales − commission − GST on commission. Sales is '
+            'your item total plus packing, less your own offers; commission is at your '
+            'restaurant\'s rate and GST applies to it. Garuda coupons don\'t reduce your '
+            'payout, and delivery fees go to the rider. See Earnings and '
+            'Wallet & Payouts > Order earnings for the figures per order.',
+      ),
+      HelpSection(
+        'When do I get paid?',
+        'Every Monday Garuda adds up what it owes you for the previous week (Monday to '
+            'Sunday) into a statement, then transfers it to your UPI ID or bank account. '
+            'Wallet & Payouts shows each statement as Unpaid or Paid, with the date and the '
+            'transfer reference. If an adjustment leaves you owing Garuda, it reads "You owe '
+            'Garuda" and comes off your next earnings.',
       ),
       HelpSection(
         'Why can\'t customers see my restaurant?',

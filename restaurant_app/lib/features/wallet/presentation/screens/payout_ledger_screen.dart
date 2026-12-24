@@ -9,8 +9,9 @@ import '../../../../core/widgets/partner_app_bar.dart';
 import '../providers/wallet_provider.dart';
 import '../widgets/payout_entry_tile.dart';
 
-/// Transactions: the payout ledger (#105), one row per delivered order, newest first, with
-/// infinite scroll. These are earnings, not transfers: no payout system records those yet.
+/// Order earnings: the per-order ledger (#105), one row per delivered order, newest first,
+/// with infinite scroll. These are earnings; the transfers are the weekly statements on
+/// Wallet & Payouts.
 class PayoutLedgerScreen extends ConsumerWidget {
   const PayoutLedgerScreen({super.key});
 
@@ -42,9 +43,9 @@ class PayoutLedgerScreen extends ConsumerWidget {
             child: SizedBox(
               height: constraints.maxHeight,
               child: const EmptyView(
-                title: 'No payouts yet',
+                title: 'No order earnings yet',
                 message:
-                    'Each delivered order adds a line here with its sales, commission and payout.',
+                    'Each delivered order adds a line here with its sales, commission and earning.',
                 icon: Icons.receipt_long_outlined,
               ),
             ),
@@ -82,7 +83,7 @@ class PayoutLedgerScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      appBar: const PartnerAppBar(title: 'Transactions'),
+      appBar: const PartnerAppBar(title: 'Order earnings'),
       body: body,
     );
   }

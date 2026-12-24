@@ -51,6 +51,15 @@ class ApiEndpoints {
   /// #105 GET /restaurants/{id}/payouts/ - payout ledger: one row per delivered order, paged.
   static String restaurantPayouts(String id) => '/restaurants/$id/payouts/';
 
+  /// #111 GET /restaurants/{id}/wallet/ - balance, 30 newest entries, 12 newest statements.
+  static String restaurantWallet(String id) => '/restaurants/$id/wallet/';
+
+  /// #112 GET /wallet/statements/{id}/ - one weekly statement and its entries.
+  static String walletStatement(String id) => '/wallet/statements/$id/';
+
+  /// #119 GET / PUT /restaurants/{id}/upi/ - optional payout UPI ID.
+  static String restaurantUpi(String id) => '/restaurants/$id/upi/';
+
   /// #33 GET /restaurants/{id}/dashboard/ - today's figures.
   static String restaurantDashboard(String id) => '/restaurants/$id/dashboard/';
 

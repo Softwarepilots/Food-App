@@ -155,6 +155,81 @@ class OrderItemModel extends Equatable {
   ];
 }
 
+/// The frozen bill (#24 `bill`, migration 0011), exactly as the server priced it. Null on
+/// orders placed before billing slabs existed, so those keep showing the order columns.
+class OrderBillModel extends Equatable {
+  final String distanceKm;
+  final double itemTotal;
+  final double packingCharge;
+
+  /// The restaurant's own offer, taken off before GST (it lowers the payout).
+  final double restaurantDiscount;
+  final double foodTaxable;
+  final double foodGst;
+  final double deliveryFeeTotal;
+  final double deliveryFee;
+  final double deliveryGst;
+
+  /// Garuda's coupon, taken off after GST (Garuda pays it; the payout is unaffected).
+  final double platformDiscount;
+  final String? couponCode;
+  final double total;
+  final double roundOff;
+  final double payable;
+
+  const OrderBillModel({
+    this.distanceKm = '',
+    required this.itemTotal,
+    this.packingCharge = 0,
+    this.restaurantDiscount = 0,
+    required this.foodTaxable,
+    this.foodGst = 0,
+    this.deliveryFeeTotal = 0,
+    this.deliveryFee = 0,
+    this.deliveryGst = 0,
+    this.platformDiscount = 0,
+    this.couponCode,
+    required this.total,
+    this.roundOff = 0,
+    required this.payable,
+  });
+
+  factory OrderBillModel.fromJson(Map<String, dynamic> json) => OrderBillModel(
+    distanceKm: json['distance_km']?.toString() ?? '',
+    itemTotal: _parseDecimal(json['item_total']),
+    packingCharge: _parseDecimal(json['packing_charge']),
+    restaurantDiscount: _parseDecimal(json['restaurant_discount']),
+    foodTaxable: _parseDecimal(json['food_taxable']),
+    foodGst: _parseDecimal(json['food_gst']),
+    deliveryFeeTotal: _parseDecimal(json['delivery_fee_total']),
+    deliveryFee: _parseDecimal(json['delivery_fee']),
+    deliveryGst: _parseDecimal(json['delivery_gst']),
+    platformDiscount: _parseDecimal(json['platform_discount']),
+    couponCode: json['coupon_code'] as String?,
+    total: _parseDecimal(json['total']),
+    roundOff: _parseDecimal(json['round_off']),
+    payable: _parseDecimal(json['payable']),
+  );
+
+  @override
+  List<Object?> get props => [
+    distanceKm,
+    itemTotal,
+    packingCharge,
+    restaurantDiscount,
+    foodTaxable,
+    foodGst,
+    deliveryFeeTotal,
+    deliveryFee,
+    deliveryGst,
+    platformDiscount,
+    couponCode,
+    total,
+    roundOff,
+    payable,
+  ];
+}
+
 class OrderModel extends Equatable {
   final String id;
   final String orderNumber;
@@ -173,6 +248,20 @@ class OrderModel extends Equatable {
   final double? taxAmount;
   final double? discountAmount;
   final double totalAmount;
+
+  /// Packing charges and the whole-rupee round off (0011); 0 on older orders.
+  final double packingCharge;
+  final double roundOff;
+
+  /// The frozen bill; null for orders placed before billing slabs.
+  final OrderBillModel? bill;
+
+  /// What the restaurant earns from this order, frozen at order time: food value
+  /// (items + packing − the restaurant's offer) minus Garuda's commission and the GST on it.
+  /// Null for orders placed before billing slabs: the screen then hides the payout card.
+  final double? restaurantPayout;
+  final double? commissionAmount;
+  final double? commissionGst;
   final String? notes;
   final DateTime createdAt;
   final int? estimatedPrepMinutes;
@@ -193,6 +282,12 @@ class OrderModel extends Equatable {
     this.taxAmount,
     this.discountAmount,
     required this.totalAmount,
+    this.packingCharge = 0,
+    this.roundOff = 0,
+    this.bill,
+    this.restaurantPayout,
+    this.commissionAmount,
+    this.commissionGst,
     this.notes,
     required this.createdAt,
     this.estimatedPrepMinutes,
@@ -216,6 +311,14 @@ class OrderModel extends Equatable {
     taxAmount: _parseOptionalDecimal(json['tax_amount']),
     discountAmount: _parseOptionalDecimal(json['discount_amount']),
     totalAmount: _parseDecimal(json['total_amount']),
+    packingCharge: _parseDecimal(json['packing_charge']),
+    roundOff: _parseDecimal(json['round_off']),
+    bill: json['bill'] is Map<String, dynamic>
+        ? OrderBillModel.fromJson(json['bill'] as Map<String, dynamic>)
+        : null,
+    restaurantPayout: _parseOptionalDecimal(json['restaurant_payout']),
+    commissionAmount: _parseOptionalDecimal(json['commission_amount']),
+    commissionGst: _parseOptionalDecimal(json['commission_gst']),
     notes: json['notes'] as String?,
     createdAt: _parseDate(json['created_at']),
     estimatedPrepMinutes: json['estimated_prep_minutes'] as int?,
@@ -240,9 +343,38 @@ class OrderModel extends Equatable {
     taxAmount,
     discountAmount,
     totalAmount,
+    packingCharge,
+    roundOff,
+    bill,
+    restaurantPayout,
+    commissionAmount,
+    commissionGst,
     notes,
     createdAt,
     estimatedPrepMinutes,
     acceptDeadline,
   ];
+
+  /// Garuda's commission rate as a label ("10", "12.5"), read back from the frozen
+  /// commission and food value. The order doesn't carry the rate itself, so this is only
+  /// returned when the rate reproduces the server's commission exactly; otherwise null
+  /// and the screen shows "Commission" without a percentage.
+  String? get commissionPercentLabel {
+    final commission = commissionAmount;
+    final base = bill?.foodTaxable;
+    if (commission == null || base == null || base <= 0) return null;
+    // Two decimals of a percent = whole basis points, which is how the server stores it.
+    final bps = (commission / base * 10000).round();
+    if (bps <= 0) return null;
+    final basePaise = (base * 100).round();
+    final recomputed = (basePaise * bps / 10000).round();
+    if (recomputed != (commission * 100).round()) return null;
+    final percent = bps / 100;
+    return percent == percent.roundToDouble()
+        ? percent.toStringAsFixed(0)
+        : percent
+              .toStringAsFixed(2)
+              .replaceFirst(RegExp(r'0+$'), '')
+              .replaceFirst(RegExp(r'\.$'), '');
+  }
 }

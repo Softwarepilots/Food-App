@@ -30,8 +30,12 @@ class RoutePaths {
   /// Orders and payout trend over 7 days / 30 days / 3 months.
   static const String analytics = '/analytics';
 
-  /// Wallet & Payouts: payout ledger and the payout bank account.
+  /// Wallet & Payouts: balance, weekly statements, order earnings, bank account and UPI ID.
   static const String wallet = '/wallet';
+
+  /// One weekly payout statement (#112), by its id.
+  static String statementDetail(String id) => '/wallet/statements/$id';
+  static const String statementDetailPattern = '/wallet/statements/:id';
 
   static const String support = '/support';
   static const String helpCenter = '/help';

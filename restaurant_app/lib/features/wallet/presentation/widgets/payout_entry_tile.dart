@@ -6,7 +6,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../data/models/payout_entry_model.dart';
 
 /// One payout ledger row: the order, when it was delivered, and how its payout was reached
-/// (sales − commission), so the owner can check each figure.
+/// (sales − commission − GST on commission), so the owner can check each figure.
 class PayoutEntryTile extends StatelessWidget {
   final PayoutEntryModel entry;
 
@@ -15,6 +15,10 @@ class PayoutEntryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final delivered = entry.deliveredAt;
+    final gst = entry.commissionGst;
+    final detail = AppTextStyles.bodySmall.copyWith(
+      color: AppColors.textSecondary,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
@@ -37,11 +41,20 @@ class PayoutEntryTile extends StatelessWidget {
                   ),
                 const SizedBox(height: 4),
                 Text(
-                  'Sales ${Formatters.currency(entry.sales)}  ·  '
-                  'Commission − ${Formatters.currency(entry.commission)}',
-                  style: AppTextStyles.bodySmall.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
+                  [
+                    'Sales ${Formatters.currency(entry.sales)}',
+                    if (entry.restaurantDiscount > 0)
+                      'Offer − ${Formatters.currency(entry.restaurantDiscount)}',
+                  ].join('  ·  '),
+                  style: detail,
+                ),
+                Text(
+                  [
+                    'Commission − ${Formatters.currency(entry.commissionBeforeGst)}',
+                    if (gst != null)
+                      'GST on commission − ${Formatters.currency(gst)}',
+                  ].join('  ·  '),
+                  style: detail,
                 ),
               ],
             ),
