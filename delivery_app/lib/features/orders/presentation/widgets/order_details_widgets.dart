@@ -135,7 +135,10 @@ class CustomerAddressCard extends StatelessWidget {
               if (order.deliveryAddressText.isNotEmpty)
                 OutlinedButton(
                   onPressed: onCopy,
+                  // The theme's full-width minimumSize would take the whole
+                  // Row and squeeze the address into a one-letter column.
                   style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 36),
                     visualDensity: VisualDensity.compact,
                     foregroundColor: AppColors.primary,
                     side: const BorderSide(color: AppColors.border),
