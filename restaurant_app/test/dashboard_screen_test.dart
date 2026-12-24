@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:garuda_partner/features/analytics/data/models/analytics_model.dart';
+import 'package:garuda_partner/features/analytics/presentation/providers/analytics_provider.dart';
 import 'package:garuda_partner/features/dashboard/data/models/dashboard_model.dart';
 import 'package:garuda_partner/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:garuda_partner/features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -94,76 +96,113 @@ class _Settings extends PartnerSettingsLocalDataSource {
 }
 
 void main() {
-  testWidgets('Home shows the tiles, then pops a new order as a request', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1080, 3600);
-    tester.view.devicePixelRatio = 3;
-    addTearDown(tester.view.reset);
+  testWidgets(
+    'Home shows stats, trends and recent orders, then pops a new order as a request',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 3600);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
 
-    final container = ProviderContainer(
-      overrides: [
-        myRestaurantProvider.overrideWith(_MyRestaurant.new),
-        dashboardProvider.overrideWith(_Dashboard.new),
-        unreadNotificationsCountProvider.overrideWith(_Unread.new),
-        orderListProvider.overrideWith(_Orders.new),
-        partnerSettingsLocalDataSourceProvider.overrideWithValue(_Settings()),
-        earningsProvider.overrideWith(
-          (ref, period) async => const EarningsModel(
-            period: 'today',
-            total: 2850,
-            sales: 3000,
-            commission: 150,
-            completedOrders: 12,
-            previousTotal: 0,
-            changePercent: null,
-            daily: [],
+      final container = ProviderContainer(
+        overrides: [
+          myRestaurantProvider.overrideWith(_MyRestaurant.new),
+          dashboardProvider.overrideWith(_Dashboard.new),
+          unreadNotificationsCountProvider.overrideWith(_Unread.new),
+          orderListProvider.overrideWith(_Orders.new),
+          partnerSettingsLocalDataSourceProvider.overrideWithValue(_Settings()),
+          // Yesterday 10 delivered / ₹2,000, today 12 / ₹2,500: +20% and +25%.
+          analyticsProvider.overrideWith(
+            (ref, range) async => AnalyticsModel(
+              range: range.apiValue,
+              totalOrders: 22,
+              previousTotalOrders: 0,
+              ordersChangePercent: null,
+              earnings: 4500,
+              previousEarnings: 0,
+              earningsChangePercent: null,
+              buckets: [
+                AnalyticsBucketModel(
+                  startDate: DateTime(2026, 12, 22),
+                  orders: 10,
+                  earnings: 2000,
+                ),
+                AnalyticsBucketModel(
+                  startDate: DateTime(2026, 12, 23),
+                  orders: 12,
+                  earnings: 2500,
+                ),
+              ],
+            ),
           ),
+          earningsProvider.overrideWith(
+            (ref, period) async => const EarningsModel(
+              period: 'today',
+              total: 2850,
+              sales: 3000,
+              commission: 150,
+              completedOrders: 12,
+              previousTotal: 0,
+              changePercent: null,
+              daily: [],
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: DashboardScreen()),
         ),
-      ],
-    );
-    addTearDown(container.dispose);
+      );
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(home: DashboardScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
+      expect(find.text('Hotel Sri Murugan'), findsOneWidget);
+      expect(find.text('Active'), findsOneWidget);
+      expect(find.text('15'), findsOneWidget); // today's orders (#33)
+      expect(
+        find.text('20%'),
+        findsOneWidget,
+      ); // delivered orders vs yesterday (#102)
+      expect(
+        find.textContaining('2,850'),
+        findsOneWidget,
+      ); // earnings today (#98)
+      expect(find.text('25%'), findsOneWidget);
+      expect(find.text('4.5'), findsOneWidget); // rating (#33)
+      expect(find.text('Recent Orders'), findsOneWidget);
+      expect(find.text('Order #GD1'), findsOneWidget);
+      expect(find.text('Preparing'), findsOneWidget);
+      expect(find.text('On the way'), findsOneWidget);
+      expect(find.text('Explore Growth Tools'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget); // bell badge
+      expect(find.text('New Order!'), findsNothing);
 
-    expect(find.text('Hotel Sri Murugan'), findsOneWidget);
-    expect(find.text('Online'), findsOneWidget);
-    expect(find.text('15'), findsOneWidget); // today's orders (#33)
-    expect(find.text('12'), findsOneWidget); // delivered today (#33)
-    expect(find.text('Preparing'), findsOneWidget);
-    expect(find.text('Out for Delivery'), findsOneWidget);
-    expect(find.textContaining('2,850'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget); // bell badge
-    expect(find.text('New Order!'), findsNothing);
+      // A poll brings a new placed order: it pops once as the New Order Request.
+      (container.read(orderListProvider.notifier) as _Orders).emit([
+        _order('3', OrderStatus.placed),
+        _order('1', OrderStatus.preparing),
+      ]);
+      await tester.pumpAndSettle();
 
-    // A poll brings a new placed order: it pops once as the New Order Request.
-    (container.read(orderListProvider.notifier) as _Orders).emit([
-      _order('3', OrderStatus.placed),
-      _order('1', OrderStatus.preparing),
-    ]);
-    await tester.pumpAndSettle();
+      expect(find.text('New Order!'), findsOneWidget);
+      // Once in the request sheet, once in Recent Orders behind it.
+      expect(find.text('Order #GD3'), findsNWidgets(2));
+      expect(find.text('Less spicy please'), findsOneWidget);
+      expect(find.text('Decline'), findsOneWidget);
+      expect(find.text('Accept'), findsOneWidget);
 
-    expect(find.text('New Order!'), findsOneWidget);
-    expect(find.text('Order #GD3'), findsOneWidget);
-    expect(find.text('Less spicy please'), findsOneWidget);
-    expect(find.text('Decline'), findsOneWidget);
-    expect(find.text('Accept'), findsOneWidget);
+      await tester.tap(find.text('Decide later'));
+      await tester.pumpAndSettle();
+      expect(find.text('New Order!'), findsNothing);
 
-    await tester.tap(find.text('Decide later'));
-    await tester.pumpAndSettle();
-    expect(find.text('New Order!'), findsNothing);
-
-    // The same order on the next poll doesn't pop again.
-    (container.read(orderListProvider.notifier) as _Orders).emit([
-      _order('3', OrderStatus.placed),
-    ]);
-    await tester.pumpAndSettle();
-    expect(find.text('New Order!'), findsNothing);
-  });
+      // The same order on the next poll doesn't pop again.
+      (container.read(orderListProvider.notifier) as _Orders).emit([
+        _order('3', OrderStatus.placed),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('New Order!'), findsNothing);
+    },
+  );
 }

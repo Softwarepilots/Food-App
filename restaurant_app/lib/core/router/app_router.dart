@@ -110,7 +110,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: RoutePaths.offers, builder: (context, state) => const OffersScreen()),
       GoRoute(path: RoutePaths.createOffer, builder: (context, state) => const CreateOfferScreen()),
-      GoRoute(path: RoutePaths.analytics, builder: (context, state) => const AnalyticsScreen()),
       GoRoute(path: RoutePaths.wallet, builder: (context, state) => const WalletScreen()),
       GoRoute(
         path: RoutePaths.statementDetailPattern,
@@ -130,6 +129,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
         branches: [
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.dashboard, builder: (context, state) => const DashboardScreen())]),
+          // Analytics is a tab (the design's bottom bar), no longer a page pushed from Home.
+          StatefulShellBranch(routes: [GoRoute(path: RoutePaths.analytics, builder: (context, state) => const AnalyticsScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.orders, builder: (context, state) => const OrderListScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.menu, builder: (context, state) => const MenuListScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: RoutePaths.profile, builder: (context, state) => const RestaurantProfileScreen())]),

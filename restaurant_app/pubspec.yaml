@@ -91,6 +91,8 @@ flutter:
     - assets/images/partner_login_hero.jpg
     - assets/images/partner_login_tagline.jpg
     - assets/images/partner_splash.jpg
+    - assets/images/partner_home_hero.jpg
+    - assets/images/home_grow_biryani.jpg
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

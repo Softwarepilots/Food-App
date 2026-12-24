@@ -19,7 +19,7 @@ class _QuickAction {
   });
 }
 
-/// The mock's maroon shortcut tiles. Orders and Menu switch tabs (`go`); the rest are
+/// The mock's maroon shortcut tiles. Orders, Menu and Analytics switch tabs (`go`); the rest are
 /// pages pushed over Home (`push`) so Back returns here.
 class DashboardQuickActions extends StatelessWidget {
   const DashboardQuickActions({super.key});
@@ -45,7 +45,7 @@ class DashboardQuickActions extends StatelessWidget {
       _QuickAction(
         icon: Icons.bar_chart_rounded,
         label: 'View Analytics',
-        onTap: () => context.push(RoutePaths.analytics),
+        onTap: () => context.go(RoutePaths.analytics),
       ),
       _QuickAction(
         icon: Icons.local_offer_rounded,
@@ -59,6 +59,8 @@ class DashboardQuickActions extends StatelessWidget {
       ),
     ];
     return GridView(
+      // Without this the grid adds the status-bar inset on top (it reads MediaQuery padding).
+      padding: EdgeInsets.zero,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       // Fixed height rather than an aspect ratio, so narrow phones don't squash the tiles.

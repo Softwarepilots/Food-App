@@ -12,6 +12,9 @@ class AppColors {
   /// The cream login card on Garuda Partner's Login (sampled from the design).
   static const Color cream = Color(0xFFFFF6E5);
 
+  /// Top edge of the Home hero artwork, carried up under the status bar.
+  static const Color heroTop = Color(0xFF5C0701);
+
   static const Color primaryDeep = Color(0xFF2A0008);
   static const Color secondary = Color(0xFFD4AF37); // Garuda gold
   static const Color secondaryDark = Color(0xFFB6912B);

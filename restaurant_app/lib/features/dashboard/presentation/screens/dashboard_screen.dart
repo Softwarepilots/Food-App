@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
@@ -24,10 +23,11 @@ import '../../../restaurant/data/models/restaurant_model.dart';
 import '../../../restaurant/presentation/providers/restaurant_provider.dart';
 import '../../data/models/dashboard_model.dart';
 import '../providers/dashboard_provider.dart';
-import '../widgets/dashboard_cards.dart';
-import '../widgets/dashboard_header.dart';
+import '../providers/home_trends_provider.dart';
 import '../widgets/dashboard_quick_actions.dart';
 import '../widgets/grow_business_banner.dart';
+import '../widgets/home_hero.dart';
+import '../widgets/home_sections.dart';
 
 /// Home. Also where New Order Requests pop up from: Home is the first shell tab, so it
 /// stays mounted (under the other tabs and any pushed page) while the owner is signed in,
@@ -176,10 +176,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         backgroundColor: AppColors.background,
         body: Column(
           children: [
-            DashboardHeader(
+            HomeHero(
+              restaurant: restaurant,
               unreadCount: unread,
-              onMenu: () => context.push(RoutePaths.settings),
+              isToggling: _isToggling,
+              onAcceptingChanged: _setAcceptingOrders,
               onNotifications: () => context.push(RoutePaths.notifications),
+              onMenu: (item) => context.push(switch (item) {
+                HomeHeroMenu.restaurantDetails => RoutePaths.restaurantDetails,
+                HomeHeroMenu.settings => RoutePaths.settings,
+              }),
             ),
             Expanded(child: body),
           ],
@@ -189,135 +195,39 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Widget _buildDashboard(DashboardModel dashboard, RestaurantModel restaurant) {
-    final counts = ref.watch(activeOrderCountsProvider);
     final earnings = ref.watch(earningsProvider(EarningsPeriod.today));
     final earningsText = earnings.when(
-      data: (e) => Formatters.currency(e.total),
+      data: (e) => Formatters.currencyShort(e.total.roundToDouble()),
       loading: () => '…',
       error: (_, _) => '—',
     );
+    final trends = ref.watch(homeTrendsProvider);
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
       children: [
-        RestaurantStatusCard(
-          restaurant: restaurant,
-          isUpdating: _isToggling,
-          onChanged: _setAcceptingOrders,
-          onTap: () => context.push(RoutePaths.restaurantDetails),
-        ),
-        const SizedBox(height: 14),
-        TodayOrdersCard(
-          count: dashboard.todayOrdersCount,
-          waiting: counts.waiting,
-          onTap: () => _openOrders(
-            counts.waiting > 0
-                ? OrderHistoryFilter.newOrders
-                : OrderHistoryFilter.all,
-          ),
-        ),
-        const SizedBox(height: 14),
-        GridView(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          // Fixed height rather than an aspect ratio, so narrow phones don't squash the tiles.
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            mainAxisExtent: 116,
-          ),
-          children: [
-            DashboardStatTile(
-              icon: Icons.soup_kitchen_rounded,
-              color: AppColors.primary,
-              label: 'Preparing',
-              value: '${counts.preparing}',
-              onTap: () => _openOrders(OrderHistoryFilter.preparing),
-            ),
-            DashboardStatTile(
-              icon: Icons.delivery_dining_rounded,
-              color: AppColors.warning,
-              label: 'Out for Delivery',
-              value: '${counts.outForDelivery}',
-              onTap: () => _openOrders(OrderHistoryFilter.all),
-            ),
-            DashboardStatTile(
-              icon: Icons.check_circle_rounded,
-              color: AppColors.success,
-              label: 'Delivered',
-              value: '${dashboard.completedOrdersCount}',
-              onTap: () => _openOrders(OrderHistoryFilter.delivered),
-            ),
-            DashboardStatTile(
-              icon: Icons.insert_chart_rounded,
-              color: AppColors.secondaryDark,
-              label: 'Total Earnings',
-              value: earningsText,
-              onTap: () => context.push(RoutePaths.earnings),
-            ),
-          ],
+        HomeStatsRow(
+          ordersToday: dashboard.todayOrdersCount,
+          earningsToday: earningsText,
+          rating: dashboard.rating,
+          ordersChange: trends?.ordersChangePercent,
+          earningsChange: trends?.earningsChangePercent,
+          onOrders: () => _openOrders(OrderHistoryFilter.all),
+          onEarnings: () => context.push(RoutePaths.earnings),
         ),
         const SizedBox(height: 14),
         const DashboardQuickActions(),
         const SizedBox(height: 14),
-        GrowBusinessBanner(onTap: () => context.go(RoutePaths.menu)),
-        const SizedBox(height: 14),
-        _PerformanceCard(dashboard: dashboard),
-      ],
-    );
-  }
-}
-
-/// The rest of #33 (not in the mock, but real numbers the owner had before the redesign).
-class _PerformanceCard extends StatelessWidget {
-  final DashboardModel dashboard;
-
-  const _PerformanceCard({required this.dashboard});
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = <(String, String)>[
-      if (dashboard.todaySales != null)
-        ("Today's sales", Formatters.currency(dashboard.todaySales!)),
-      if (dashboard.averageOrderValue != null)
-        (
-          'Average order value',
-          Formatters.currency(dashboard.averageOrderValue!),
+        RecentOrdersCard(
+          orders: ref.watch(recentOrdersProvider),
+          onViewAll: () => _openOrders(OrderHistoryFilter.all),
+          onOpen: (order) =>
+              context.push(RoutePaths.orderDetail(order.id), extra: order),
         ),
-      (
-        'Cancellation',
-        '${dashboard.cancellationRatePercent.toStringAsFixed(1)}%',
-      ),
-      ('Rating', dashboard.rating.toStringAsFixed(1)),
-    ];
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: dashboardCardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text("Today's performance", style: AppTextStyles.titleMedium),
-          const SizedBox(height: 8),
-          for (final (label, value) in rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    label,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                  Text(value, style: AppTextStyles.titleMedium),
-                ],
-              ),
-            ),
-        ],
-      ),
+        const SizedBox(height: 14),
+        GrowBusinessBanner(onTap: () => context.push(RoutePaths.offers)),
+      ],
     );
   }
 }
