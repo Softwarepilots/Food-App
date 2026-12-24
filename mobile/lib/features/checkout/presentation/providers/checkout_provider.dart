@@ -10,9 +10,29 @@ import '../../../orders/presentation/providers/order_list_provider.dart';
 import '../../../orders/presentation/providers/order_repository_provider.dart';
 import '../../../orders/presentation/providers/payment_provider.dart';
 import '../../data/models/coupon_model.dart';
+import 'bill_quote_provider.dart';
 import 'coupon_repository_provider.dart';
 
 enum PaymentMethod { cashOnDelivery, online }
+
+/// The cart as #24 and #107 take it: ids and quantities only, the server prices it.
+List<Map<String, dynamic>> orderItemsPayload(List<CartItemModel> items) {
+  return items
+      .map(
+        (item) => {
+          'food_id': item.food.id,
+          if (item.variant != null) 'variant_id': item.variant!.id,
+          'addon_quantities': item.addonQuantities,
+          'quantity': item.quantity,
+          if (item.notes.isNotEmpty) 'notes': item.notes,
+        },
+      )
+      .toList();
+}
+
+/// #24's 409 when [CheckoutNotifier.placeOrder]'s `expected_payable` no longer matches
+/// the server's bill: nothing was placed.
+const String priceChangedCode = 'price_changed';
 
 extension PaymentMethodX on PaymentMethod {
   String get apiValue =>
@@ -158,23 +178,14 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
     state = state.copyWith(notes: notes);
   }
 
-  List<Map<String, dynamic>> _itemsPayload(List<CartItemModel> items) {
-    return items
-        .map(
-          (item) => {
-            'food_id': item.food.id,
-            if (item.variant != null) 'variant_id': item.variant!.id,
-            'addon_quantities': item.addonQuantities,
-            'quantity': item.quantity,
-            if (item.notes.isNotEmpty) 'notes': item.notes,
-          },
-        )
-        .toList();
-  }
-
   /// Places the order from the current cart against [addressId], then
   /// clears the cart on success. Returns the created order.
-  Future<OrderModel> placeOrder({required String addressId}) async {
+  /// [expectedPayable] is the payable of the bill on screen (#107); when the server's
+  /// price has moved it refuses with [priceChangedCode] and Checkout is re-quoted.
+  Future<OrderModel> placeOrder({
+    required String addressId,
+    String? expectedPayable,
+  }) async {
     final cart = ref.read(cartProvider);
     state = state.copyWith(isPlacingOrder: true, clearFailure: true);
     final key = _idempotencyKey ??= const Uuid().v4();
@@ -184,11 +195,12 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
           .createOrder(
             restaurantId: cart.restaurantId!,
             addressId: addressId,
-            items: _itemsPayload(cart.items),
+            items: orderItemsPayload(cart.items),
             paymentMethod: state.paymentMethod.apiValue,
             notes: state.notes,
             idempotencyKey: key,
             couponCode: state.appliedCoupon?.code,
+            expectedPayable: expectedPayable,
           );
       _idempotencyKey = null;
       ref.read(cartProvider.notifier).clear();
@@ -209,10 +221,15 @@ class CheckoutNotifier extends Notifier<CheckoutState> {
       }
       return order;
     } catch (e) {
-      state = state.copyWith(
-        isPlacingOrder: false,
-        failure: Failure.fromException(e),
-      );
+      final failure = Failure.fromException(e);
+      if (failure.code == priceChangedCode) {
+        // No order exists for this attempt, so the next one starts fresh; show the new bill.
+        _idempotencyKey = null;
+        if (ref.exists(billQuoteProvider)) {
+          ref.read(billQuoteProvider.notifier).refresh();
+        }
+      }
+      state = state.copyWith(isPlacingOrder: false, failure: failure);
       rethrow;
     }
   }

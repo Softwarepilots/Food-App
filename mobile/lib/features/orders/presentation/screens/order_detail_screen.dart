@@ -12,6 +12,7 @@ import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../data/models/order_model.dart';
 import '../providers/order_detail_provider.dart';
+import '../widgets/bill_details_card.dart';
 import '../widgets/delivery_partner_card.dart';
 import '../widgets/delivery_route_preview.dart';
 import '../widgets/order_review_card.dart';
@@ -172,21 +173,24 @@ class _OrderDetailBody extends ConsumerWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: AppColors.divider),
           ),
-          child: Column(
-            children: [
-              _BillRow(label: 'Item total', value: order.subtotal),
-              _BillRow(label: 'Delivery fee', value: order.deliveryFee),
-              _BillRow(label: 'Taxes', value: order.taxAmount),
-              if (order.discountAmount > 0)
-                _BillRow(label: 'Discount', value: -order.discountAmount),
-              const Divider(color: AppColors.divider),
-              _BillRow(
-                label: 'Total paid',
-                value: order.totalAmount,
-                isTotal: true,
-              ),
-            ],
-          ),
+          // Orders priced by slabs carry their frozen bill; older ones keep the old lines.
+          child: order.bill != null
+              ? BillDetailsCard(bill: order.bill!, totalLabel: 'Total paid')
+              : Column(
+                  children: [
+                    _BillRow(label: 'Item total', value: order.subtotal),
+                    _BillRow(label: 'Delivery fee', value: order.deliveryFee),
+                    _BillRow(label: 'Taxes', value: order.taxAmount),
+                    if (order.discountAmount > 0)
+                      _BillRow(label: 'Discount', value: -order.discountAmount),
+                    const Divider(color: AppColors.divider),
+                    _BillRow(
+                      label: 'Total paid',
+                      value: order.totalAmount,
+                      isTotal: true,
+                    ),
+                  ],
+                ),
         ),
         if (order.canCancel) ...[
           const SizedBox(height: 24),

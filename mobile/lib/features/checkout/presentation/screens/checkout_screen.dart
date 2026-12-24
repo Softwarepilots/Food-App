@@ -8,10 +8,13 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../../cart/presentation/providers/cart_provider.dart';
-import '../../../cart/presentation/widgets/cart_summary.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../orders/data/models/bill_model.dart';
 import '../providers/address_provider.dart';
+import '../providers/bill_quote_provider.dart';
 import '../providers/checkout_provider.dart';
 import '../widgets/address_tile.dart';
+import '../widgets/checkout_bill_section.dart';
 import '../widgets/coupon_section.dart';
 
 class CheckoutScreen extends ConsumerWidget {
@@ -21,20 +24,26 @@ class CheckoutScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     String addressId,
+    BillModel bill,
   ) async {
     try {
       final order = await ref
           .read(checkoutProvider.notifier)
-          .placeOrder(addressId: addressId);
+          .placeOrder(
+            addressId: addressId,
+            expectedPayable: bill.payableString,
+          );
       if (context.mounted) {
         context.pushReplacement('/orders/${order.id}');
       }
     } catch (e) {
       if (!context.mounted) return;
       final failure = Failure.fromException(e);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(failure.message)));
+      // On price_changed the notifier has already asked for the new bill.
+      final text = failure.code == priceChangedCode
+          ? 'Price updated. Please check the new bill.'
+          : failure.message;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     }
   }
 
@@ -43,7 +52,9 @@ class CheckoutScreen extends ConsumerWidget {
     final cart = ref.watch(cartProvider);
     final addressState = ref.watch(addressListProvider);
     final checkoutState = ref.watch(checkoutProvider);
+    final quote = ref.watch(billQuoteProvider);
     final selectedAddress = addressState.selectedAddress;
+    final bill = quote.bill;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Checkout')),
@@ -139,12 +150,7 @@ class CheckoutScreen extends ConsumerWidget {
             CouponSection(restaurantId: cart.restaurantId!),
           ],
           const SizedBox(height: 20),
-          CartSummary(
-            subtotal: cart.subtotal,
-            itemCount: cart.itemCount,
-            discount: checkoutState.couponDiscount,
-            couponCode: checkoutState.appliedCoupon?.code,
-          ),
+          CheckoutBillSection(hasAddress: selectedAddress != null),
           const SizedBox(height: 100),
         ],
       ),
@@ -152,11 +158,19 @@ class CheckoutScreen extends ConsumerWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
           child: AppButton(
-            label: 'Place order',
+            label: bill != null
+                ? 'Place order · ${Formatters.currency(bill.payable)}'
+                : 'Place order',
             isLoading: checkoutState.isPlacingOrder,
-            onPressed: (selectedAddress == null || cart.isEmpty)
+            // Only with a current bill the server accepted: the customer must have seen
+            // what they'll pay, and a refused cart (min order, out of area) can't order.
+            onPressed:
+                (selectedAddress == null ||
+                    cart.isEmpty ||
+                    bill == null ||
+                    !quote.canPlaceOrder)
                 ? null
-                : () => _placeOrder(context, ref, selectedAddress.id),
+                : () => _placeOrder(context, ref, selectedAddress.id, bill),
           ),
         ),
       ),

@@ -77,6 +77,7 @@ class _FakeOrders implements OrderRepository {
     String? notes,
     String? idempotencyKey,
     String? couponCode,
+    String? expectedPayable,
   }) async {
     couponCodes.add(couponCode);
     throw const ServerException('Restaurant is closed.', code: 'conflict');

@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import 'bill_model.dart';
+
 double _parseDecimal(dynamic value, {double fallback = 0}) {
   if (value == null) return fallback;
   if (value is num) return value.toDouble();
@@ -166,6 +168,14 @@ class OrderModel extends Equatable {
   final double taxAmount;
   final double discountAmount;
   final double totalAmount;
+  final double packingCharge;
+
+  /// Paise added or removed to make [totalAmount] a whole rupee.
+  final double roundOff;
+
+  /// The frozen breakdown (#24); null for orders placed before slab pricing, which
+  /// show the old subtotal/delivery/taxes lines instead.
+  final BillModel? bill;
   final String? notes;
   final DateTime createdAt;
   final DateTime? estimatedDeliveryAt;
@@ -189,6 +199,9 @@ class OrderModel extends Equatable {
     required this.taxAmount,
     required this.discountAmount,
     required this.totalAmount,
+    this.packingCharge = 0,
+    this.roundOff = 0,
+    this.bill,
     this.notes,
     required this.createdAt,
     this.estimatedDeliveryAt,
@@ -223,6 +236,11 @@ class OrderModel extends Equatable {
     taxAmount: _parseDecimal(json['tax_amount']),
     discountAmount: _parseDecimal(json['discount_amount']),
     totalAmount: _parseDecimal(json['total_amount']),
+    packingCharge: _parseDecimal(json['packing_charge']),
+    roundOff: _parseDecimal(json['round_off']),
+    bill: json['bill'] is Map<String, dynamic>
+        ? BillModel.fromJson(json['bill'] as Map<String, dynamic>)
+        : null,
     notes: json['notes'] as String?,
     createdAt: _parseDate(json['created_at']),
     estimatedDeliveryAt: json['estimated_delivery_at'] != null
@@ -255,6 +273,9 @@ class OrderModel extends Equatable {
     taxAmount,
     discountAmount,
     totalAmount,
+    packingCharge,
+    roundOff,
+    bill,
     notes,
     createdAt,
     estimatedDeliveryAt,

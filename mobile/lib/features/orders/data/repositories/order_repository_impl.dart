@@ -1,6 +1,7 @@
 import '../../../../core/network/api_response.dart';
 import '../../domain/repositories/order_repository.dart';
 import '../datasources/order_remote_datasource.dart';
+import '../models/bill_model.dart';
 import '../models/order_message_model.dart';
 import '../models/order_model.dart';
 import '../models/order_tracking_model.dart';
@@ -19,6 +20,7 @@ class OrderRepositoryImpl implements OrderRepository {
     String? notes,
     String? idempotencyKey,
     String? couponCode,
+    String? expectedPayable,
   }) {
     return _remoteDataSource.createOrder(
       restaurantId: restaurantId,
@@ -27,6 +29,22 @@ class OrderRepositoryImpl implements OrderRepository {
       paymentMethod: paymentMethod,
       notes: notes,
       idempotencyKey: idempotencyKey,
+      couponCode: couponCode,
+      expectedPayable: expectedPayable,
+    );
+  }
+
+  @override
+  Future<BillModel> quoteOrder({
+    required String restaurantId,
+    required String addressId,
+    required List<Map<String, dynamic>> items,
+    String? couponCode,
+  }) {
+    return _remoteDataSource.quoteOrder(
+      restaurantId: restaurantId,
+      addressId: addressId,
+      items: items,
       couponCode: couponCode,
     );
   }

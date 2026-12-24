@@ -61,6 +61,9 @@ class ApiEndpoints {
   // Orders, customer side (#24-#28)
   static const String orders = '/orders/';
   static String order(String id) => '/orders/$id/';
+
+  /// #107 POST - the server's bill for a cart before it's placed (no writes).
+  static const String orderQuote = '/orders/quote/';
   static String cancelOrder(String id) => '/orders/$id/cancel/';
   static String orderReview(String id) => '/orders/$id/review/';
 
