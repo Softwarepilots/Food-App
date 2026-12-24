@@ -54,7 +54,7 @@ async def notify_order_available(db: AsyncSession, order_id: UUID) -> None:
 
 
 def notify_delivery_completed(db: AsyncSession, rider_id: UUID, order_id: UUID, fee: Decimal) -> None:
-    """#43: the rider's pay for an order is its delivery fee."""
+    """#43: `fee` is the rider's pay for the order (rider_pay, or delivery_fee on pre-0011 orders)."""
     add_notifications(
         db,
         [rider_id],

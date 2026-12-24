@@ -38,6 +38,22 @@ async def services_up():
 async def db_clean(services_up):
     async with engine.begin() as conn:
         await conn.execute(text("TRUNCATE users, otp_requests RESTART IDENTITY CASCADE"))
+        # Billing rates aren't tied to users: put 0011's seeded defaults back for every test.
+        await conn.execute(
+            text(
+                "INSERT INTO billing_settings (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET"
+                " minimum_order = 149, food_gst_percent = 5, service_gst_percent = 18,"
+                " rider_base_pay = 20, rider_base_distance_m = 2000, rider_per_km = 6,"
+                " rider_cash_limit = 2000"
+            )
+        )
+        await conn.execute(text("DELETE FROM delivery_slabs"))
+        await conn.execute(
+            text(
+                "INSERT INTO delivery_slabs (max_distance_m, fee)"
+                " VALUES (2000, 25), (4000, 35), (6000, 49), (8000, 65)"
+            )
+        )
     await redis_client.flushdb()
     yield
 

@@ -19,17 +19,50 @@ class OrderItemIn(BaseModel):
     notes: Note | None = None
 
 
-class OrderCreateIn(BaseModel):
-    """#24 place an order. No amounts here on purpose (never trust client totals)."""
+class OrderQuoteIn(BaseModel):
+    """#107 checkout bill preview: #24's cart without the payment fields. Nothing is written."""
 
     restaurant_id: UUID
     address_id: UUID
+    coupon_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
+    items: Annotated[list[OrderItemIn], Field(min_length=1, max_length=50)]
+
+
+class OrderCreateIn(OrderQuoteIn):
+    """#24 place an order. No amounts here on purpose (never trust client totals)."""
+
     payment_method: Literal["cod", "online"]
     notes: Note | None = None
-    coupon_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
     # A retry with the same key returns the first order instead of placing a second one.
     idempotency_key: UUID | None = None
-    items: Annotated[list[OrderItemIn], Field(min_length=1, max_length=50)]
+    # The `payable` the customer saw (#107). If the server's bill differs: 409 price_changed, no order.
+    expected_payable: Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)] | None = None
+
+
+class BillOut(BaseModel):
+    """`Bill` in docs/api-db/README.md: what the customer pays and why (#107, frozen as orders.bill
+    by #24). GST is CGST + SGST (same-state orders only)."""
+
+    distance_km: Decimal  # estimated road distance, 1 decimal
+    item_total: Decimal
+    packing_charge: Decimal
+    restaurant_discount: Decimal  # the restaurant's own offer, before GST
+    food_taxable: Decimal
+    food_gst: Decimal
+    food_cgst: Decimal
+    food_sgst: Decimal
+    food_gst_percent: Decimal
+    delivery_fee_total: Decimal  # the slab fee incl. GST: the customer's "Delivery fee" line
+    delivery_fee: Decimal  # before GST
+    delivery_gst: Decimal
+    delivery_cgst: Decimal
+    delivery_sgst: Decimal
+    service_gst_percent: Decimal
+    platform_discount: Decimal  # Garuda's coupon, after GST
+    coupon_code: str | None
+    total: Decimal
+    round_off: Decimal
+    payable: Decimal
 
 
 class OrderStatusPatch(BaseModel):
@@ -76,6 +109,14 @@ class AdminOrderOut(BaseModel):
     status: str
     total_amount: Decimal
     created_at: datetime
+    # Billing (migration 0011); bill and the payout fields are null on older orders.
+    bill: BillOut | None = None
+    packing_charge: Decimal = Decimal("0.00")
+    round_off: Decimal = Decimal("0.00")
+    restaurant_payout: Decimal | None = None
+    commission_amount: Decimal | None = None
+    commission_gst: Decimal | None = None
+    rider_pay: Decimal | None = None  # falls back to delivery_fee on older orders
 
 
 OrderStatusName = Literal[
@@ -123,6 +164,16 @@ class OrderOut(BaseModel):
     customer_name: str | None
     customer_phone: str | None
     review: OrderReviewOut | None = None
+    # Billing (migration 0011). `bill` is null on orders placed before it.
+    bill: BillOut | None = None
+    packing_charge: Decimal = Decimal("0.00")
+    round_off: Decimal = Decimal("0.00")
+    # Restaurant owner and admin only (null for customers and riders).
+    restaurant_payout: Decimal | None = None
+    commission_amount: Decimal | None = None
+    commission_gst: Decimal | None = None
+    # Rider and admin only; falls back to delivery_fee on older orders.
+    rider_pay: Decimal | None = None
     # Filled by #26 only (the C14 timeline); lists leave it empty.
     status_history: list[StatusStepOut] = []
 

@@ -94,13 +94,13 @@ async def test_partner_role_mismatch_deactivated_and_gender(sign_in):
 
 
 # ---------- #98 unit ----------
-def test_payout_rounds_each_part_so_they_add_up():
-    assert payout(Decimal("200"), Decimal("30.005")) == (
+def test_payout_rounds_each_part():
+    assert payout(Decimal("200"), Decimal("30.005"), Decimal("169.995")) == (
         Decimal("200.00"),
         Decimal("30.00"),
         Decimal("170.00"),
     )
-    assert payout(None, None) == (Decimal("0.00"), Decimal("0.00"), Decimal("0.00"))
+    assert payout(None, None, None) == (Decimal("0.00"), Decimal("0.00"), Decimal("0.00"))
 
 
 # ---------- notification hooks: unit ----------
@@ -288,28 +288,29 @@ async def test_earnings_endpoint(client, sent_otps):
 
     await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)).status_code == 200
-    # Dosa 120 - 20 discount = 100 subtotal; default 15% commission -> 85 payout.
+    # Dosa 120 - 20 discount = 100 subtotal; default 15% commission = 15 + 18% GST on it 2.70
+    # -> 82.30 payout (frozen by #24, migration 0011).
     for period in ("today", "week", "month"):
         e = (await client.get(url, params={"period": period}, headers=owner)).json()["data"]
         assert e["period"] == period
         assert (e["sales"], e["commission"], e["total"], e["completed_orders"]) == (
             "100.00",
-            "15.00",
-            "85.00",
+            "17.70",
+            "82.30",
             1,
         )
         assert (e["previous_total"], e["change_percent"]) == ("0.00", None)
     today = datetime.now(UTC).astimezone(IST).date()
-    assert e["daily"][-1] == {"date": today.isoformat(), "amount": "85.00", "orders": 1}
+    assert e["daily"][-1] == {"date": today.isoformat(), "amount": "82.30", "orders": 1}
     assert e["daily"][0] == {"date": (today - timedelta(days=6)).isoformat(), "amount": "0.00", "orders": 0}
 
-    # Same commission as the admin dashboard (A1).
+    # A1's commission card counts Garuda's commission without its GST: 15.00 of the 17.70.
     # _out_for_delivery already made the admin; log in as them.
     login = {"email": "admin@x.in", "password": "longpassword", "role": "admin"}
     token = (await client.post("/api/v1/auth/login/", json=login)).json()["data"]["access"]
     admin = {"Authorization": f"Bearer {token}"}
     stats = (await client.get("/api/v1/dashboard/stats/", headers=admin)).json()
-    assert Decimal(stats["data"]["revenue"]["total_commission"]) == Decimal(e["commission"])
+    assert Decimal(stats["data"]["revenue"]["total_commission"]) == Decimal("15.00")
 
     # Yesterday's delivery moves into previous_total for "today".
     async with engine.begin() as conn:
@@ -317,8 +318,21 @@ async def test_earnings_endpoint(client, sent_otps):
             text("UPDATE orders SET delivered_at = delivered_at - interval '1 day' WHERE id = :o"), {"o": oid}
         )
     e = (await client.get(url, headers=owner)).json()["data"]
-    assert (e["total"], e["previous_total"], e["completed_orders"]) == ("0.00", "85.00", 0)
+    assert (e["total"], e["previous_total"], e["completed_orders"]) == ("0.00", "82.30", 0)
     assert e["change_percent"] == -100.0
+
+    # An order placed before migration 0011 has no frozen payout: subtotal x the current rate.
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE orders SET commission_amount = NULL, commission_gst = NULL, restaurant_payout = NULL,"
+                " rider_pay = NULL, bill = NULL WHERE id = :o"
+            ),
+            {"o": oid},
+        )
+    row = (await client.get(url.replace("earnings", "payouts"), headers=owner)).json()["data"][0]
+    assert (row["sales"], row["commission"], row["payout"]) == ("100.00", "15.00", "85.00")
+    assert (row["commission_gst"], row["restaurant_discount"]) == (None, "0.00")
 
 
 @pytest.mark.usefixtures("db_clean")

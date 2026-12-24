@@ -162,36 +162,34 @@ async def dashboard(db: AsyncSession, owner: User, restaurant_id: UUID) -> Dashb
 
 
 # ---------- earnings (#98) ----------
-def payout(sales: Decimal | None, commission: Decimal | None) -> tuple[Decimal, Decimal, Decimal]:
-    """(sales, commission, payout) in rupees. Each is rounded first, so payout + commission ==
-    sales exactly on screen."""
-    s, c = money(sales), money(commission)
-    return s, c, s - c
+def payout(
+    sales: Decimal | None, commission: Decimal | None, earned: Decimal | None
+) -> tuple[Decimal, Decimal, Decimal]:
+    """(sales, commission, payout) in rupees, each rounded. Since migration 0011 payout isn't
+    sales - commission: packing charge and the restaurant's own offers sit in between."""
+    return money(sales), money(commission), money(earned)
 
 
 async def earnings(
     db: AsyncSession, owner: User, restaurant_id: UUID, period: Period
 ) -> RestaurantEarningsOut:
     """#98 R-Earnings. What the restaurant earns from its delivered orders, by orders.delivered_at:
-    sales = sum of the food subtotal (delivery fee and GST excluded: the fee is the rider's, the tax
-    the government's; coupon discounts are Garuda's, so they aren't subtracted); commission = subtotal
-    x the restaurant's commission_rate_percent, the admin dashboard's (A1) definition; total = payout =
-    sales - commission. Same windows as the rider's #93 (app/core/periods.py)."""
+    sales = sum of the item total (subtotal); commission = commission + GST on it, and total =
+    payout = restaurant_payout, both frozen per order by #24 (migration 0011: item total + packing
+    - the restaurant's offer - commission - its GST; Garuda's coupons don't touch it). Older orders
+    fall back to subtotal x the current rate. Same windows as the rider's #93 (app/core/periods.py)."""
     r = await _owned(db, owner, restaurant_id)
     now = datetime.now(UTC)
     w = earnings_window(period, now)
-    sales, commission, count = await repo.delivered_totals(db, r.id, w.start, None)
-    prev_sales, prev_commission, _ = await repo.delivered_totals(db, r.id, w.previous_start, w.previous_end)
+    sales, commission, earned, count = await repo.delivered_totals(db, r.id, w.start, None)
+    previous = money((await repo.delivered_totals(db, r.id, w.previous_start, w.previous_end))[2])
     days = last_7_days(now)
     by_day = await repo.delivered_by_day(db, r.id, day_start(days[0]))
     daily = []
     for d in days:
-        day_sales, day_commission, day_orders = by_day.get(d, (None, None, 0))
-        daily.append(
-            RestaurantEarningsDayOut(date=d, amount=payout(day_sales, day_commission)[2], orders=day_orders)
-        )
-    sales, commission, total = payout(sales, commission)
-    previous = payout(prev_sales, prev_commission)[2]
+        _, _, day_payout, day_orders = by_day.get(d, (None, None, None, 0))
+        daily.append(RestaurantEarningsDayOut(date=d, amount=money(day_payout), orders=day_orders))
+    sales, commission, total = payout(sales, commission, earned)
     return RestaurantEarningsOut(
         period=period,
         total=total,
@@ -232,19 +230,18 @@ async def analytics(
     starts, length = analytics_days(range_, now)
     start = day_start(starts[0])
     previous_start = day_start(starts[0] - timedelta(days=length))
-    sales, commission, count = await repo.delivered_totals(db, r.id, start, None)
-    prev_sales, prev_commission, prev_count = await repo.delivered_totals(db, r.id, previous_start, start)
+    _, _, earned, count = await repo.delivered_totals(db, r.id, start, None)
+    _, _, prev_earned, prev_count = await repo.delivered_totals(db, r.id, previous_start, start)
 
     weekly = range_ == "90d"
-    sums: dict[date, list] = {d: [Decimal(0), Decimal(0), 0] for d in starts}
-    for d, (day_sales, day_commission, day_orders) in (await repo.delivered_by_day(db, r.id, start)).items():
+    sums: dict[date, list] = {d: [Decimal(0), 0] for d in starts}
+    for d, (_, _, day_payout, day_orders) in (await repo.delivered_by_day(db, r.id, start)).items():
         bucket = sums[d - timedelta(days=d.weekday())] if weekly else sums[d]
-        bucket[0] += day_sales
-        bucket[1] += day_commission
-        bucket[2] += day_orders
+        bucket[0] += day_payout
+        bucket[1] += day_orders
 
-    earnings_now = payout(sales, commission)[2]
-    earnings_before = payout(prev_sales, prev_commission)[2]
+    earnings_now = money(earned)
+    earnings_before = money(prev_earned)
     return RestaurantAnalyticsOut(
         range=range_,
         total_orders=count,
@@ -254,8 +251,7 @@ async def analytics(
         previous_earnings=earnings_before,
         earnings_change_percent=change_percent(earnings_now, earnings_before),
         buckets=[
-            AnalyticsBucketOut(start_date=d, orders=n, earnings=payout(s_, c_)[2])
-            for d, (s_, c_, n) in sums.items()
+            AnalyticsBucketOut(start_date=d, orders=n, earnings=money(p_)) for d, (p_, n) in sums.items()
         ],
     )
 
@@ -284,7 +280,7 @@ async def save_bank_account(
     db: AsyncSession, owner: User, restaurant_id: UUID, body: RestaurantBankAccountIn
 ) -> RestaurantBankAccountOut:
     """#104: add or replace the account the restaurant's earnings are paid to.
-    ponytail: no payout system reads it yet; admins see no restaurant bank details either."""
+    Admins see it on the weekly payout statements (#113/#115, migration 0012)."""
     r = await _owned(db, owner, restaurant_id)
     row = await repo.save_bank_account(db, r.id, body.model_dump())
     await db.commit()
@@ -300,7 +296,7 @@ async def payouts(
     rows, total = await repo.delivered_rows(db, r.id, page.offset, page.page_size)
     out = []
     for row in rows:
-        sales, commission, earned = payout(row["sales"], row["commission"])
+        sales, commission, earned = payout(row["sales"], row["commission"], row["payout"])
         out.append(
             PayoutRowOut(
                 order_id=row["order_id"],
@@ -308,6 +304,8 @@ async def payouts(
                 delivered_at=row["delivered_at"],
                 sales=sales,
                 commission=commission,
+                commission_gst=row["commission_gst"],
+                restaurant_discount=money(row["restaurant_discount"]),
                 payout=earned,
             )
         )
@@ -383,22 +381,32 @@ async def review(
 
 
 async def set_commission(
-    db: AsyncSession, admin: User, restaurant_id: UUID, rate: Decimal, ip: str | None
+    db: AsyncSession,
+    admin: User,
+    restaurant_id: UUID,
+    rate: Decimal,
+    ip: str | None,
+    packing_charge: Decimal | None = None,
 ) -> AdminRestaurantOut:
-    """A9 Restaurants table "Commission %" edit."""
+    """#63: A9 Restaurants table "Commission %" edit, plus the optional packing charge (0011).
+    Both apply to new orders only; placed orders keep what #24 froze."""
     r = await repo.for_review(db, restaurant_id)
     if r is None:
         raise NotFound("Restaurant not found.")
-    old_rate = r.commission_rate_percent
-    await repo.set_commission(db, r, rate)
+    old_values = {"commission_rate_percent": str(r.commission_rate_percent)}
+    new_values = {"commission_rate_percent": str(rate)}
+    if packing_charge is not None:
+        old_values["packing_charge"] = str(r.packing_charge)
+        new_values["packing_charge"] = str(packing_charge)
+    await repo.set_commission(db, r, rate, packing_charge)
     db.add(
         AdminAuditLog(
             admin_id=admin.id,
             action="restaurant.commission",
             entity_type="restaurant",
             entity_id=r.id,
-            old_values={"commission_rate_percent": str(old_rate)},
-            new_values={"commission_rate_percent": str(rate)},
+            old_values=old_values,
+            new_values=new_values,
             ip_address=ip,
         )
     )

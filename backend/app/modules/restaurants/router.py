@@ -381,10 +381,10 @@ async def patch_commission(
     admin: User = Depends(admin_only),
     db: AsyncSession = Depends(get_db),
 ):
-    """A9: admin sets a restaurant's commission rate. Audited."""
+    """#63 A9: admin sets a restaurant's commission rate and (optionally) packing charge. Audited."""
     return ok(
         await service.set_commission(
-            db, admin, restaurant_id, body.commission_rate_percent, client_ip(request)
+            db, admin, restaurant_id, body.commission_rate_percent, client_ip(request), body.packing_charge
         )
     )
 

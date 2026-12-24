@@ -48,6 +48,8 @@ class Restaurant(Base):
     total_reviews: Mapped[int] = mapped_column(server_default=text("0"))
     # Admin-set cut of every delivered order's subtotal (A9 Restaurants table).
     commission_rate_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), server_default=text("15.00"))
+    # Admin-set packing charge added to every bill (#63, migration 0011).
+    packing_charge: Mapped[Decimal] = mapped_column(Numeric(10, 2), server_default=text("0"))
 
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))

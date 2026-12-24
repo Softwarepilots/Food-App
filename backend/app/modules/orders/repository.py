@@ -25,7 +25,7 @@ async def foods_for_order(db: AsyncSession, restaurant_id: UUID, food_ids: list[
     re-price or delete a dish half-way through this order's transaction."""
     rows = await db.execute(
         text(
-            "SELECT f.id, f.name, f.is_available, f.is_in_stock, f.gst_rate, p.price_after_discount"
+            "SELECT f.id, f.name, f.is_available, f.is_in_stock, p.price_after_discount"
             " FROM foods f JOIN food_pricing p ON p.food_id = f.id"
             " WHERE f.restaurant_id = :r AND f.id = ANY(:ids) FOR SHARE OF f"
         ),
@@ -37,15 +37,20 @@ async def foods_for_order(db: AsyncSession, restaurant_id: UUID, food_ids: list[
 async def insert_order(db: AsyncSession, values: dict) -> UUID:
     # order_number, status ('placed') and payment_status ('pending') use column defaults.
     # The AFTER INSERT trigger writes the first order_status_history row.
+    # bill / rates_used go in as JSON text: SQLAlchemy's asyncpg jsonb codec encodes str, decodes to dict.
     return await db.scalar(
         text(
             "INSERT INTO orders (customer_id, restaurant_id, delivery_address_id, delivery_address_text,"
-            " delivery_latitude, delivery_longitude, payment_method, subtotal, delivery_fee, tax_amount,"
-            " discount_amount, coupon_id, total_amount, notes, accept_deadline, idempotency_key)"
+            " delivery_latitude, delivery_longitude, payment_method, subtotal, packing_charge, delivery_fee,"
+            " tax_amount, discount_amount, round_off, coupon_id, total_amount, notes, accept_deadline,"
+            " idempotency_key, distance_m, bill, rates_used, commission_amount, commission_gst,"
+            " restaurant_payout, rider_pay)"
             " VALUES (:customer_id, :restaurant_id, :delivery_address_id, :delivery_address_text,"
             " :delivery_latitude, :delivery_longitude, CAST(:payment_method AS payment_method), :subtotal,"
-            " :delivery_fee, :tax_amount, :discount_amount, :coupon_id, :total_amount, :notes,"
-            " now() + interval '5 minutes', :idempotency_key)"
+            " :packing_charge, :delivery_fee, :tax_amount, :discount_amount, :round_off, :coupon_id,"
+            " :total_amount, :notes, now() + interval '5 minutes', :idempotency_key, :distance_m,"
+            " CAST(:bill AS jsonb), CAST(:rates_used AS jsonb), :commission_amount, :commission_gst,"
+            " :restaurant_payout, :rider_pay)"
             " RETURNING id"
         ),
         values,
@@ -86,7 +91,10 @@ _ORDER_SELECT = (
     " c.full_name AS customer_name, c.phone_number AS customer_phone,"
     # The customer's review (one per order, #28), so C14 shows it instead of the form again.
     " rv.rating AS review_rating, rv.delivery_rating AS review_delivery_rating,"
-    " rv.comment AS review_comment, rv.updated_at AS review_updated_at"
+    " rv.comment AS review_comment, rv.updated_at AS review_updated_at,"
+    # Billing (0011). The service blanks what the viewer's role may not see (OrderOut).
+    " o.bill, o.packing_charge, o.round_off, o.restaurant_payout, o.commission_amount,"
+    " o.commission_gst, coalesce(o.rider_pay, o.delivery_fee) AS rider_pay"
     " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
     " JOIN users c ON c.id = o.customer_id"
     " LEFT JOIN users dp ON dp.id = o.delivery_partner_id"
@@ -194,9 +202,12 @@ async def mark_delivered(db: AsyncSession, order_id: UUID) -> None:
     )
 
 
-async def delivery_fee_of(db: AsyncSession, order_id: UUID) -> Decimal | None:
-    """The rider's pay for the order (#43 "Delivery completed" notification)."""
-    return await db.scalar(text("SELECT delivery_fee FROM orders WHERE id = :o"), {"o": order_id})
+async def rider_pay_of(db: AsyncSession, order_id: UUID) -> Decimal | None:
+    """The rider's pay for the order (#43 "Delivery completed" notification): the frozen rider_pay,
+    or the delivery fee on orders placed before migration 0011 (same as #93)."""
+    return await db.scalar(
+        text("SELECT coalesce(rider_pay, delivery_fee) FROM orders WHERE id = :o"), {"o": order_id}
+    )
 
 
 async def admin_orders(
@@ -214,7 +225,9 @@ async def admin_orders(
     rows = await db.execute(
         text(
             "SELECT o.id, o.order_number, r.name AS restaurant_name, c.full_name AS customer_name,"
-            " o.status::text AS status, o.total_amount, o.created_at"
+            " o.status::text AS status, o.total_amount, o.created_at,"
+            " o.bill, o.packing_charge, o.round_off, o.restaurant_payout, o.commission_amount,"
+            " o.commission_gst, coalesce(o.rider_pay, o.delivery_fee) AS rider_pay"
             " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id JOIN users c ON c.id = o.customer_id"
             " WHERE CAST(:s AS order_status) IS NULL OR o.status = CAST(:s AS order_status)"
             " ORDER BY o.created_at DESC OFFSET :off LIMIT :lim"

@@ -14,6 +14,7 @@ from app.core.periods import IST
 from app.modules.coupons.schemas import RestaurantCouponPatchIn
 from app.modules.restaurants.schemas import DeliveryRadiusPatch, RestaurantBankAccountIn
 from app.modules.restaurants.service import analytics_days
+from tests.test_orders import ADDRESS
 
 BANK = {"account_holder_name": "Spice Garden", "account_number": "1234 5678 9012", "ifsc_code": "sbin0001234"}
 
@@ -193,7 +194,7 @@ async def test_restaurant_offers(client, sent_otps):
     assert anywhere.status_code == 200
 
     # #24: only on an order from that restaurant.
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     order = {"restaurant_id": rid, "address_id": aid, "payment_method": "cod",
              "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}  # fmt: skip
@@ -241,14 +242,14 @@ async def test_analytics_and_payouts(client, sent_otps):
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)).status_code == 200
     today = datetime.now(UTC).astimezone(IST).date()
 
-    # Same payout as #98: 100 subtotal - 15% commission.
+    # Same payout as #98: 100 subtotal - 15% commission - 18% GST on it = 82.30.
     earnings = (await client.get(f"/api/v1/restaurants/{rid}/earnings/", headers=owner)).json()["data"]
     for rng, n in (("7d", 7), ("30d", 30), ("90d", 13)):
         a = (await client.get(analytics, params={"range": rng}, headers=owner)).json()["data"]
         assert (a["total_orders"], a["earnings"], a["previous_earnings"]) == (1, earnings["total"], "0.00")
-        assert a["earnings"] == "85.00" and a["earnings_change_percent"] is None
+        assert a["earnings"] == "82.30" and a["earnings_change_percent"] is None
         assert len(a["buckets"]) == n and a["buckets"][-1]["orders"] == 1
-        assert a["buckets"][-1]["earnings"] == "85.00"
+        assert a["buckets"][-1]["earnings"] == "82.30"
         assert sum(b["orders"] for b in a["buckets"]) == 1
     assert a["buckets"][-1]["start_date"] == (today - timedelta(days=today.weekday())).isoformat()
 
@@ -258,9 +259,10 @@ async def test_analytics_and_payouts(client, sent_otps):
     assert (row["order_id"], row["sales"], row["commission"], row["payout"]) == (
         oid,
         "100.00",
-        "15.00",
-        "85.00",
+        "17.70",
+        "82.30",
     )
+    assert (row["commission_gst"], row["restaurant_discount"]) == ("2.70", "0.00")
     assert row["order_number"].startswith("GRD-") and row["delivered_at"]
 
     # Eight days ago: out of this week's window, into the previous one.
@@ -274,7 +276,7 @@ async def test_analytics_and_payouts(client, sent_otps):
         0,
         1,
         "0.00",
-        "85.00",
+        "82.30",
     )
     assert a["orders_change_percent"] == -100.0 and a["earnings_change_percent"] == -100.0
 
@@ -330,8 +332,9 @@ async def test_delivery_radius_hides_far_customers(client, sent_otps):
         assert r.status_code == 200, r.text
         return rid in [x["id"] for x in r.json()["data"]]
 
-    far = "?lat=11.2&lng=79.838"  # ~30 km north
-    assert await listed(far)  # no limit yet
+    assert not await listed("?lat=11.2&lng=79.838")  # ~30 km: past the last delivery slab (8 km)
+    far = "?lat=10.97&lng=79.838"  # ~5 km straight, ~6.4 km estimated road distance
+    assert await listed(far)  # inside the slabs, no radius yet
 
     r = await client.patch(url, json={"delivery_radius_km": 5}, headers=owner)
     assert r.status_code == 200, r.text

@@ -10,6 +10,16 @@ from app.core.database import engine
 from app.modules.orders.schemas import OrderCreateIn, OrderReviewIn
 from tests.test_restaurants import BODY, _owner_headers
 
+# A pinned Karaikal address ~0.7 km (estimated road distance) from test_restaurants.BODY.
+ADDRESS = {
+    "address_line1": "12 Beach Rd",
+    "city": "Karaikal",
+    "state": "Puducherry",
+    "pincode": "609602",
+    "latitude": 10.93,
+    "longitude": 79.84,
+}
+
 
 # ---------- unit: request shape ----------
 def _body(**over) -> dict:
@@ -56,6 +66,8 @@ async def _open_restaurant_with_menu(client) -> tuple[str, dict, dict]:
             "UPDATE restaurants SET approval_status = 'approved', is_accepting_orders = true WHERE id = :r",
             r=rid,
         )
+        # Most tests order one dish; the minimum-order rule has its own tests (test_billing.py).
+        await one("UPDATE billing_settings SET minimum_order = 0")
         # Overnight hours 00:01 -> 00:00 on every day: open except for one minute.
         for d in range(7):
             await one(
@@ -99,7 +111,7 @@ async def test_place_order_prices_on_server(client, sent_otps):
 
     rid, ids, _ = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     key = str(uuid4())
     body = {
@@ -115,9 +127,14 @@ async def test_place_order_prices_on_server(client, sent_otps):
     r = await client.post("/api/v1/orders/", json=body, headers=customer)
     assert r.status_code == 201, r.text
     o = r.json()["data"]
-    # Dosa: (120 - 20) + 2 x 15 = 130 x 2 = 260. Biryani half: 150. GST 5%: 13.00 + 7.50.
-    assert (o["subtotal"], o["tax_amount"], o["delivery_fee"]) == ("410.00", "20.50", "30.00")
-    assert o["total_amount"] == "460.50" and o["status"] == "placed" and o["payment_status"] == "pending"
+    # Dosa: (120 - 20) + 2 x 15 = 130 x 2 = 260. Biryani half: 150. Food GST 5% of 410 = 20.50.
+    # ~0.7 km -> the 25.00 slab = 21.19 + 3.81 GST. 410 + 20.50 + 25 = 455.50 -> pays 456 (+0.50).
+    assert (o["subtotal"], o["tax_amount"], o["delivery_fee"]) == ("410.00", "24.31", "21.19")
+    assert (o["total_amount"], o["round_off"], o["packing_charge"]) == ("456.00", "0.50", "0.00")
+    assert o["status"] == "placed" and o["payment_status"] == "pending"
+    assert o["bill"]["payable"] == "456.00" and o["bill"]["delivery_fee_total"] == "25.00"
+    # A customer never sees the restaurant's payout or the rider's pay.
+    assert o["restaurant_payout"] is None and o["commission_amount"] is None and o["rider_pay"] is None
     assert o["delivery_address_text"] == "12 Beach Rd, Karaikal, Puducherry 609602"
     assert o["order_number"].startswith("GRD-") and o["accept_deadline"]
     dosa = next(i for i in o["items"] if i["food_name"] == "Masala Dosa")
@@ -159,7 +176,7 @@ async def test_online_order_is_hidden_from_the_restaurant_until_paid(client, sen
 
     rid, ids, owner = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     body = {
         "restaurant_id": rid,
@@ -220,7 +237,7 @@ async def test_place_order_with_coupon(client, sent_otps):
     assert coupon.status_code == 201, coupon.text
 
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     body = {
         "restaurant_id": rid,
@@ -232,10 +249,13 @@ async def test_place_order_with_coupon(client, sent_otps):
     r = await client.post("/api/v1/orders/", json=body, headers=customer)
     assert r.status_code == 201, r.text
     o = r.json()["data"]
-    # Subtotal (120-20)*2=200, GST 5%=10.00, 10% off 200 = 20.00.
+    # Subtotal (120-20)*2=200, GST 5%=10.00, Garuda's 10% off 200 = 20.00 (after GST).
     assert o["subtotal"] == "200.00" and o["discount_amount"] == "20.00"
-    assert o["coupon_code"] == "WELCOME10"
-    assert o["total_amount"] == "220.00"  # 200 + 30 fee + 10 tax - 20 discount
+    assert o["coupon_code"] == "WELCOME10" and o["bill"]["platform_discount"] == "20.00"
+    assert o["total_amount"] == "215.00"  # 200 + 10 GST + 25 delivery slab - 20 coupon
+    async with engine.connect() as conn:
+        payout = await conn.scalar(text("SELECT restaurant_payout FROM orders WHERE id = :o"), {"o": o["id"]})
+    assert str(payout) == "164.60"  # a platform coupon doesn't touch the payout: 200 - 30 - 5.40
 
     async with engine.connect() as conn:
         used = (await conn.execute(text("SELECT times_used FROM coupons WHERE code = 'WELCOME10'"))).scalar()
@@ -265,7 +285,7 @@ async def test_restaurant_moves_orders_on(client, sent_otps):
 
     rid, ids, owner = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     body = {"restaurant_id": rid, "address_id": aid, "payment_method": "cod",
             "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}  # fmt: skip
@@ -336,7 +356,7 @@ async def test_online_order_is_hidden_from_the_restaurant_until_paid(client, sen
 
     rid, ids, owner = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     body = {"restaurant_id": rid, "address_id": aid, "payment_method": "online",
             "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}  # fmt: skip
@@ -383,7 +403,7 @@ async def test_customer_detail_cancel_and_review(client, sent_otps):
 
     rid, ids, owner = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     body = {"restaurant_id": rid, "address_id": aid, "payment_method": "cod",
             "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}  # fmt: skip

@@ -94,17 +94,20 @@ EarningsPeriod = Literal["today", "week", "month"]
 
 class RestaurantEarningsDayOut(BaseModel):
     date: date  # local (Asia/Kolkata) calendar day
-    amount: Decimal  # payout that day = sales - commission
+    amount: Decimal  # payout that day (see RestaurantEarningsOut)
     orders: int
 
 
 class RestaurantEarningsOut(BaseModel):
-    """#98 R-Earnings. total = payout = sales - commission, over delivered orders."""
+    """#98 R-Earnings over delivered orders. total = payout = each order's frozen restaurant_payout
+    (item total + packing - restaurant offer - commission - GST on commission, migration 0011); older
+    orders: subtotal - subtotal x the current commission rate."""
 
     period: EarningsPeriod
     total: Decimal
     sales: Decimal  # food subtotal (no delivery fee, tax or coupon discount)
-    commission: Decimal  # subtotal x restaurants.commission_rate_percent, as A1's commission card
+    # frozen commission + its GST; older orders: subtotal x restaurants.commission_rate_percent
+    commission: Decimal
     completed_orders: int
     previous_total: Decimal
     change_percent: float | None  # vs previous_total; null when that is 0
@@ -118,7 +121,7 @@ AnalyticsRange = Literal["7d", "30d", "90d"]
 class AnalyticsBucketOut(BaseModel):
     start_date: date  # local day; for 90d the Monday of the week
     orders: int
-    earnings: Decimal  # payout = sales - commission, as #98
+    earnings: Decimal  # payout, as #98
 
 
 class RestaurantAnalyticsOut(BaseModel):
@@ -169,9 +172,11 @@ class PayoutRowOut(BaseModel):
     order_id: UUID
     order_number: str
     delivered_at: datetime
-    sales: Decimal  # food subtotal
-    commission: Decimal  # subtotal x the restaurant's current commission rate
-    payout: Decimal  # sales - commission
+    sales: Decimal  # item total (subtotal)
+    commission: Decimal  # commission + its GST; older orders: subtotal x the current rate
+    commission_gst: Decimal | None  # null on orders placed before migration 0011
+    restaurant_discount: Decimal  # the restaurant's own offer on this order ("0.00" if none)
+    payout: Decimal  # orders.restaurant_payout; older orders: sales - commission
 
 
 class DeliveryRadiusPatch(BaseModel):
@@ -240,6 +245,7 @@ class AdminRestaurantOut(BaseModel):
     is_accepting_orders: bool
     rejection_reason: str | None
     commission_rate_percent: Decimal
+    packing_charge: Decimal  # added to every order's bill, taxed as food (migration 0011)
     created_at: datetime
 
 
@@ -249,9 +255,11 @@ class RestaurantRejectIn(BaseModel):
 
 
 class CommissionPatchIn(BaseModel):
-    """Admin: A9 Restaurants table "Commission %" edit."""
+    """#63 admin: A9 Restaurants table "Commission %" (and packing charge) edit."""
 
     commission_rate_percent: Annotated[Decimal, Field(ge=0, le=100)]
+    # Optional: left out = unchanged. Per order, before the restaurant offer and GST.
+    packing_charge: Annotated[Decimal, Field(ge=0, le=500, decimal_places=2)] | None = None
 
 
 class TopRestaurantOut(BaseModel):

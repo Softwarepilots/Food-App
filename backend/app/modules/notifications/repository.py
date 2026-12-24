@@ -53,11 +53,13 @@ async def insert_for_online_riders(
     db: AsyncSession, order_id: UUID, title: str, notification_type: str
 ) -> None:
     """One INSERT ... SELECT: a row for every online, verified, active rider, with the order's
-    restaurant name and delivery fee in the body. Zero riders online inserts nothing."""
+    restaurant name and the rider's pay (rider_pay, or delivery_fee on pre-0011 orders) in the body.
+    Zero riders online inserts nothing."""
     await db.execute(
         text(
             "INSERT INTO notifications (user_id, title, body, notification_type, data)"
-            " SELECT dp.user_id, :title, r.name || ' · ₹' || o.delivery_fee::text, :type,"
+            " SELECT dp.user_id, :title,"
+            " r.name || ' · ₹' || coalesce(o.rider_pay, o.delivery_fee)::text, :type,"
             " jsonb_build_object('order_id', o.id::text)"
             " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
             " CROSS JOIN delivery_partners dp JOIN users u ON u.id = dp.user_id"

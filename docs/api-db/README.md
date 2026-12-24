@@ -65,6 +65,7 @@ The apps read `data` and `meta`. On an error they show `error.message` in a Snac
 | 403 | `permission_denied` | Wrong role, not the owner, or account inactive | SnackBar |
 | 404 | `not_found` | The id doesn't exist or isn't visible to this user | SnackBar or "not found" state |
 | 409 | `conflict` | Invalid status transition (`orders_status_change` raises), order already claimed, shift full | SnackBar, then reload |
+| 409 | `cash_limit` | #41: the rider holds too much COD cash to accept another cash order (§2.13) | Show the server's message (dialog or SnackBar) |
 | 429 | `throttled` | OTP resend or login rate limit | SnackBar |
 | 500 | `server_error` | Anything unexpected | SnackBar with "Try again" |
 
@@ -138,7 +139,7 @@ R = restaurant, D = rider, A = admin.
 
 | # | Method | Endpoint | Request | Response `data` |
 |---|---|---|---|---|
-| 13 | GET | `/restaurants/` | `?page&search&category&cuisine&city&lat&lng&only_open&veg` | `RestaurantCard[]` + `meta`. With `lat`+`lng` it also hides restaurants whose `delivery_radius_km` (#106) is set and smaller than the distance; without them the radius isn't applied |
+| 13 | GET | `/restaurants/` | `?page&search&category&cuisine&city&lat&lng&only_open&veg` | `RestaurantCard[]` + `meta`. With `lat`+`lng` it also hides restaurants that wouldn't deliver there: the bill's **estimated road distance** (haversine metres × 1.3, rounded; see #107) must be ≤ min(`delivery_radius_km` × 1000 (#106, NULL = ignored), the last delivery slab's `max_distance_m`). `distance_km` on the card stays the straight-line distance. Without `lat`/`lng` no distance filter applies |
 | 14 | GET | `/restaurants/categories/` | — | `[{ id, slug, name, icon_url }]`: every category (seeded by migration 0007), always shown. #13's `?category=<slug>` matches restaurants an admin linked via #87 **or** with a dish name / cuisine tag containing one of the category's keywords (`CATEGORY_KEYWORDS` in `modules/restaurants/service.py`, e.g. `tiffin` → dosa, idli, pongal, poori…) |
 | 15 | GET | `/restaurants/{id}/` | — | `RestaurantCard` + `business_hours[]`, `description`, `delivery_radius_km` (decimal string like `"5.0"`, or `null` = no limit) |
 | 16 | GET | `/restaurants/favorites/` | — | `RestaurantCard[]` |
@@ -172,6 +173,7 @@ R = restaurant, D = rider, A = admin.
 
 | # | Method | Endpoint | App | Request | Response `data` |
 |---|---|---|---|---|---|
+| 107 | POST | `/orders/quote/` | C | #24's body without `payment_method`/`notes`/`idempotency_key`/`expected_payable`: `{ restaurant_id, address_id, items:[…], coupon_code? }` | `Bill`. Priced exactly as #24 would charge right now; writes nothing (a coupon is checked, not used). Same errors as #24. Rate limit 60/min per IP |
 | 24 | POST | `/orders/` | C | see below | `Order` |
 | 25 | GET | `/orders/` | C | `?page` | `Order[]` + `meta` |
 | 26 | GET | `/orders/{id}/` | C | — | `Order` |
@@ -192,6 +194,7 @@ Place-order request (`POST /orders/`):
   "notes": "Less spicy please",
   "coupon_code": "WELCOME10",
   "idempotency_key": "6f3e…",
+  "expected_payable": "235.00",
   "items": [
     { "food_id": "a1…", "variant_id": "v2…", "quantity": 2,
       "addon_quantities": { "ad9…": 1 }, "notes": "No onion" }
@@ -199,11 +202,24 @@ Place-order request (`POST /orders/`):
 }
 ```
 `idempotency_key` is **built**: the app sends one per attempt; a retry with the same key returns the first order (200, not 201).
-#24 is **built**. The server prices every line from the DB: unit = (variant `price` or `food_pricing.price_after_discount`) + add-ons; `tax_amount` = Σ round(line_total × `gst_rate`/100, 2); `delivery_fee` = the `DELIVERY_FEE` setting (flat, default 30.00). `coupon_code` is optional; when sent it's validated and consumed through #54's rules in the same transaction (a restaurant's own coupon only on that restaurant's order, else 400 `details.code`), giving `discount_amount` (else 0 and `coupon_code: null`). A dish with sizes needs a `variant_id`. `payment_method: "online"` is accepted and priced the same way as `"cod"`; see §2.9 (#67-69) for how it actually gets paid.
+#24 is **built**. The server prices every line from the DB: unit = (variant `price` or `food_pricing.price_after_discount`) + add-ons. Since migration 0011 the whole bill comes from one function shared with #107 (`app/modules/orders/billing.py`, a port of food_backend's `billing.py`, fee mode **all-in**; integer paise inside, half-up rounding):
+
+- **Distance** = restaurant pin → the address's pin, straight-line (haversine) metres × 1.3, rounded (an estimate; no maps API). Address without a pin → 400 `details.address_id` `["Set this address's location on the map first."]`. Further than the last slab, or than the restaurant's `delivery_radius_km` when that is shorter → 400 `details.address_id` `["Sorry, this restaurant doesn't deliver to this address."]`.
+- **Minimum order**: item total < `billing_settings.minimum_order` (default ₹149) → 400 `details.items` `["Minimum order is ₹149. Add ₹49 more."]`.
+- **Coupons**: a coupon with `restaurant_id` is the restaurant's offer → `restaurant_discount` (before GST, lowers the restaurant's payout). A platform coupon (`restaurant_id` NULL) → `platform_discount` (after GST, Garuda pays it; payout unaffected). Amount and checks as #54 (`min_order_value` against the item total); errors 400 `details.code`.
+- **Bill**: `food_taxable` = item total + `restaurants.packing_charge` − restaurant offer; `food_gst` = 5% (admin-editable, flat: `foods.gst_rate` is no longer used) of that; `delivery_fee_total` = the slab fee for the distance, GST **inside** (`delivery_fee` = fee ÷ 1.18, `delivery_gst` = the rest); `total` = food_taxable + food GST + delivery fee total − platform coupon; `payable` = `total` rounded to the nearest rupee (half up), `round_off` = the difference (−0.50…+0.49). GST is shown as CGST + SGST halves (odd paisa to SGST). No platform fee, no tips.
+- **Restaurant**: `commission_amount` = food_taxable × the restaurant's rate; `commission_gst` = 18% of that; `restaurant_payout` = food_taxable − both.
+- **Rider**: `rider_pay` = ₹20 base + ₹6/km beyond 2 km (admin-editable), for the same distance.
+- **Frozen on the order**: `subtotal` = item total, `packing_charge`, `delivery_fee` = delivery before GST, `tax_amount` = food GST + delivery GST, `discount_amount` = restaurant offer + platform coupon, `round_off`, `total_amount` = payable (`orders_total_matches` = subtotal + packing_charge + delivery_fee + tax_amount − discount_amount + round_off), plus `distance_m`, `bill` (the `Bill` JSON), `rates_used` (rates, slabs, commission %, packing, radius used), `commission_amount`, `commission_gst`, `restaurant_payout`, `rider_pay`. Changing rates later never changes a placed order.
+- **`expected_payable`** (optional, decimal string): the `payable` the customer saw on #107. If it differs from the server's → **409 `price_changed`** ("The price has changed. Please check the new bill."), no order is created and the coupon isn't used; the app re-quotes. An idempotent retry still returns the existing order first.
+
+A dish with sizes needs a `variant_id`. `payment_method: "online"` is accepted and priced the same way as `"cod"`; see §2.9 (#67-69) for how it actually gets paid.
+
+`Bill` (#107, and `Order.bill`) = `{ distance_km: "3.4", item_total, packing_charge, restaurant_discount, food_taxable, food_gst, food_cgst, food_sgst, food_gst_percent: "5.00", delivery_fee_total, delivery_fee, delivery_gst, delivery_cgst, delivery_sgst, service_gst_percent: "18.00", platform_discount, coupon_code: "WELCOME10"|null, total, round_off, payable }`. Every amount is a decimal string in rupees; `distance_km` has one decimal. Example (₹200 of food, ₹10 packing, a ₹10 restaurant offer, 0.7 km): food_taxable 200.00, food_gst 10.00, delivery_fee_total 25.00 (= 21.19 + 3.81), total 235.00, round_off 0.00, payable 235.00.
 
 #26 also returns `status_history:[{ to_status, changed_at }]` (built from `order_status_history`; lists leave it `[]`). #27 works only while `placed`/`accepted` (else 409). #28 needs a delivered order (else 409), replaces the one review per order, ignores `delivery_rating` when no rider was assigned, and recomputes `restaurants.average_rating/total_reviews` and `delivery_partners.rating_avg`.
 
-`Order` = `{ id, order_number:"GRD-1001", restaurant_id, restaurant_name, restaurant_image_url, items:[{ id, food_name, variant_name, addon_names[], quantity, unit_price, line_total, notes }], delivery_address_text, status, payment_status, payment_method, subtotal, delivery_fee, tax_amount, discount_amount, coupon_code, total_amount, notes, created_at, accept_deadline, estimated_prep_minutes, estimated_delivery_at, delivery_partner_name, delivery_partner_phone, customer_name, customer_phone, review }`. `review` = `{ rating, delivery_rating, comment, updated_at }` once the customer has rated the order (#28), else `null`; C14 shows it instead of the rating form.
+`Order` = `{ id, order_number:"GRD-1001", restaurant_id, restaurant_name, restaurant_image_url, items:[{ id, food_name, variant_name, addon_names[], quantity, unit_price, line_total, notes }], delivery_address_text, status, payment_status, payment_method, subtotal, delivery_fee, tax_amount, discount_amount, coupon_code, total_amount, notes, created_at, accept_deadline, estimated_prep_minutes, estimated_delivery_at, delivery_partner_name, delivery_partner_phone, customer_name, customer_phone, review, bill, packing_charge, round_off, restaurant_payout, commission_amount, commission_gst, rider_pay }`. `review` = `{ rating, delivery_rating, comment, updated_at }` once the customer has rated the order (#28), else `null`; C14 shows it instead of the rating form. Billing fields (migration 0011): `bill` = `Bill` (null on orders placed before 0011), visible to every role that can see the order; `packing_charge`, `round_off` always (`"0.00"` on older orders); `restaurant_payout`, `commission_amount`, `commission_gst` only for the **restaurant owner** (#29/#30) and admin, `null` for customers and riders (and on older orders); `rider_pay` only for the **rider** (#40–#43) and admin, `null` for customers and restaurants; on older orders it falls back to `delivery_fee`.
 `OrderTracking` (#71) = `{ order_id, status, restaurant:{ latitude, longitude }, delivery:{ latitude, longitude } | null, rider:{ latitude, longitude, heading, recorded_at } | null }`. Coordinates are decimal strings (numeric(9,6)). `delivery` is null for addresses saved without coordinates; `rider` is set only while `out_for_delivery` and after the rider's first #70 point. The same point is pushed live on `/ws/orders/{id}` as `{ "type": "rider_location", latitude, longitude, heading, recorded_at }`.
 `OrderChat` (#75) = `{ order_id, status, can_send, messages: OrderMessage[] }`; `OrderMessage` = `{ id, sender_role: "customer"|"delivery_partner", body, created_at, is_mine }`. `can_send` is false before a rider is assigned and once the order is delivered or cancelled; the history stays readable. `is_mine` is computed for the caller, so the apps never need their own user id. Table `order_messages` (migration 0006).
 
@@ -219,7 +235,7 @@ Place-order request (`POST /orders/`):
 | 72 | PATCH | `/restaurants/{id}/location/` | `{ address_line, city, latitude, longitude }` (same rules as #32) | `OwnerRestaurant`. R10 Settings → Restaurant location; owner-only (another owner's id → 404). No re-approval needed |
 | 35 | GET | `/restaurants/{id}/business-hours/` | — | `[{ day_of_week, opening_time:"09:00:00", closing_time, is_closed }]` |
 | 36 | **PUT** | `/restaurants/{id}/business-hours/` | `{ "entries": [ 7 × { day_of_week, opening_time, closing_time, is_closed } ] }` | same as 35 |
-| 63 | PATCH | `/restaurants/{id}/commission/` (A) | `{ "commission_rate_percent": 12.5 }` | admin-restaurant row (§2.8), with the new rate |
+| 63 | PATCH | `/restaurants/{id}/commission/` (A) | `{ "commission_rate_percent": 12.5, "packing_charge"?: "10.00" }` | admin-restaurant row (§2.8), with the new rate (and packing charge) |
 | 64 | GET | `/restaurants/admin/top/` (A) | `?limit` (default 5) | `TopRestaurant[]` — A1 Dashboard "Top Performing Partners" |
 | 53 | GET | `/restaurants/{id}/documents/` | — | `RestaurantDocument[]` (FSSAI, PAN, GSTIN; another owner's id → 404) |
 | 54 | POST | `/restaurants/{id}/documents/` | **multipart/form-data**: `document_type` (`fssai_license` \| `pan_card` \| `gstin_certificate`), `document_number`, `expiry_date` (`YYYY-MM-DD`, FSSAI only, must be in the future), `file` (PDF/JPG/PNG, ≤ 5 MB) | `RestaurantDocument` (201). Same type again replaces the file and goes back to `pending` |
@@ -233,10 +249,10 @@ Place-order request (`POST /orders/`):
 | 106 | PATCH | `/restaurants/{id}/delivery-radius/` | `{ "delivery_radius_km": 5 }` (1–30, one decimal place; `null` = no limit; the key is required) | `OwnerRestaurant` |
 
 `OwnerRestaurant` = `{ id, name, cover_image_url, address_line, city, latitude, longitude, average_rating, total_reviews, is_active, is_accepting_orders, approval_status, display_status, delivery_radius_km }`. `delivery_radius_km` is a JSON **number** (e.g. `5.0`) or `null` = no limit (#106).
-`RestaurantAnalytics` (#102) = `{ range: "7d", total_orders: 248, previous_total_orders: 194, orders_change_percent: 27.84|null, earnings: "62480.00", previous_earnings: "47300.00", earnings_change_percent: 32.09|null, buckets: [{ start_date: "2026-12-18", orders: 31, earnings: "7820.00" }] }`. Delivered orders only, on `orders.delivered_at` in Asia/Kolkata; `earnings` = payout = sales − commission, the #98 formula. The window ends today: `7d`/`30d` = that many days, one bucket per day; `90d` = 13 weekly buckets (`start_date` = Monday), so its window starts on the Monday 12 weeks before this week's and is 85–91 days long. `previous_*` covers the same number of days immediately before. Percentages 2 dp, `null` when the previous figure is 0. Buckets oldest first, zero-filled.
+`RestaurantAnalytics` (#102) = `{ range: "7d", total_orders: 248, previous_total_orders: 194, orders_change_percent: 27.84|null, earnings: "62480.00", previous_earnings: "47300.00", earnings_change_percent: 32.09|null, buckets: [{ start_date: "2026-12-18", orders: 31, earnings: "7820.00" }] }`. Delivered orders only, on `orders.delivered_at` in Asia/Kolkata; `earnings` = payout, the #98 formula. The window ends today: `7d`/`30d` = that many days, one bucket per day; `90d` = 13 weekly buckets (`start_date` = Monday), so its window starts on the Monday 12 weeks before this week's and is 85–91 days long. `previous_*` covers the same number of days immediately before. Percentages 2 dp, `null` when the previous figure is 0. Buckets oldest first, zero-filled.
 `RestaurantBankAccount` (#103/#104) = `{ account_holder_name, account_last4: "9012", ifsc_code, bank_name|null, updated_at }`. The full number is never returned. Table `restaurant_bank_accounts` (migration 0010). No payout system reads it yet.
-`PayoutRow` (#105) = `{ order_id, order_number, delivered_at, sales, commission, payout }`: one delivered order's share, using #98's formula (current commission rate, each part rounded, `payout = sales − commission`). It's an **earnings ledger, not transfers**: Garuda has no payout system, so nothing records money actually paid out.
-`RestaurantEarnings` = `{ period, total, sales, commission, completed_orders, previous_total, change_percent, daily: [{ date: "2026-12-17", amount, orders }] }`, e.g. `{"period":"today","total":"2850.00","sales":"3200.00","commission":"350.00","completed_orders":15,"previous_total":"2500.00","change_percent":14.0,"daily":[…7]}`. `sales` = sum of `orders.subtotal` (the food; delivery fee, GST and coupon discount are not the restaurant's); `commission` = `subtotal × restaurants.commission_rate_percent / 100` summed — the same formula as #44's `revenue.total_commission` (view `admin_dashboard_stats`, migration 0002), so A1 and the partner app agree. It uses the restaurant's **current** rate (no per-order snapshot exists), so changing the rate (#63) restates past periods. `total` = payout = `sales − commission` (each rounded to paisa first); `daily[].amount` is the payout of that day; `previous_total` is the payout of yesterday / last Mon–Sun week / last calendar month; `change_percent` 2 dp, `null` when `previous_total` is 0; `daily` always 7 entries, oldest first ending today, zero-filled. Money = decimal strings.
+`PayoutRow` (#105) = `{ order_id, order_number, delivered_at, sales, commission, commission_gst, restaurant_discount, payout }`: one delivered order's share, using #98's formula (each part rounded). `commission_gst` is `null` on orders placed before migration 0011; `restaurant_discount` is the restaurant's own offer on that order (from `orders.bill`, `"0.00"` if none). It's an **earnings ledger, not transfers**: Garuda has no payout system, so nothing records money actually paid out.
+`RestaurantEarnings` = `{ period, total, sales, commission, completed_orders, previous_total, change_percent, daily: [{ date: "2026-12-17", amount, orders }] }`, e.g. `{"period":"today","total":"2850.00","sales":"3200.00","commission":"350.00","completed_orders":15,"previous_total":"2500.00","change_percent":14.0,"daily":[…7]}`. `sales` = sum of `orders.subtotal` (the item total); per order `commission` = `coalesce(commission_amount + commission_gst, subtotal × current rate / 100)` and payout = `coalesce(restaurant_payout, subtotal − subtotal × current rate / 100)`: orders placed since migration 0011 use what #24 froze (payout = item total + packing − restaurant offer − commission − GST on commission, so it is **not** `sales − commission` any more); older orders fall back to the restaurant's current rate. #44's `revenue.total_commission` counts `coalesce(commission_amount, subtotal × rate / 100)`, i.e. Garuda's commission without its GST. `total` = payout (sums rounded to paisa); `daily[].amount` is the payout of that day; `previous_total` is the payout of yesterday / last Mon–Sun week / last calendar month; `change_percent` 2 dp, `null` when `previous_total` is 0; `daily` always 7 entries, oldest first ending today, zero-filled. Money = decimal strings.
 `TopRestaurant` = `{ id, name, owner_phone, cuisine_tags[], city, average_rating, commission_rate_percent, completed_orders, is_active }` — approved restaurants only, ranked by delivered-order count.
 `RestaurantDocument` = `{ id, document_type, document_number, original_filename, content_type, file_size_bytes, expiry_date, verification_status: pending|approved|rejected, rejection_reason, reviewed_at, created_at, updated_at, file_url, download_url }`. Files live in the private Supabase Storage bucket `documents`; the table `restaurant_documents` (migration 0002) stores the object path only. `file_url` is a signed link valid for `SIGNED_URL_SECONDS` (300 s): open it right away, never store it. The number must match the restaurant's own `fssai_number` / `pan_number` / `gst_number` when that is set.
 
@@ -247,14 +263,14 @@ Place-order request (`POST /orders/`):
 
 | # | Method | Endpoint | Request | Response `data` |
 |---|---|---|---|---|
-| 37 | GET | `/delivery/partners/me/` | — | `Partner` or `404` (no profile) |
+| 37 | GET | `/delivery/partners/me/` | — | `Partner` (now with `upi_id`, migration 0012) or `404` (no profile) |
 | 38 | POST | `/delivery/partners/me/` | `{ vehicle_type, vehicle_number, license_number }` | `Partner`. Documents (#59) or bank account (#60) missing → 400 that names them |
 | 39 | PATCH | `/delivery/partners/me/status/` | `{ "status": "online" }` | `Partner` |
-| 40 | GET | `/delivery/orders/available/` | `?page&page_size` | `Order[]` + `meta` (ready, unclaimed, oldest first; `customer_name`/`customer_phone` are `null`) |
-| 41 | POST | `/delivery/orders/{id}/accept/` | — | `Order` |
+| 40 | GET | `/delivery/orders/available/` | `?page&page_size` | `Order[]` + `meta` (ready, unclaimed, oldest first; `customer_name`/`customer_phone` are `null`; `payment_method` `cod`\|`online` tells the rider whether cash is collected) |
+| 41 | POST | `/delivery/orders/{id}/accept/` | — | `Order`. A **cash** order when the rider already holds cash ≥ `rider_cash_limit` (−wallet balance) → 409 with code **`cash_limit`** and the message "You're holding ₹X in cash. Deposit it with Garuda before taking another cash order." Online orders are never blocked |
 | 42 | GET | `/delivery/orders/mine/` | `?page&page_size` | `Order[]` + `meta` (newest first; `customer_phone` only while `out_for_delivery`) |
-| 43 | POST | `/delivery/orders/{id}/deliver/` | — | `Order` |
-| 93 | GET | `/delivery/partners/me/earnings/` | `?period=today\|week\|month` (default `today`; anything else → 400 `validation_error`, `details.period`) | `Earnings`. A rider earns each delivered order's `delivery_fee`. Windows in Asia/Kolkata time on `orders.delivered_at`: today = midnight→now, week = Monday 00:00→now, month = the 1st 00:00→now; `previous_total` = all of yesterday / last Mon–Sun week / last calendar month. No rider profile → 404 |
+| 43 | POST | `/delivery/orders/{id}/deliver/` | — | `Order`. Online order not paid yet → 409 `conflict` "The online payment hasn't been received." Posts the wallet entries (§2.13) in the same transaction |
+| 93 | GET | `/delivery/partners/me/earnings/` | `?period=today\|week\|month` (default `today`; anything else → 400 `validation_error`, `details.period`) | `Earnings`. A rider earns each delivered order's `rider_pay` (frozen by #24 since migration 0011; older orders: their `delivery_fee`). `delivery_fees` keeps its name and means that trip pay. Windows in Asia/Kolkata time on `orders.delivered_at`: today = midnight→now, week = Monday 00:00→now, month = the 1st 00:00→now; `previous_total` = all of yesterday / last Mon–Sun week / last calendar month. No rider profile → 404 |
 | 70 | PUT | `/delivery/partners/me/location/` | `{ latitude, longitude, heading? }` (decimal strings or numbers; bounds = the table's CHECKs) | `{ order_id, recorded_at }`. Only while the rider has an order `out_for_delivery` (else 409); saves the latest point and pushes `rider_location` on that order's WebSocket. Max 30 per minute per rider |
 | 58 | GET | `/delivery/partners/me/documents/` | — | `RiderDocument[]` (the Setup files uploaded so far) |
 | 59 | POST | `/delivery/partners/me/documents/` | **multipart/form-data**: `document_type` (`aadhaar` \| `voter_id` \| `pan_card` \| `driving_licence` \| `selfie`), `file` (PDF/JPG/PNG, ≤ 5 MB; the selfie must be a photo) | `RiderDocument` (201). Same type again replaces the file. Verified rider → 409 |
@@ -264,7 +280,7 @@ Place-order request (`POST /orders/`):
 | P3 | POST | `/delivery/shifts/{id}/book/` | — | `Shift` (verified riders only; full, already booked or started → 409) |
 | P4 | POST | `/delivery/shifts/{id}/cancel/` | — | `Shift` (before the slot starts; not booked → 404) |
 
-`Partner` = `{ user_id, vehicle_type, vehicle_number, license_number, status: offline|online|on_delivery, is_verified, rating_avg, total_deliveries }`
+`Partner` = `{ user_id, vehicle_type, vehicle_number, license_number, status: offline|online|on_delivery, is_verified, rating_avg, total_deliveries, upi_id|null }`
 `RiderDocument` = `{ document_type, original_filename, content_type, file_size_bytes, updated_at }`. Tables `rider_documents` and `rider_bank_accounts` (migration 0004); files under `riders/<user_id>/` in the private `documents` bucket. No Aadhaar number is stored.
 `Shift` = `{ id, date, start_time, end_time, rate_min_per_hour, rate_max_per_hour, is_peak, capacity, booked_count, is_full, is_booked_by_me }`
 `Earnings` = `{ period, total, deliveries, delivery_fees, incentives, tips, previous_total, change_percent, daily: [{ date: "2026-12-17", amount, deliveries }] }`. Money fields are decimal strings (`"850.00"`); `total` = `delivery_fees` (+ `incentives` + `tips`, both always `"0.00"` for now: no data yet); `change_percent` is a number with 2 dp vs `previous_total`, `null` when that is 0; `daily` always has exactly 7 entries, the last 7 local days ending today, oldest first, zero-filled.
@@ -274,7 +290,7 @@ Place-order request (`POST /orders/`):
 | # | Method | Endpoint | Request | Response `data` |
 |---|---|---|---|---|
 | 44 | GET | `/dashboard/stats/` | — | `{ users{total, customer, restaurant_owner, delivery_partner, admin}, restaurants{total, pending, approved, rejected}, orders{active, today_count, today_revenue, total}, delivery{online, unverified, total}, revenue{total_delivered, total_commission}, top_restaurants: TopRestaurant[] }` |
-| 45 | GET | `/restaurants/admin/all/` | `?approval_status` | `[{ id, name, city, approval_status, is_active, is_accepting_orders, rejection_reason, commission_rate_percent }]` |
+| 45 | GET | `/restaurants/admin/all/` | `?approval_status` | `[{ id, name, city, approval_status, is_active, is_accepting_orders, rejection_reason, commission_rate_percent, packing_charge, created_at }]` |
 | 46 | POST | `/restaurants/{id}/approve/` | — | same row |
 | 47 | POST | `/restaurants/{id}/reject/` | `{ "reason": "FSSAI number does not match the licence copy" }` | same row |
 | 48 | GET | `/auth/admin/users/` | `?role&search` | `[{ id, full_name, email, phone_number, role, is_active, created_at }]` |
@@ -282,8 +298,10 @@ Place-order request (`POST /orders/`):
 | 50 | GET | `/delivery/admin/partners/` | `?is_verified` | `[{ user_id, full_name, phone_number, vehicle_type, vehicle_number, status, is_verified, total_deliveries, rating_avg }]` |
 | 51 | POST | `/delivery/admin/partners/{id}/verify/` | `{ "is_verified": true }` | same row |
 | 61 | GET | `/delivery/admin/partners/{id}/documents/` | — | `RiderKyc` = `{ license_number, account_number, ifsc_code, documents: [RiderDocument + file_url, download_url] }`. Links last 5 minutes; bank fields are `null` when never given; no profile → 404 |
-| 52 | GET | `/orders/admin/all/` | `?status&page&page_size` | `[{ id, order_number, restaurant_name, customer_name, status, total_amount, created_at }]` + `meta` |
-| 63 | PATCH | `/restaurants/{id}/commission/` | `{ "commission_rate_percent": 12.5 }` | admin-restaurant row (#45), with the new rate |
+| 52 | GET | `/orders/admin/all/` | `?status&page&page_size` | `[{ id, order_number, restaurant_name, customer_name, status, total_amount, created_at, bill, packing_charge, round_off, restaurant_payout, commission_amount, commission_gst, rider_pay }]` + `meta` (billing fields as on `Order`, admins see all of them) |
+| 63 | PATCH | `/restaurants/{id}/commission/` | `{ "commission_rate_percent": 12.5, "packing_charge"?: "10.00" }` (packing 0–500, 2 dp; left out = unchanged) | admin-restaurant row (#45), with the new values. Audited (`restaurant.commission`; `packing_charge` in old/new values when sent). Applies to new orders only |
+| 108 | GET | `/billing/admin/settings/` | — | `BillingSettings` |
+| 109 | **PUT** | `/billing/admin/settings/` | `BillingSettings` without `updated_at` (`rider_cash_limit` 0–50000 is optional: left out or `null` keeps the current limit) | `BillingSettings`. Replaces every rate and all slabs in one transaction; new bills only (placed orders keep `rates_used`). Rules: 1–10 slabs, distances 0.5–50 km and strictly increasing, fees ≥ 0 and non-decreasing (errors in `details.slabs`); GST 0–28; `minimum_order` 0–5000; rider values ≥ 0 (field errors by name). Audited (`billing.settings`, old/new values) |
 | 86 | GET | `/restaurants/admin/{id}/categories/` | — | `[{ id, slug, name, icon_url, selected }]`: every Home category, `selected` when this restaurant is linked. Unknown restaurant → 404 |
 | 87 | PUT | `/restaurants/admin/{id}/categories/` | `{ "category_ids": [uuid, …] }` (≤20, duplicates ignored, `[]` clears) | Same shape as #86, after replacing the restaurant's `restaurant_category_links`. Unknown id → 400 `details.category_ids`. Audited (`restaurant.categories`, old/new slugs) |
 | 88 | GET | `/restaurants/admin/categories/` | — | `HomeCategory[]` = `[{ id, slug, name, icon_url, sort_order, restaurant_count }]` in display order (`restaurant_count` = admin links via #87) |
@@ -343,8 +361,8 @@ Rows are written by the action that causes them, in the same transaction (no row
 
 | `notification_type` | When | To | `title` / `body` | `data` |
 |---|---|---|---|---|
-| `order_available` | #30 moves an order to `ready_for_pickup` | every rider who is `online`, verified and active | "New order available" / "<restaurant name> · ₹<delivery_fee>" | `{ order_id }` |
-| `delivery_completed` | #43 | that rider | "Delivery completed" / "₹<delivery_fee> credited" | `{ order_id }` |
+| `order_available` | #30 moves an order to `ready_for_pickup` | every rider who is `online`, verified and active | "New order available" / "<restaurant name> · ₹<rider_pay>" (`delivery_fee` on pre-0011 orders) | `{ order_id }` |
+| `delivery_completed` | #43 | that rider | "Delivery completed" / "₹<rider_pay> credited" (same fallback) | `{ order_id }` |
 | `account_verified` | #51 with `is_verified: true` (an actual change) | that rider | "You're verified" / "You can now go online and accept orders." | `{}` |
 | `welcome` | #66 creates a Garuda Pilot account | the new rider | "Welcome to Garuda Pilot" / "Together We Deliver..." | `{}` |
 | `welcome` | #66 creates a Garuda Partner account | the new owner | "Welcome to Garuda Partner" / "Set up your restaurant to start receiving orders." | `{}` |
@@ -359,6 +377,35 @@ Rows are written by the action that causes them, in the same transaction (no row
 
 In-app only: push (FCM, `user_device_tokens`) is not wired.
 
+### 2.13 Wallets & weekly payouts (migration 0012)
+
+Every balance is the sum of its wallet entries: **positive = Garuda owes the partner, negative = the partner owes Garuda** (a rider's collected cash). Entries are append-only (a DB trigger refuses updates and deletes; the only allowed change is the statement job setting `statement_id` once); mistakes are fixed with an `adjustment`. Money moves outside the app: an admin pays a statement by UPI or bank transfer and records the reference. Start fresh: only orders delivered after 0012 ships have entries.
+
+Posted by **#43 deliver**, in the same transaction: restaurant `earning` = `coalesce(restaurant_payout, subtotal − subtotal × commission_rate_percent / 100)`; rider `rider_earning` = `coalesce(rider_pay, delivery_fee)`; for COD also rider `cash_collected` = −`total_amount`. Zero amounts are skipped; unique `(order_id, kind)` means an order is posted once. Cancelled orders post nothing.
+
+**Statements**: every Monday 01:00 UTC (06:30 Asia/Kolkata) the arq cron `make_payout_statements` (and admin #116 on demand) takes each partner's open entries created before this Monday 00:00 Asia/Kolkata; if they sum to more than 0, one statement `{week_ending = the Sunday before, amount}` is created and the entries are linked to it. 0 or less → nothing (it carries forward). Unique per partner and week, so a second run creates nothing. **Paying** (#117) sets `reference`/`paid_at`/`paid_by` and adds a `payout` entry of −amount (note = the reference); it can't be undone, and paying again returns the statement unchanged.
+
+| # | Method | Endpoint | Who | Request | Response `data` |
+|---|---|---|---|---|---|
+| 110 | GET | `/delivery/partners/me/wallet/` | delivery_partner | — | `Wallet` (`cash_limit` = `rider_cash_limit`). No profile → 404 |
+| 111 | GET | `/restaurants/{id}/wallet/` | restaurant_owner | — | `Wallet` (`cash_limit` null). Another owner's id → 404 |
+| 112 | GET | `/wallet/statements/{id}/` | restaurant_owner, delivery_partner | — | `Statement` + `entries: Entry[]` (oldest first, the payout entry included once paid). Not the caller's statement → 404 |
+| 113 | GET | `/wallet/admin/balances/` | admin | `?party=restaurant\|rider` (default `restaurant`) `&search=` (name or phone) `&page&page_size` | `[{ party, party_id, name, phone\|null, balance, upi_id\|null, bank: { account_holder_name, account_last4, ifsc_code, bank_name\|null }\|null }]` + `meta`; restaurants = all, riders = every delivery partner profile; largest \|balance\| first. A rider's `account_holder_name` is their name, `bank_name` null |
+| 114 | POST | `/wallet/admin/entries/` | admin | `{ party: "restaurant"\|"rider", party_id, kind: "cash_deposit"\|"adjustment", amount, note? }` | `Entry` (201). `cash_deposit`: riders only (`details.kind`), amount > 0 (`details.amount`). `adjustment`: amount ≠ 0, note required (`details.note`). Unknown party → `details.party_id`. Audited (`wallet.cash_deposit` / `wallet.adjustment`) |
+| 115 | GET | `/wallet/admin/statements/` | admin | `?status=unpaid\|paid\|all` (default `unpaid`) `&party=restaurant\|rider\|all` (default `all`) `&page&page_size` | `AdminStatement[]` + `meta`, newest week first |
+| 116 | POST | `/wallet/admin/statements/generate/` | admin | — | `{ created: n, statements: AdminStatement[] }`. Safe to repeat. Audited (`wallet.statements_generate`) |
+| 117 | POST | `/wallet/admin/statements/{id}/pay/` | admin | `{ reference }` (3–60 chars, trimmed) | `AdminStatement`. Unknown id → 404. Idempotent. Audited (`wallet.statement_paid`) once |
+| 118 | GET | `/wallet/admin/statements/export/` | admin | `?status=unpaid\|paid\|all` (default `unpaid`) `&party=` (default `all`) | **`text/csv`**, not the envelope; `Content-Disposition: attachment; filename="garuda-statements-<YYYY-MM-DD>.csv"`. Columns: `statement_id, week_ending, party, name, amount, upi_id, account_holder_name, account_number, ifsc_code, bank_name, paid_at, reference`. Any cell starting with `=` `+` `-` `@` (or tab/CR) gets a leading `'` |
+| 119 | GET / **PUT** | `/restaurants/{id}/upi/` | restaurant_owner | PUT `{ upi_id: string\|null }` (blank = null) | `{ upi_id\|null }`. Bad ID → 400 `details.upi_id`. Another owner's id → 404. #103/#104 unchanged |
+| 120 | **PUT** | `/delivery/partners/me/upi/` | delivery_partner | `{ upi_id: string\|null }` | `{ upi_id\|null }` (#37 returns it too). No profile → 404. Editable after verification (unlike #60) |
+
+UPI ID rule (API and DB CHECK): `^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$`, e.g. `kitchen@okaxis`.
+
+`Entry` = `{ id (int), kind: earning|rider_earning|cash_collected|cash_deposit|adjustment|payout, amount (signed decimal string), order_id|null, order_number|null, note|null, created_at }`
+`Statement` = `{ id, week_ending: "2026-12-27", amount, paid_at|null, reference|null, created_at }`
+`Wallet` = `{ balance, app_owes_you, you_owe_app, cash_limit|null, recent: Entry[] (30 newest), statements: Statement[] (12 newest) }` — `app_owes_you` = max(balance, 0), `you_owe_app` = max(−balance, 0).
+`AdminStatement` = `Statement` + `{ party, party_id, name, payout_to: { upi_id, account_holder_name, account_number (FULL, admins only), ifsc_code, bank_name }|null }` (null when there is neither a UPI ID nor a bank account).
+
 ### 2.11 Request-type usage
 
 - **GET** reads. 28 endpoints, plus 2 proposed.
@@ -368,6 +415,8 @@ In-app only: push (FCM, `user_device_tokens`) is not wired.
 - **DELETE** removes. 3 endpoints: an address, a favourite, and a banner.
 
 ---
+
+`BillingSettings` (#108/#109) = `{ minimum_order: "149.00", food_gst_percent: "5.00", service_gst_percent: "18.00", rider_base_pay: "20.00", rider_base_distance_km: "2.0", rider_per_km: "6.00", rider_cash_limit: "2000.00", slabs: [{ max_distance_km: "2.0", fee: "25.00" }, …], updated_at }`. `rider_cash_limit` (migration 0012, default ₹2,000): #41 refuses cash orders to a rider holding that much cash; 0 = riders can't take cash orders at all. Slab fees include GST; the last slab is the delivery area's edge. Defaults (migration 0011): 2 km ₹25, 4 km ₹35, 6 km ₹49, 8 km ₹65. There is no public slab endpoint: customers see their fee through #107.
 
 ## 3. Database mapping
 
@@ -380,8 +429,12 @@ What each table is, who writes it, and which endpoints touch it.
 | `refresh_tokens` | Revocable refresh tokens | 2, 3, 4, 5 (rotate), 6 (`revoked_at`) | 5 |
 | `addresses` | Customer delivery addresses | 10, 11, 12 | 9, 24 (snapshot) |
 | `restaurant_categories`, `restaurant_category_links` | Home and list category chips | admin/seed only | 13, 14 |
-| `restaurants` | Restaurant profile, compliance, approval, switches, commission rate, delivery radius (migration 0010: `delivery_radius_km numeric(4,1) NULL CHECK (BETWEEN 1 AND 30)`, NULL = no limit; the baseline's unused `NOT NULL DEFAULT 10` was reset to NULL) | 32, 34, 46, 47, 63, 72, 106 | 13, 15, 16, 24, 31, 33, 44, 45, 64, 98, 102, 105 |
-| `restaurant_bank_accounts` | The restaurant's payout account, one per restaurant (migration 0010, RLS on) | 104 | 103 |
+| `restaurants` | Restaurant profile, compliance, approval, switches, commission rate, delivery radius (migration 0010: `delivery_radius_km numeric(4,1) NULL CHECK (BETWEEN 1 AND 30)`, NULL = no limit; the baseline's unused `NOT NULL DEFAULT 10` was reset to NULL), packing charge (migration 0011: `packing_charge numeric(10,2) NOT NULL DEFAULT 0`, set by #63) | 32, 34, 46, 47, 63, 72, 106 | 13, 15, 16, 24, 31, 33, 44, 45, 64, 98, 102, 105 |
+| `billing_settings` | The single rates row (`id = 1`): minimum order, food / service GST %, rider base pay, base distance (m), per-km (migration 0011, RLS on), `rider_cash_limit` (0012, default 2000) | 109 | 24, 41, 107, 108, 110 |
+| `delivery_slabs` | Delivery fee (GST included) per distance band, `max_distance_m` unique 1–50000 (migration 0011, RLS on) | 109 (replaces all) | 13 (area limit), 24, 107, 108 |
+| `restaurant_bank_accounts` | The restaurant's payout account, one per restaurant (migration 0010, RLS on) | 104 | 103, 113, 115, 118 |
+| `wallet_entries` | The money ledger (migration 0012, RLS on): `id` identity, exactly one of `restaurant_id` / `rider_id`, `kind wallet_entry_kind`, signed `amount <> 0` (signs fixed per kind by CHECKs), `order_id`, `statement_id`, `note`, `created_by`. Append-only trigger; partial unique `(order_id, kind)` for the three order kinds | 43, 114, 116 (links `statement_id`), 117 (payout) | 41 (cash limit), 110–113, 116 |
+| `payout_statements` | One per partner per week with a positive balance (migration 0012, RLS on): `week_ending`, `amount > 0`, `reference`, `paid_at`, `paid_by`; partial unique (party, week_ending); a trigger blocks deletes, changes to party/week/amount, and any change once paid | 116 (and the Monday cron), 117 | 110–112, 115, 118 |
 | `restaurant_images` | Picture gallery | not written by any app | 13, 15 |
 | `business_hours` | One row per weekday | 36 | 13 (`only_open`), 15, 35 |
 | `favorites` | Customer ↔ restaurant | 17, 18 | 13, 15, 16 (`is_favorite`) |
@@ -389,7 +442,7 @@ What each table is, who writes it, and which endpoints touch it.
 | `foods` | Dishes | 22, 23 | 19, 21, 24 |
 | `food_variants`, `food_addons` | Sizes and extras | not written by any app | 19, 24 |
 | `food_pricing` (view) | Price after discount and GST | — | 19, 24 |
-| `orders` | One row per order | 24, 27, 30, 41, 43, 68/69 (`payment_status`) | 25, 26, 29, 30, 33, 40, 42, 44, 52, 67/68, 93, 98, 102, 105 |
+| `orders` | One row per order. Migration 0011 adds the frozen bill: `packing_charge`, `round_off` (−0.50…0.50), `distance_m`, `bill` jsonb, `rates_used` jsonb, `commission_amount`, `commission_gst`, `restaurant_payout`, `rider_pay` (NULL on older orders) and widens `orders_total_matches` with packing and round-off | 24, 27, 30, 41, 43, 68/69 (`payment_status`) | 25, 26, 29, 30, 33, 40, 42, 44, 52, 67/68, 93, 98, 102, 105 |
 | `coupons` | Discount codes: platform (admin, `restaurant_id` NULL) or a restaurant's own offer (migration 0010: `restaurant_id` FK, `coupons_restaurant_idx`) | 56, 57, 100, 101, 24 (`times_used`) | 24, 53, 54, 55, 99 |
 | `order_items`, `order_item_addons` | Lines and extras, with prices copied in | 24 | 25, 26, 29, 40, 42 |
 | `order_status_history` | Every status change and its actor (written by trigger) | 24, 27, 30, 41, 43 (via trigger) | 26 (timeline) |
@@ -402,7 +455,7 @@ What each table is, who writes it, and which endpoints touch it.
 | `order_messages` | Customer ↔ rider chat per order (immutable) | 76 | 75 |
 | `shifts`, `shift_bookings` | Gig slots and bookings (`booked_count` kept by trigger) | P3, P4 | P1, P2 |
 | `restaurant_today_stats` (view) | Partner dashboard figures | — | 33 |
-| `admin_dashboard_stats` (view) | The admin figures, plus all-time delivered revenue and commission | — | 44 |
+| `admin_dashboard_stats` (view) | The admin figures, plus all-time delivered revenue and commission (0011: `coalesce(orders.commission_amount, subtotal × rate)`) | — | 44 |
 | `admin_audit_logs` | Admin actions, with before/after values | 46, 47, 49, 51, 56, 57, 60, 61, 62, 63 | none today |
 | `banners` | Admin-managed home-screen promo carousel | 60, 61, 62 | 58, 59 |
 | `notifications`, `user_device_tokens` | In-app and push notifications | `notifications`: 30 (ready_for_pickup), 43, 51, 66 (I); 96, 97 (`read_at`). `user_device_tokens`: none (push not wired) | 94, 95 |
@@ -495,7 +548,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 10 | POST addresses | addresses I (and U the old default if `is_default`) |
 | 11 | PATCH address | addresses U (clear the old default, then set the new one, in one transaction) |
 | 12 | DELETE address | addresses D (past orders keep their text snapshot; `orders.delivery_address_id` → NULL) |
-| 13 | GET restaurants | restaurants R (`delivery_radius_km` with lat/lng) · restaurant_category_links R · restaurant_images R · business_hours R (`restaurant_is_open_now`) · favorites R |
+| 13 | GET restaurants | restaurants R (`delivery_radius_km` with lat/lng) · delivery_slabs R (last slab) · restaurant_category_links R · restaurant_images R · business_hours R (`restaurant_is_open_now`) · favorites R |
 | 14 | GET categories | restaurant_categories R |
 | 15 | GET restaurant | restaurants R · restaurant_images R · business_hours R · favorites R |
 | 16 | GET favorites | favorites R ⋈ restaurants R |
@@ -512,7 +565,8 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 82 | DELETE admin food | foods D (cascades food_variants, food_addons, food_reviews; order_items.food_id → NULL) · admin_audit_logs I |
 | 83 | POST admin food image | foods U (`image_url`) · admin_audit_logs I; file in Supabase Storage `foods` bucket |
 | 84 | POST admin menu category | restaurants R · menu_categories I · admin_audit_logs I |
-| 24 | POST orders | restaurants R · business_hours R · addresses R · foods R · food_variants R · food_addons R · coupons R U (`FOR UPDATE`, `times_used` + 1, optional) · orders I · order_items I · order_item_addons I · order_status_history I (T) |
+| 107 | POST order quote | same reads as #24 (coupons R without lock) · no writes |
+| 24 | POST orders | restaurants R (lat/lng, `packing_charge`, `delivery_radius_km`, `commission_rate_percent`) · billing_settings R · delivery_slabs R · business_hours R · addresses R (lat/lng required) · foods R · food_variants R · food_addons R · coupons R U (`FOR UPDATE`, `times_used` + 1, optional) · orders I · order_items I · order_item_addons I · order_status_history I (T) |
 | 25 | GET orders | orders R · order_items R · order_item_addons R · restaurants R · delivery_partners ⋈ users R |
 | 26 | GET order | as #25 + order_status_history R |
 | 27 | POST cancel | orders U (`status`, `cancellation_reason`; T stamps `cancelled_at` and `cancelled_by`) · order_status_history I (T) |
@@ -529,9 +583,9 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 38 | POST partner | delivery_partners I |
 | 39 | PATCH partner status | delivery_partners U (`status`) |
 | 40 | GET available jobs | orders R (`orders_job_board_idx`) · order_items R · restaurants R |
-| 41 | POST accept | orders U (`delivery_partner_id`, `status` → out_for_delivery; T stamps `picked_up_at`) · order_status_history I (T) · delivery_partners U (`status` → on_delivery) |
+| 41 | POST accept | orders U (`delivery_partner_id`, `status` → out_for_delivery; T stamps `picked_up_at`) · order_status_history I (T) · delivery_partners U (`status` → on_delivery) · wallet_entries R + billing_settings R (cash limit, COD only) |
 | 42 | GET my deliveries | orders R · order_items R · restaurants R · users R (customer) |
-| 43 | POST deliver | orders U (`status` → delivered, `payment_status` → paid for COD; T stamps `delivered_at`) · order_status_history I (T) · delivery_partners U (`total_deliveries` + 1, `status`) · notifications I |
+| 43 | POST deliver | orders R (online paid?) U (`status` → delivered, `payment_status` → paid for COD; T stamps `delivered_at`) · order_status_history I (T) · delivery_partners U (`total_deliveries` + 1, `status`) · wallet_entries I (`ON CONFLICT DO NOTHING`) · notifications I |
 | 93 | GET earnings | delivery_partners R · orders R (delivered, by `delivered_at`) |
 | 98 | GET restaurant earnings | restaurants R (owner, `commission_rate_percent`) · orders R (delivered, by `delivered_at`) |
 | 99 | GET restaurant coupons | restaurants R (owner) · coupons R (`restaurant_id`) |
@@ -542,6 +596,11 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 104 | PUT bank account | restaurants R (owner) · restaurant_bank_accounts I/U (`ON CONFLICT (restaurant_id)`) |
 | 105 | GET payouts | restaurants R (owner, `commission_rate_percent`) · orders R (delivered) |
 | 106 | PATCH delivery radius | restaurants U (`delivery_radius_km`) |
+| 110 | GET rider wallet | delivery_partners R · wallet_entries R ⋈ orders R · payout_statements R · billing_settings R |
+| 111 | GET restaurant wallet | restaurants R (owner) · wallet_entries R ⋈ orders R · payout_statements R |
+| 112 | GET statement | payout_statements R ⋈ restaurants R (owner) · wallet_entries R |
+| 119 | GET/PUT restaurant UPI | restaurants R (owner) U (`upi_id`) |
+| 120 | PUT rider UPI | delivery_partners U (`upi_id`) |
 | 94/95 | GET notifications / unread count | notifications R |
 | 96/97 | POST read / read all | notifications U (`read_at`) |
 | P1/P2 | GET shifts | shifts R · shift_bookings R |
@@ -566,7 +625,15 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 60 | POST banner | banners I · admin_audit_logs I |
 | 61 | PATCH banner | banners U · admin_audit_logs I |
 | 62 | DELETE banner | banners D · admin_audit_logs I |
-| 63 | PATCH commission | restaurants U (`commission_rate_percent`) · admin_audit_logs I |
+| 63 | PATCH commission | restaurants U (`commission_rate_percent`, `packing_charge`) · admin_audit_logs I |
+| 108 | GET billing settings | billing_settings R · delivery_slabs R |
+| 109 | PUT billing settings | billing_settings U (`FOR UPDATE`, incl. `rider_cash_limit`) · delivery_slabs D + I · admin_audit_logs I |
+| 113 | GET balances | restaurants / delivery_partners R ⋈ users R · wallet_entries R (sum) · restaurant_bank_accounts / rider_bank_accounts R |
+| 114 | POST entry | restaurants / delivery_partners R (exists) · wallet_entries I · admin_audit_logs I |
+| 115 | GET statements | payout_statements R ⋈ restaurants / delivery_partners / users / bank accounts R |
+| 116 | POST generate | wallet_entries R (`FOR UPDATE`) U (`statement_id`) · payout_statements I · admin_audit_logs I |
+| 117 | POST pay | payout_statements R (`FOR UPDATE`) U (`reference`, `paid_at`, `paid_by`) · wallet_entries I (payout) · admin_audit_logs I |
+| 118 | GET CSV | as 115 |
 | 86 | GET restaurant categories | restaurants R · restaurant_categories R · restaurant_category_links R |
 | 87 | PUT restaurant categories | restaurants R · restaurant_categories R · restaurant_category_links D + I · admin_audit_logs I |
 | 88 | GET home categories | restaurant_categories R · restaurant_category_links R (count) |

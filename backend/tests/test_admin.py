@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core.database import engine
+from tests.test_orders import ADDRESS
 from tests.test_restaurants import _admin_headers, _owner_headers
 
 USERS = "/api/v1/auth/admin/users/"
@@ -71,7 +72,7 @@ async def test_dashboard_stats_and_all_orders(client, sent_otps):
     admin = await _admin_headers(client)
     rid, ids, owner = await _open_restaurant_with_menu(client)
     customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
-    addr = {"address_line1": "12 Beach Rd", "city": "Karaikal", "state": "Puducherry", "pincode": "609602"}
+    addr = dict(ADDRESS)
     aid = (await client.post("/api/v1/auth/addresses/", json=addr, headers=customer)).json()["data"]["id"]
     order = {"restaurant_id": rid, "address_id": aid, "payment_method": "cod",
              "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}  # fmt: skip
@@ -99,7 +100,16 @@ async def test_dashboard_stats_and_all_orders(client, sent_otps):
         "status",
         "total_amount",
         "created_at",
+        # Billing (0011): admins see the bill, payout and rider pay.
+        "bill",
+        "packing_charge",
+        "round_off",
+        "restaurant_payout",
+        "commission_amount",
+        "commission_gst",
+        "rider_pay",
     }
+    assert row["bill"]["payable"] == row["total_amount"] and row["restaurant_payout"] is not None
     assert row["customer_name"] == "Asha" and row["status"] == "placed"
     cancelled = (await client.get("/api/v1/orders/admin/all/?status=cancelled", headers=admin)).json()["data"]
     assert [o["id"] for o in cancelled] == [first]

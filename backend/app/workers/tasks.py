@@ -3,6 +3,7 @@ import logging
 from sqlalchemy import text
 
 from app.core.database import SessionLocal
+from app.modules.wallet import service as wallet_service
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +24,12 @@ async def purge_expired_auth_rows(ctx: dict) -> None:
         """)
         )
         await db.commit()
+
+
+async def make_payout_statements(ctx: dict) -> int:
+    """Weekly: one statement per partner owed money for last week (safe to run twice)."""
+    async with SessionLocal() as db:
+        return await wallet_service.run_statement_job(db)
 
 
 # Next: expire_unaccepted_order(ctx, order_id) enqueued with _defer_by=accept deadline

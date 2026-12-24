@@ -91,6 +91,7 @@ class PartnerOut(BaseModel):
     is_verified: bool
     rating_avg: Decimal
     total_deliveries: int
+    upi_id: str | None = None  # optional payout UPI ID (#120, migration 0012)
 
 
 # ---------- admin (A7) ----------

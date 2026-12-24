@@ -11,7 +11,7 @@ from arq.connections import RedisSettings
 
 from app.core.config import settings
 from app.core.logging import setup_logging
-from app.workers.tasks import purge_expired_auth_rows, send_push
+from app.workers.tasks import make_payout_statements, purge_expired_auth_rows, send_push
 
 
 async def startup(ctx: dict) -> None:
@@ -21,6 +21,10 @@ async def startup(ctx: dict) -> None:
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     functions = [send_push]
-    cron_jobs = [cron(purge_expired_auth_rows, minute=5)]  # hourly at :05
+    cron_jobs = [
+        cron(purge_expired_auth_rows, minute=5),  # hourly at :05
+        # Monday 01:00 UTC = 06:30 Asia/Kolkata: last week's payout statements (#116 does it on demand).
+        cron(make_payout_statements, weekday="mon", hour=1, minute=0),
+    ]
     on_startup = startup
     max_tries = 3

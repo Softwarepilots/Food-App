@@ -240,6 +240,18 @@ Tabs: Available `/available`, Gigs `/gigs`, Deliveries `/deliveries`, Profile `/
 
 ---
 
+## Rider pay (Dec 2026, migration 0011)
+
+- Every `Order` a rider sees (#40–#43) carries `rider_pay` = ₹20 base + ₹6/km beyond 2 km of the restaurant → customer distance (estimated: straight line × 1.3), frozen when the order is placed (rates are admin-editable, #108/#109). Older orders fall back to their `delivery_fee`. `restaurant_payout`/`commission_*` are always null for riders.
+- #93 sums `coalesce(rider_pay, delivery_fee)`; the field is still called `delivery_fees` (= trip pay). The "New order available" and "Delivery completed" notifications show the same amount.
+
+## Wallet & cash limit (Dec 2026, migration 0012)
+
+- **GET** `/delivery/partners/me/wallet/` (#110) → `Wallet` (README §2.13) with `cash_limit` (admin-set `rider_cash_limit`, default ₹2,000). Each delivery (#43) posts `rider_earning` (+`rider_pay`) and, for COD, `cash_collected` (−order total), so a rider carrying cash usually has a negative balance ("You owe Garuda ₹X — cash you collected"). Admins record cash handed over as `cash_deposit` (#114). Statements (#112) are made weekly when the balance is positive; debt carries forward.
+- **#41** refuses a **cash** order with 409 code `cash_limit` when the cash held (−balance) ≥ the limit; the message is ready to show. Online orders are never blocked. #40 rows carry `payment_method`.
+- **#43** refuses an online order whose payment isn't in (409 `conflict`).
+- Optional UPI ID: **PUT** `/delivery/partners/me/upi/` (#120) `{ upi_id|null }`; #37 returns `upi_id`. Editable after verification (unlike #60).
+
 ## Rider app: recommendations summary
 
 1. Enforce verification on the server for #39 (the DB does it) and #40 / #41 (the API must).

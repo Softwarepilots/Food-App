@@ -47,6 +47,7 @@ from app.modules.riders.schemas import (
     PartnerStatusPatch,
     RiderDocumentOut,
 )
+from app.modules.wallet import service as wallet
 from app.realtime.ws import publish_order_event
 
 log = logging.getLogger(__name__)
@@ -188,7 +189,7 @@ async def job_board(db: AsyncSession, rider: User, page: Page) -> tuple[list[Ord
     rows, total = await orders_repo.job_board(db, page.offset, page.page_size)
     for r in rows:
         r["customer_name"] = r["customer_phone"] = None
-    return await orders_service.with_items(db, rows), total
+    return await orders_service.with_items(db, rows, "delivery_partner"), total
 
 
 async def accept_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderOut:
@@ -200,13 +201,16 @@ async def accept_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderOu
         raise NotFound("Order not found.")
     if order["delivery_partner_id"] is not None or order["status"] != "ready_for_pickup":
         raise Conflict("Another rider already took this order.")
+    await wallet.check_cash_limit(db, rider.id, order_id)  # 409 cash_limit; online orders pass
     await set_actor(db, rider.id)  # history records the rider as the one who picked it up
     await orders_repo.assign_rider(db, order_id, rider.id)
     await repo.set_on_delivery(db, rider.id)
     await notifications.notify_rider_picked_up(db, order_id, rider.full_name)
     await db.commit()
     await orders_service.publish_status(order_id, "out_for_delivery")
-    return await orders_service.order_out(db, order_id)  # now the rider may see who to deliver to
+    return await orders_service.order_out(
+        db, order_id, "delivery_partner"
+    )  # now the rider may see who to deliver to
 
 
 # ---------- my deliveries (D8) ----------
@@ -217,27 +221,29 @@ async def my_deliveries(db: AsyncSession, rider: User, page: Page) -> tuple[list
     for r in rows:
         if r["status"] != "out_for_delivery":
             r["customer_phone"] = None
-    return await orders_service.with_items(db, rows), total
+    return await orders_service.with_items(db, rows, "delivery_partner"), total
 
 
 async def deliver_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderOut:
     """#43 in one transaction: mark delivered (COD -> paid), count it, put the rider back online,
-    commit, then tell the customer's and restaurant's apps."""
+    post the wallet entries, commit, then tell the customer's and restaurant's apps."""
     await repo.lock_for_verify(db, rider.id)  # same lock order as #41: rider, then order
     current = await orders_repo.rider_order_for_update(db, rider.id, order_id)
     if current is None:
         raise NotFound("Order not found.")  # not assigned to this rider
     if current != "out_for_delivery":
         raise Conflict(f"This order is {current.replace('_', ' ')} and can't be marked delivered.")
+    await wallet.ensure_deliverable(db, order_id)  # online and unpaid: 409
     await set_actor(db, rider.id)
     await orders_repo.mark_delivered(db, order_id)
     await repo.finish_delivery(db, rider.id)
-    fee = await orders_repo.delivery_fee_of(db, order_id)
+    await wallet.post_delivery(db, order_id)  # same transaction: delivered <=> posted
+    fee = await orders_repo.rider_pay_of(db, order_id)
     notifications.notify_delivery_completed(db, rider.id, order_id, fee or Decimal("0.00"))
     await notifications.notify_order_delivered(db, order_id)
     await db.commit()
     await orders_service.publish_status(order_id, "delivered")
-    order = await orders_service.order_out(db, order_id)
+    order = await orders_service.order_out(db, order_id, "delivery_partner")
     order.customer_phone = None  # history from now on (see #42)
     return order
 
@@ -272,7 +278,8 @@ async def update_location(db: AsyncSession, redis: Redis, rider: User, body: Loc
 # ---------- earnings (#93) ----------
 # The period helpers live in app/core/periods.py (shared with #98); re-exported here for callers.
 async def earnings(db: AsyncSession, rider: User, period: EarningsPeriod) -> EarningsOut:
-    """#93. A rider earns each delivered order's delivery_fee (decided Dec 2026)."""
+    """#93. A rider earns each delivered order's rider_pay (frozen by #24 since migration 0011;
+    older orders fall back to their delivery_fee). `delivery_fees` keeps its name: it means trip pay."""
     if await repo.partner_of(db, rider.id) is None:
         raise NotFound("You haven't set up your rider profile yet.")
     now = datetime.now(UTC)

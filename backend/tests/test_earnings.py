@@ -83,7 +83,9 @@ async def test_earnings_endpoint(client, sent_otps):
     await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)).status_code == 200
     async with engine.begin() as conn:
-        fee = await conn.scalar(text("SELECT delivery_fee FROM orders WHERE id = :o"), {"o": oid})
+        # The rider's pay frozen by #24 (0011): base pay, as the drop is inside the base distance.
+        fee = await conn.scalar(text("SELECT rider_pay FROM orders WHERE id = :o"), {"o": oid})
+    assert fee == Decimal("20.00")
 
     for period in ("today", "week", "month"):
         e = (await client.get(url, params={"period": period}, headers=r1)).json()["data"]
