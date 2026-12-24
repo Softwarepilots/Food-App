@@ -23,6 +23,7 @@ import '../../features/orders/presentation/screens/order_details_screen.dart';
 import '../../features/orders/presentation/screens/order_list_screen.dart';
 import '../../features/restaurant/data/models/place_address_model.dart';
 import '../../features/restaurant/data/models/restaurant_model.dart';
+import '../../features/orders/presentation/providers/order_list_provider.dart';
 import '../../features/restaurant/presentation/providers/restaurant_provider.dart';
 import '../../features/restaurant/presentation/screens/business_hours_screen.dart';
 import '../../features/restaurant/presentation/screens/location_picker_screen.dart';
@@ -32,6 +33,7 @@ import '../../features/restaurant/presentation/screens/restaurant_settings_scree
 import '../../features/restaurant/presentation/screens/restaurant_setup_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/splash/presentation/screens/splash_screen.dart';
+import '../widgets/loading_indicator.dart';
 import 'main_shell.dart';
 import 'route_paths.dart';
 
@@ -102,11 +104,18 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: RoutePaths.restaurantLocation,
-        builder: (context, state) => RestaurantLocationScreen(restaurant: state.extra as RestaurantModel),
+        builder: (context, state) => _WithRestaurant(
+          passed: state.extra as RestaurantModel?,
+          builder: (restaurant) => RestaurantLocationScreen(restaurant: restaurant),
+        ),
       ),
       GoRoute(
         path: RoutePaths.businessHours,
-        builder: (context, state) => BusinessHoursScreen(restaurantId: state.extra as String),
+        builder: (context, state) {
+          final id = state.extra as String?;
+          if (id != null) return BusinessHoursScreen(restaurantId: id);
+          return _WithRestaurant(builder: (restaurant) => BusinessHoursScreen(restaurantId: restaurant.id));
+        },
       ),
       GoRoute(path: RoutePaths.offers, builder: (context, state) => const OffersScreen()),
       GoRoute(path: RoutePaths.createOffer, builder: (context, state) => const CreateOfferScreen()),
@@ -123,7 +132,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: RoutePaths.restaurantDetails, builder: (context, state) => const RestaurantSettingsScreen()),
       GoRoute(
         path: RoutePaths.orderDetailPattern,
-        builder: (context, state) => OrderDetailsScreen(order: state.extra as OrderModel),
+        builder: (context, state) => _WithOrder(
+          passed: state.extra as OrderModel?,
+          orderId: state.pathParameters['id']!,
+        ),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => MainShell(navigationShell: navigationShell),
@@ -139,3 +151,37 @@ final goRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+/// Routes opened with the restaurant in `extra`. The router rebuilds its pages when the
+/// restaurant changes (e.g. saving a new location), and that rebuild comes without
+/// `extra`: then the signed-in owner's restaurant is used, never a crash.
+class _WithRestaurant extends ConsumerWidget {
+  final RestaurantModel? passed;
+  final Widget Function(RestaurantModel restaurant) builder;
+
+  const _WithRestaurant({this.passed, required this.builder});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final restaurant = passed ?? ref.watch(myRestaurantProvider).valueOrNull;
+    if (restaurant == null) return const Scaffold(body: LoadingIndicator());
+    return builder(restaurant);
+  }
+}
+
+/// Order Details, opened with the order in `extra`; without it (a router rebuild) the
+/// order comes from the polled order list by the id in the path.
+class _WithOrder extends ConsumerWidget {
+  final OrderModel? passed;
+  final String orderId;
+
+  const _WithOrder({this.passed, required this.orderId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final order = passed ??
+        ref.watch(orderListProvider.select((s) => s.orders.where((o) => o.id == orderId).firstOrNull));
+    if (order == null) return const Scaffold(body: LoadingIndicator());
+    return OrderDetailsScreen(order: order);
+  }
+}
