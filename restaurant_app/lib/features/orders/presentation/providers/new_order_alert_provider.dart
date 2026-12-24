@@ -1,7 +1,11 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
+import '../../../restaurant/presentation/providers/restaurant_provider.dart';
+import '../../../settings/presentation/providers/partner_settings_provider.dart';
 import '../../data/models/order_model.dart';
+import 'order_list_provider.dart';
 
 class NewOrderAlertState extends Equatable {
   /// `placed` orders the owner has already been shown (or that were already waiting when
@@ -67,6 +71,34 @@ class NewOrderAlertNotifier extends Notifier<NewOrderAlertState> {
       return order;
     }
     return null;
+  }
+
+  /// Settings → Auto Accept Orders: when on, accepts [order] (#30) with the restaurant's
+  /// usual prep time and returns true, instead of the caller popping the request. Returns
+  /// false when the setting is off (or can't be read). Throws when the accept fails (e.g.
+  /// the customer cancelled first); the order then stays under Orders → New.
+  /// Only runs while the app is open: it is driven by the in-app order poll.
+  Future<bool> autoAcceptIfEnabled(OrderModel order) async {
+    final bool enabled;
+    try {
+      enabled = (await ref.read(
+        partnerSettingsProvider.future,
+      )).autoAcceptOrders;
+    } catch (_) {
+      return false; // unreadable keychain: fall back to asking the owner
+    }
+    if (!enabled) return false;
+    final prepMinutes =
+        ref.read(myRestaurantProvider).valueOrNull?.avgPrepTimeMinutes ??
+        AppConstants.defaultPrepTimeMinutes;
+    await ref
+        .read(orderListProvider.notifier)
+        .advanceStatus(
+          order.id,
+          OrderStatus.accepted,
+          prepTimeMinutes: prepMinutes,
+        );
+    return true;
   }
 
   /// The request closed, whichever way; the next new order may pop up now.

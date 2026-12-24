@@ -13,13 +13,24 @@ class PartnerSettings extends Equatable {
   /// `ref.read(partnerSettingsProvider).valueOrNull?.newOrderSound ?? true`).
   final bool newOrderSound;
 
-  const PartnerSettings({this.newOrderSound = true});
+  /// Accept new orders with the restaurant's usual prep time instead of popping the New
+  /// Order Request. On this phone only, and only while the app is open (the order poll
+  /// runs in the app; nothing accepts orders server-side).
+  final bool autoAcceptOrders;
 
-  PartnerSettings copyWith({bool? newOrderSound}) =>
-      PartnerSettings(newOrderSound: newOrderSound ?? this.newOrderSound);
+  const PartnerSettings({
+    this.newOrderSound = true,
+    this.autoAcceptOrders = false,
+  });
+
+  PartnerSettings copyWith({bool? newOrderSound, bool? autoAcceptOrders}) =>
+      PartnerSettings(
+        newOrderSound: newOrderSound ?? this.newOrderSound,
+        autoAcceptOrders: autoAcceptOrders ?? this.autoAcceptOrders,
+      );
 
   @override
-  List<Object?> get props => [newOrderSound];
+  List<Object?> get props => [newOrderSound, autoAcceptOrders];
 }
 
 /// Settings switches. The switch moves at once and the value is saved in the background,
@@ -28,7 +39,10 @@ class PartnerSettingsNotifier extends AsyncNotifier<PartnerSettings> {
   @override
   Future<PartnerSettings> build() async {
     final local = ref.read(partnerSettingsLocalDataSourceProvider);
-    return PartnerSettings(newOrderSound: await local.newOrderSound);
+    return PartnerSettings(
+      newOrderSound: await local.newOrderSound,
+      autoAcceptOrders: await local.autoAcceptOrders,
+    );
   }
 
   Future<void> setNewOrderSound(bool value) async {
@@ -40,6 +54,17 @@ class PartnerSettingsNotifier extends AsyncNotifier<PartnerSettings> {
     await ref
         .read(partnerSettingsLocalDataSourceProvider)
         .setNewOrderSound(value);
+  }
+
+  Future<void> setAutoAcceptOrders(bool value) async {
+    state = AsyncData(
+      (state.valueOrNull ?? const PartnerSettings()).copyWith(
+        autoAcceptOrders: value,
+      ),
+    );
+    await ref
+        .read(partnerSettingsLocalDataSourceProvider)
+        .setAutoAcceptOrders(value);
   }
 }
 

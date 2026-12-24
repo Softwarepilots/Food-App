@@ -11,6 +11,8 @@ import 'package:garuda_partner/features/orders/data/models/order_model.dart';
 import 'package:garuda_partner/features/orders/presentation/providers/order_list_provider.dart';
 import 'package:garuda_partner/features/restaurant/data/models/restaurant_model.dart';
 import 'package:garuda_partner/features/restaurant/presentation/providers/restaurant_provider.dart';
+import 'package:garuda_partner/features/settings/data/datasources/partner_settings_local_datasource.dart';
+import 'package:garuda_partner/features/settings/presentation/providers/partner_settings_provider.dart';
 
 const _restaurant = RestaurantModel(
   id: 'r-1',
@@ -82,6 +84,15 @@ class _Orders extends OrderListNotifier {
   void emit(List<OrderModel> orders) => state = OrderListState(orders: orders);
 }
 
+/// Settings without the keychain; Auto Accept Orders off, so new orders pop as requests.
+class _Settings extends PartnerSettingsLocalDataSource {
+  @override
+  Future<bool> get newOrderSound async => true;
+
+  @override
+  Future<bool> get autoAcceptOrders async => false;
+}
+
 void main() {
   testWidgets('Home shows the tiles, then pops a new order as a request', (
     tester,
@@ -96,6 +107,7 @@ void main() {
         dashboardProvider.overrideWith(_Dashboard.new),
         unreadNotificationsCountProvider.overrideWith(_Unread.new),
         orderListProvider.overrideWith(_Orders.new),
+        partnerSettingsLocalDataSourceProvider.overrideWithValue(_Settings()),
         earningsProvider.overrideWith(
           (ref, period) async => const EarningsModel(
             period: 'today',

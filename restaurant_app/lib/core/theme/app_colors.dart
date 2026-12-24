@@ -9,6 +9,9 @@ class AppColors {
 
   /// Near-black maroon for the Partner's dark headers and auth pages, so the logo's dark
   /// artwork blends in instead of sitting in a visible box.
+  /// The cream login card on Garuda Partner's Login (sampled from the design).
+  static const Color cream = Color(0xFFFFF6E5);
+
   static const Color primaryDeep = Color(0xFF2A0008);
   static const Color secondary = Color(0xFFD4AF37); // Garuda gold
   static const Color secondaryDark = Color(0xFFB6912B);

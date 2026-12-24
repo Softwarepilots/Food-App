@@ -132,6 +132,17 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
         );
     state = AsyncValue.data(updated);
   }
+
+  /// #106 from Settings → Delivery Radius; [km] null = no limit. Throws on failure; the
+  /// restaurant is replaced by the server's copy only once it has saved.
+  Future<void> updateDeliveryRadius(double? km) async {
+    final current = state.value;
+    if (current == null) return;
+    final updated = await ref
+        .read(restaurantRemoteDataSourceProvider)
+        .updateDeliveryRadius(restaurantId: current.id, km: km);
+    state = AsyncValue.data(updated);
+  }
 }
 
 final myRestaurantProvider = AsyncNotifierProvider<MyRestaurantNotifier, RestaurantModel?>(MyRestaurantNotifier.new);

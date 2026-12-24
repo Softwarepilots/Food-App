@@ -44,6 +44,13 @@ class ApiEndpoints {
   /// commission) and a 7-day trend.
   static String restaurantEarnings(String id) => '/restaurants/$id/earnings/';
 
+  /// #103 GET / #104 PUT /restaurants/{id}/bank-account/ - payout account (number masked).
+  static String restaurantBankAccount(String id) =>
+      '/restaurants/$id/bank-account/';
+
+  /// #105 GET /restaurants/{id}/payouts/ - payout ledger: one row per delivered order, paged.
+  static String restaurantPayouts(String id) => '/restaurants/$id/payouts/';
+
   /// #33 GET /restaurants/{id}/dashboard/ - today's figures.
   static String restaurantDashboard(String id) => '/restaurants/$id/dashboard/';
 
@@ -58,6 +65,21 @@ class ApiEndpoints {
 
   /// #53 GET / #54 POST (multipart) /restaurants/{id}/documents/ - FSSAI, PAN and GSTIN proofs.
   static String restaurantDocuments(String id) => '/restaurants/$id/documents/';
+
+  /// #99 GET / #100 POST /restaurants/{id}/coupons/ - the restaurant's own offers (coupons
+  /// valid only on its orders), newest first.
+  static String restaurantCoupons(String id) => '/restaurants/$id/coupons/';
+
+  /// #101 PATCH - edit an offer or switch it on/off (`is_active`).
+  static String restaurantCoupon(String id, String couponId) =>
+      '/restaurants/$id/coupons/$couponId/';
+
+  /// #102 GET `?range=7d|30d|90d` - delivered orders and payout vs the previous window.
+  static String restaurantAnalytics(String id) => '/restaurants/$id/analytics/';
+
+  /// #106 PATCH `{ delivery_radius_km: number|null }` - null means no limit.
+  static String restaurantDeliveryRadius(String id) =>
+      '/restaurants/$id/delivery-radius/';
 
   // Owner menu (#21-#23)
   /// #21 GET / #22 POST /menu/restaurants/{id}/foods/ - the owner's dishes.
@@ -87,5 +109,11 @@ class ApiEndpoints {
 
   /// Calls that never carry a Bearer token. A 401 from these means bad credentials,
   /// not an expired session, so the interceptor must not try to refresh.
-  static const Set<String> public = {firebaseAuth, login, forgotPassword, resetPassword, tokenRefresh};
+  static const Set<String> public = {
+    firebaseAuth,
+    login,
+    forgotPassword,
+    resetPassword,
+    tokenRefresh,
+  };
 }

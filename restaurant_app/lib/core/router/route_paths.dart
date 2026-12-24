@@ -23,6 +23,19 @@ class RoutePaths {
   /// The old Settings tab's page (open/close, location, documents); opened from Profile.
   static const String restaurantDetails = '/restaurant-details';
 
+  /// Owner offers (restaurant-scoped coupons): the list ("Discount Coupons") and Create Offer.
+  static const String offers = '/offers';
+  static const String createOffer = '/offers/create';
+
+  /// Orders and payout trend over 7 days / 30 days / 3 months.
+  static const String analytics = '/analytics';
+
+  /// Wallet & Payouts: payout ledger and the payout bank account.
+  static const String wallet = '/wallet';
+
+  static const String support = '/support';
+  static const String helpCenter = '/help';
+
   /// Order Details; extra: the `OrderModel` (from the list or the New Order popup).
   static String orderDetail(String id) => '/orders/$id';
   static const String orderDetailPattern = '/orders/:id';

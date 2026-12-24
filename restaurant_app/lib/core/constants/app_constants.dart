@@ -9,6 +9,10 @@ class AppConstants {
   static const int defaultPageSize = 20;
   static const Duration orderPollInterval = Duration(seconds: 15);
 
+  /// Prep time for an auto-accepted order when the restaurant doesn't send its own
+  /// (`restaurants.avg_prep_time_minutes` defaults to 30 in the DB).
+  static const int defaultPrepTimeMinutes = 30;
+
   /// How often the bell badge re-reads #95 (unread count) while the app is open.
   static const Duration notificationsPollInterval = Duration(seconds: 30);
 

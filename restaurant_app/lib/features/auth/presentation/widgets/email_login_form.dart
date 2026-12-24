@@ -9,8 +9,9 @@ import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
 import '../providers/auth_provider.dart';
 import 'partner_auth_layout.dart';
+import 'partner_login_widgets.dart';
 
-/// Login's Email tab: email + password (#4) for owners who have one, with Forgot password
+/// Login's Email tab (inside the cream card): email + password (#4) for owners who have one, with Forgot password
 /// (#77/#78). Phone OTP stays the default; the router leaves Login once signed in.
 class EmailLoginForm extends ConsumerStatefulWidget {
   const EmailLoginForm({super.key});
@@ -72,7 +73,7 @@ class _EmailLoginFormState extends ConsumerState<EmailLoginForm> {
   @override
   Widget build(BuildContext context) {
     final fieldStyle = AppTextStyles.titleMedium.copyWith(
-      color: AppColors.surface,
+      color: AppColors.textPrimary,
     );
     return Form(
       key: _formKey,
@@ -83,11 +84,11 @@ class _EmailLoginFormState extends ConsumerState<EmailLoginForm> {
             keyboardType: TextInputType.emailAddress,
             autocorrect: false,
             style: fieldStyle,
-            cursorColor: AppColors.secondary,
+            cursorColor: AppColors.primary,
             textInputAction: TextInputAction.next,
             validator: (v) => Validators.email(v) ?? _serverError('email'),
-            decoration: partnerFieldDecoration(
-              label: 'Email',
+            decoration: creamFieldDecoration(
+              hint: 'Email',
               icon: Icons.alternate_email_rounded,
             ),
           ),
@@ -96,13 +97,13 @@ class _EmailLoginFormState extends ConsumerState<EmailLoginForm> {
             controller: _passwordController,
             obscureText: _obscure,
             style: fieldStyle,
-            cursorColor: AppColors.secondary,
+            cursorColor: AppColors.primary,
             textInputAction: TextInputAction.done,
             onFieldSubmitted: (_) => _login(),
             validator: (v) =>
                 Validators.loginPassword(v) ?? _serverError('password'),
-            decoration: partnerFieldDecoration(
-              label: 'Password',
+            decoration: creamFieldDecoration(
+              hint: 'Password',
               icon: Icons.lock_outline_rounded,
               suffix: IconButton(
                 onPressed: () => setState(() => _obscure = !_obscure),
@@ -110,7 +111,7 @@ class _EmailLoginFormState extends ConsumerState<EmailLoginForm> {
                   _obscure
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
-                  color: AppColors.surface.withValues(alpha: 0.75),
+                  color: AppColors.textSecondary,
                 ),
               ),
             ),
@@ -125,7 +126,7 @@ class _EmailLoginFormState extends ConsumerState<EmailLoginForm> {
               child: Text(
                 'Forgot password?',
                 style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.secondary,
+                  color: AppColors.primary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -133,8 +134,7 @@ class _EmailLoginFormState extends ConsumerState<EmailLoginForm> {
           ),
           const SizedBox(height: 4),
           PartnerGoldButton(
-            label: 'Login with Email',
-            icon: Icons.login_rounded,
+            label: 'Continue',
             isLoading: _isLoading,
             onPressed: _login,
           ),

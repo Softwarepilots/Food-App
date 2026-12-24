@@ -6,10 +6,8 @@ import 'package:flutter/services.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 
-/// The Garuda Partner auth look: the Partner rider artwork (`assets/images/partner_login.jpg`,
-/// the design minus its baked-in status bar and buttons) on a deep-maroon page, then the
-/// screen's own form.
-/// Used by Login, Register and OTP so the three feel like one flow.
+/// The Garuda Partner auth look for Register and OTP: the top of the chef artwork
+/// (`assets/images/partner_login_hero.jpg`) on a deep-maroon page, then the screen's form.
 class PartnerAuthLayout extends StatelessWidget {
   final Widget child;
 
@@ -52,7 +50,7 @@ class PartnerAuthLayout extends StatelessWidget {
                       height: compact
                           ? 220 + topInset
                           : math.min(
-                              MediaQuery.sizeOf(context).width * 1200 / 727,
+                              MediaQuery.sizeOf(context).width * 872 / 738,
                               MediaQuery.sizeOf(context).height * 0.58,
                             ),
                       width: double.infinity,
@@ -60,7 +58,7 @@ class PartnerAuthLayout extends StatelessWidget {
                         fit: StackFit.expand,
                         children: [
                           Image.asset(
-                            'assets/images/partner_login.jpg',
+                            'assets/images/partner_login_hero.jpg',
                             fit: BoxFit.cover,
                             alignment: Alignment.topCenter,
                           ),

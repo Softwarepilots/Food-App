@@ -12,14 +12,13 @@ import '../../../../core/widgets/partner_app_bar.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../notifications/presentation/providers/notifications_provider.dart';
 import '../../../settings/presentation/widgets/logout_confirm.dart';
-import '../../../settings/presentation/widgets/support_contact_sheet.dart';
 import '../providers/restaurant_provider.dart';
 import '../widgets/profile_header_card.dart';
 import 'restaurant_documents_screen.dart';
 
 /// Profile tab: who the owner is and the way into everything about their restaurant.
-/// Bank Account (no restaurant payout-account endpoint yet), Change Password (owners log
-/// in by phone OTP) and Language (English only) from the mock are deliberately left out.
+/// The payout bank account lives under Wallet & Payouts. Change Password (owners log in by
+/// phone OTP) and Language (English only) from the mock are deliberately left out.
 class RestaurantProfileScreen extends ConsumerWidget {
   const RestaurantProfileScreen({super.key});
 
@@ -115,6 +114,11 @@ class RestaurantProfileScreen extends ConsumerWidget {
                   onTap: () => context.push(RoutePaths.earnings),
                 ),
                 MenuRow(
+                  icon: Icons.account_balance_outlined,
+                  title: 'Wallet & Payouts',
+                  onTap: () => context.push(RoutePaths.wallet),
+                ),
+                MenuRow(
                   icon: Icons.notifications_none_rounded,
                   title: 'Notifications',
                   onTap: () => context.push(RoutePaths.notifications),
@@ -134,7 +138,7 @@ class RestaurantProfileScreen extends ConsumerWidget {
                 MenuRow(
                   icon: Icons.headset_mic_outlined,
                   title: 'Contact Support',
-                  onTap: () => showSupportContactSheet(context),
+                  onTap: () => context.push(RoutePaths.support),
                 ),
               ],
             ),

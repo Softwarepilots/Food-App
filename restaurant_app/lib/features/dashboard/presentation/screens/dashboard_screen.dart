@@ -26,6 +26,7 @@ import '../../data/models/dashboard_model.dart';
 import '../providers/dashboard_provider.dart';
 import '../widgets/dashboard_cards.dart';
 import '../widgets/dashboard_header.dart';
+import '../widgets/dashboard_quick_actions.dart';
 import '../widgets/grow_business_banner.dart';
 
 /// Home. Also where New Order Requests pop up from: Home is the first shell tab, so it
@@ -61,6 +62,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     if (order == null) return;
     // The order list already plays the alert sound for new orders; add a buzz.
     unawaited(HapticFeedback.heavyImpact());
+    if (await _autoAccepted(alerts, order)) {
+      // Two orders in one poll: handle the next one now rather than on the next tick.
+      await _showNextRequest(ref.read(orderListProvider).orders);
+      return;
+    }
+    if (!mounted) return;
     final accepted = await showNewOrderRequest(context, order);
     alerts.closed(order.id);
     if (!mounted) return;
@@ -77,6 +84,31 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
     // Two orders in one poll: show the next one now rather than on the next tick.
     await _showNextRequest(ref.read(orderListProvider).orders);
+  }
+
+  /// Settings → Auto Accept Orders. True when [order] was dealt with here (accepted, or the
+  /// accept failed and it was left under Orders → New) so no request should pop.
+  Future<bool> _autoAccepted(
+    NewOrderAlertNotifier alerts,
+    OrderModel order,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      if (!await alerts.autoAcceptIfEnabled(order)) return false;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Order #${order.orderNumber} auto-accepted')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            "Couldn't auto-accept order #${order.orderNumber}: ${Failure.fromException(e).message}",
+          ),
+        ),
+      );
+    }
+    alerts.closed(order.id);
+    return true;
   }
 
   /// #34. The switch keeps its old position on failure, so the SnackBar is the only signal.
@@ -227,6 +259,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 14),
+        const DashboardQuickActions(),
         const SizedBox(height: 14),
         GrowBusinessBanner(onTap: () => context.go(RoutePaths.menu)),
         const SizedBox(height: 14),

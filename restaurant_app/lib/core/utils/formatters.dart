@@ -12,6 +12,16 @@ class Formatters {
 
   static String currency(num amount) => _currencyFormat.format(amount);
 
+  /// "₹299" for whole amounts, "₹299.50" otherwise: offer headlines and thresholds, where
+  /// ".00" is noise.
+  static String currencyShort(num amount) => amount == amount.roundToDouble()
+      ? NumberFormat.currency(
+          locale: 'en_IN',
+          symbol: AppConstants.currencySymbol,
+          decimalDigits: 0,
+        ).format(amount)
+      : currency(amount);
+
   static String date(DateTime dateTime) => DateFormat('d MMM yyyy').format(dateTime.toLocal());
 
   static String time(DateTime dateTime) => DateFormat('h:mm a').format(dateTime.toLocal());

@@ -12,20 +12,22 @@ import '../../../../core/widgets/loading_indicator.dart';
 import '../../../../core/widgets/logo_badge.dart';
 import '../../../../core/widgets/menu_card.dart';
 import '../../../../core/widgets/partner_app_bar.dart';
+import '../../../restaurant/presentation/providers/restaurant_provider.dart';
 import '../providers/partner_settings_provider.dart';
+import '../widgets/delivery_radius_sheet.dart';
 import '../widgets/logout_confirm.dart';
-import '../widgets/support_contact_sheet.dart';
 import 'legal_page_screen.dart';
 
-/// Settings: on-device preferences (no API), restaurant shortcuts, help, legal pages,
-/// about and logout. The mock's Bank Account and Language rows are left out: there is no
-/// restaurant bank-account endpoint and the app is English-only for now.
+/// Settings: restaurant shortcuts (business hours, delivery radius #106), on-device
+/// preferences (alert sound, auto-accept; no API), help, legal pages, about and logout.
+/// Bank details live under Wallet & Payouts; Language is left out (English-only for now).
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settingsAsync = ref.watch(partnerSettingsProvider);
+    final restaurant = ref.watch(myRestaurantProvider).valueOrNull;
 
     return Scaffold(
       appBar: const PartnerAppBar(title: 'Settings'),
@@ -47,6 +49,39 @@ class SettingsScreen extends ConsumerWidget {
                     title: 'Restaurant Information',
                     onTap: () => context.push(RoutePaths.restaurantDetails),
                   ),
+                  if (restaurant != null) ...[
+                    MenuRow(
+                      icon: Icons.schedule_rounded,
+                      title: 'Business Hours',
+                      onTap: () => context.push(
+                        RoutePaths.businessHours,
+                        extra: restaurant.id,
+                      ),
+                    ),
+                    MenuRow(
+                      icon: Icons.radar_rounded,
+                      title: 'Delivery Radius',
+                      subtitle: deliveryRadiusLabel(
+                        restaurant.deliveryRadiusKm,
+                      ),
+                      onTap: () => showDeliveryRadiusSheet(
+                        context,
+                        restaurant.deliveryRadiusKm,
+                      ),
+                    ),
+                  ],
+                  MenuRow(
+                    icon: Icons.bolt_rounded,
+                    title: 'Auto Accept Orders',
+                    subtitle:
+                        'Uses your usual prep time · only while the app is open',
+                    trailing: Switch(
+                      key: const Key('settings-auto-accept'),
+                      value: settings.autoAcceptOrders,
+                      activeTrackColor: AppColors.success,
+                      onChanged: notifier.setAutoAcceptOrders,
+                    ),
+                  ),
                   MenuRow(
                     icon: Icons.notifications_active_outlined,
                     title: 'New Order Alert Sound',
@@ -65,8 +100,8 @@ class SettingsScreen extends ConsumerWidget {
                 children: [
                   MenuRow(
                     icon: Icons.help_outline_rounded,
-                    title: 'Help & Support',
-                    onTap: () => showSupportContactSheet(context),
+                    title: 'Help Center',
+                    onTap: () => context.push(RoutePaths.helpCenter),
                   ),
                   MenuRow(
                     icon: Icons.description_outlined,

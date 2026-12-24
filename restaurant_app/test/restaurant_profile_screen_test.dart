@@ -77,6 +77,7 @@ void main() {
       'Restaurant Location',
       'GST / Documents',
       'Earnings',
+      'Wallet & Payouts',
       'Notifications',
       'Settings',
       'Contact Support',

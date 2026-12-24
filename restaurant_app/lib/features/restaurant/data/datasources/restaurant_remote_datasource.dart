@@ -98,6 +98,20 @@ class RestaurantRemoteDataSource {
     return RestaurantModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
+  /// #106 PATCH /restaurants/{id}/delivery-radius/ `{ delivery_radius_km }` → the updated
+  /// restaurant. [km] is 1-30 (sent with one decimal: the column is numeric(4,1)) or null
+  /// for no limit. Customers farther away stop seeing the restaurant in their list (#13).
+  Future<RestaurantModel> updateDeliveryRadius({
+    required String restaurantId,
+    required double? km,
+  }) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.restaurantDeliveryRadius(restaurantId),
+      data: {'delivery_radius_km': km == null ? null : double.parse(km.toStringAsFixed(1))},
+    );
+    return RestaurantModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
   /// #35 GET /restaurants/{id}/business-hours/ → the stored `business_hours` rows,
   /// Monday (0) first. Days with no row are closed; the screen fills them in.
   Future<List<BusinessHoursEntry>> getBusinessHours(String restaurantId) => apiCall(() async {

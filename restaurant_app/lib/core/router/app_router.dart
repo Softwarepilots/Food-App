@@ -2,6 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/analytics/presentation/screens/analytics_screen.dart';
+import '../../features/offers/presentation/screens/create_offer_screen.dart';
+import '../../features/offers/presentation/screens/offers_screen.dart';
+import '../../features/support/presentation/screens/help_center_screen.dart';
+import '../../features/support/presentation/screens/support_screen.dart';
+import '../../features/wallet/presentation/screens/wallet_screen.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
@@ -101,6 +107,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: RoutePaths.businessHours,
         builder: (context, state) => BusinessHoursScreen(restaurantId: state.extra as String),
       ),
+      GoRoute(path: RoutePaths.offers, builder: (context, state) => const OffersScreen()),
+      GoRoute(path: RoutePaths.createOffer, builder: (context, state) => const CreateOfferScreen()),
+      GoRoute(path: RoutePaths.analytics, builder: (context, state) => const AnalyticsScreen()),
+      GoRoute(path: RoutePaths.wallet, builder: (context, state) => const WalletScreen()),
+      GoRoute(path: RoutePaths.support, builder: (context, state) => const SupportScreen()),
+      GoRoute(path: RoutePaths.helpCenter, builder: (context, state) => const HelpCenterScreen()),
       GoRoute(path: RoutePaths.earnings, builder: (context, state) => const EarningsScreen()),
       GoRoute(path: RoutePaths.notifications, builder: (context, state) => const NotificationsScreen()),
       GoRoute(path: RoutePaths.settings, builder: (context, state) => const SettingsScreen()),
