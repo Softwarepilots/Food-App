@@ -15,6 +15,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.modules.riders.schemas import BankAccountIn
+
 
 def _upper_or_none(v: object) -> object:
     # The app sends "" for an empty optional GST field; the DB CHECK would reject "".
@@ -67,6 +69,8 @@ class OwnerRestaurantOut(BaseModel):
     is_accepting_orders: bool
     approval_status: str
     display_status: DisplayStatus
+    # #106: km from the restaurant that #13 lists it within; null = no limit.
+    delivery_radius_km: float | None
 
 
 class RestaurantLocationPatch(BaseModel):
@@ -105,6 +109,75 @@ class RestaurantEarningsOut(BaseModel):
     previous_total: Decimal
     change_percent: float | None  # vs previous_total; null when that is 0
     daily: list[RestaurantEarningsDayOut]  # always 7: the last 7 local days ending today, oldest first
+
+
+# ---------- analytics (#102) ----------
+AnalyticsRange = Literal["7d", "30d", "90d"]
+
+
+class AnalyticsBucketOut(BaseModel):
+    start_date: date  # local day; for 90d the Monday of the week
+    orders: int
+    earnings: Decimal  # payout = sales - commission, as #98
+
+
+class RestaurantAnalyticsOut(BaseModel):
+    """#102 R-Analytics. Delivered orders only; earnings = payout (same formula as #98)."""
+
+    range: AnalyticsRange
+    total_orders: int
+    previous_total_orders: int
+    orders_change_percent: float | None
+    earnings: Decimal
+    previous_earnings: Decimal
+    earnings_change_percent: float | None
+    buckets: list[AnalyticsBucketOut]  # oldest first: 7 / 30 daily, or 13 weekly
+
+
+# ---------- payouts (#103-#105) ----------
+def _blank_to_none(v: object) -> object:
+    if isinstance(v, str):
+        return v.strip() or None
+    return v
+
+
+class RestaurantBankAccountIn(BankAccountIn):
+    """#104. The rider's #60 rules (and the same CHECKs on restaurant_bank_accounts), plus the
+    holder's name and an optional bank name."""
+
+    account_holder_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+    ]
+    bank_name: Annotated[
+        Annotated[str, StringConstraints(max_length=100)] | None, BeforeValidator(_blank_to_none)
+    ] = None
+
+
+class RestaurantBankAccountOut(BaseModel):
+    """#103/#104. Never the full number: only enough for the owner to recognise the account."""
+
+    account_holder_name: str
+    account_last4: str
+    ifsc_code: str
+    bank_name: str | None
+    updated_at: datetime
+
+
+class PayoutRowOut(BaseModel):
+    """#105: one delivered order's share. An earnings ledger, not money actually paid out."""
+
+    order_id: UUID
+    order_number: str
+    delivered_at: datetime
+    sales: Decimal  # food subtotal
+    commission: Decimal  # subtotal x the restaurant's current commission rate
+    payout: Decimal  # sales - commission
+
+
+class DeliveryRadiusPatch(BaseModel):
+    """#106. Required key; null removes the limit. Mirrors restaurants_delivery_radius_range."""
+
+    delivery_radius_km: Annotated[Decimal, Field(ge=1, le=30, decimal_places=1)] | None
 
 
 class DashboardOut(BaseModel):
@@ -274,7 +347,7 @@ class RestaurantDetailOut(RestaurantCardOut):
     """#15: the card plus what the detail page adds. Days with no business_hours row are closed."""
 
     description: str | None
-    delivery_radius_km: Decimal
+    delivery_radius_km: Decimal | None  # null = no limit (#106)
     business_hours: list[BusinessHoursEntry]
 
 

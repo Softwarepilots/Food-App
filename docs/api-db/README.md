@@ -100,7 +100,8 @@ All 52 endpoints the four apps call, plus the 4 gig endpoints P1–P4 (proposed 
 13 more added for commission tracking, admin coupons/banners and banner image uploads (#53–#65), plus
 #66 (`/auth/firebase/`, the customer app's Firebase Phone Auth login), plus #67–#69 (Razorpay online
 payments, proposed at first as #24's P6, now built), plus #93 (rider earnings), #98 (restaurant earnings) and #94–#97
-(in-app notifications, §2.12), plus the restaurant and rider
+(in-app notifications, §2.12), plus #99–#106 (Garuda Partner offers, analytics, payout account and ledger, delivery
+radius; §2.6), plus the restaurant and rider
 documents endpoints (built on a separate branch, also numbered #53–#61; see the note in §2.6). **App** column: C = customer,
 R = restaurant, D = rider, A = admin.
 
@@ -137,9 +138,9 @@ R = restaurant, D = rider, A = admin.
 
 | # | Method | Endpoint | Request | Response `data` |
 |---|---|---|---|---|
-| 13 | GET | `/restaurants/` | `?page&search&category&cuisine&city&lat&lng&only_open&veg` | `RestaurantCard[]` + `meta` |
+| 13 | GET | `/restaurants/` | `?page&search&category&cuisine&city&lat&lng&only_open&veg` | `RestaurantCard[]` + `meta`. With `lat`+`lng` it also hides restaurants whose `delivery_radius_km` (#106) is set and smaller than the distance; without them the radius isn't applied |
 | 14 | GET | `/restaurants/categories/` | — | `[{ id, slug, name, icon_url }]`: every category (seeded by migration 0007), always shown. #13's `?category=<slug>` matches restaurants an admin linked via #87 **or** with a dish name / cuisine tag containing one of the category's keywords (`CATEGORY_KEYWORDS` in `modules/restaurants/service.py`, e.g. `tiffin` → dosa, idli, pongal, poori…) |
-| 15 | GET | `/restaurants/{id}/` | — | `RestaurantCard` + `business_hours[]`, `description`, `delivery_radius_km` |
+| 15 | GET | `/restaurants/{id}/` | — | `RestaurantCard` + `business_hours[]`, `description`, `delivery_radius_km` (decimal string like `"5.0"`, or `null` = no limit) |
 | 16 | GET | `/restaurants/favorites/` | — | `RestaurantCard[]` |
 | 17 | POST | `/restaurants/{id}/favorite/` | — | `{ "is_favorite": true }` |
 | 18 | DELETE | `/restaurants/{id}/favorite/` | — | `{ "is_favorite": false }` |
@@ -198,7 +199,7 @@ Place-order request (`POST /orders/`):
 }
 ```
 `idempotency_key` is **built**: the app sends one per attempt; a retry with the same key returns the first order (200, not 201).
-#24 is **built**. The server prices every line from the DB: unit = (variant `price` or `food_pricing.price_after_discount`) + add-ons; `tax_amount` = Σ round(line_total × `gst_rate`/100, 2); `delivery_fee` = the `DELIVERY_FEE` setting (flat, default 30.00). `coupon_code` is optional; when sent it's validated and consumed through #54's rules in the same transaction, giving `discount_amount` (else 0 and `coupon_code: null`). A dish with sizes needs a `variant_id`. `payment_method: "online"` is accepted and priced the same way as `"cod"`; see §2.9 (#67-69) for how it actually gets paid.
+#24 is **built**. The server prices every line from the DB: unit = (variant `price` or `food_pricing.price_after_discount`) + add-ons; `tax_amount` = Σ round(line_total × `gst_rate`/100, 2); `delivery_fee` = the `DELIVERY_FEE` setting (flat, default 30.00). `coupon_code` is optional; when sent it's validated and consumed through #54's rules in the same transaction (a restaurant's own coupon only on that restaurant's order, else 400 `details.code`), giving `discount_amount` (else 0 and `coupon_code: null`). A dish with sizes needs a `variant_id`. `payment_method: "online"` is accepted and priced the same way as `"cod"`; see §2.9 (#67-69) for how it actually gets paid.
 
 #26 also returns `status_history:[{ to_status, changed_at }]` (built from `order_status_history`; lists leave it `[]`). #27 works only while `placed`/`accepted` (else 409). #28 needs a delivered order (else 409), replaces the one review per order, ignores `delivery_rating` when no rider was assigned, and recomputes `restaurants.average_rating/total_reviews` and `delivery_partners.rating_avg`.
 
@@ -222,8 +223,19 @@ Place-order request (`POST /orders/`):
 | 64 | GET | `/restaurants/admin/top/` (A) | `?limit` (default 5) | `TopRestaurant[]` — A1 Dashboard "Top Performing Partners" |
 | 53 | GET | `/restaurants/{id}/documents/` | — | `RestaurantDocument[]` (FSSAI, PAN, GSTIN; another owner's id → 404) |
 | 54 | POST | `/restaurants/{id}/documents/` | **multipart/form-data**: `document_type` (`fssai_license` \| `pan_card` \| `gstin_certificate`), `document_number`, `expiry_date` (`YYYY-MM-DD`, FSSAI only, must be in the future), `file` (PDF/JPG/PNG, ≤ 5 MB) | `RestaurantDocument` (201). Same type again replaces the file and goes back to `pending` |
+| 99 | GET | `/restaurants/{id}/coupons/` | — | `Coupon[]` (§2.10): the restaurant's own offers, active or not, newest first |
+| 100 | POST | `/restaurants/{id}/coupons/` | `{ code, description?, discount_type: "percentage"\|"flat", discount_value, max_discount_amount?, min_order_value? (default 0), usage_limit?, valid_from?, valid_until? }` (same rules as #56) | `Coupon` (201) with `restaurant_id` = `{id}`. Code already used anywhere (platform or another restaurant; case-insensitive) → 400 `validation_error`, `details.code`. Allowed before admin approval |
+| 101 | PATCH | `/restaurants/{id}/coupons/{couponId}/` | any of `{ description, is_active, valid_until, usage_limit, min_order_value, max_discount_amount }` (`null` clears the nullable ones; `is_active`/`min_order_value` can't be null) | `Coupon`. Another restaurant's or a platform coupon → 404. `valid_until` not after the stored `valid_from` → 400 `details.valid_until` |
+| 102 | GET | `/restaurants/{id}/analytics/` | `?range=7d\|30d\|90d` (default `7d`; else 400 `details.range`) | `RestaurantAnalytics` |
+| 103 | GET | `/restaurants/{id}/bank-account/` | — | `RestaurantBankAccount` or `null` when none is saved |
+| 104 | **PUT** | `/restaurants/{id}/bank-account/` | `{ account_holder_name, account_number (9–18 digits, spaces dropped), ifsc_code (AAAA0XXXXXX, any case), bank_name? }` | `RestaurantBankAccount` (same rules as the rider's #60; replaces the previous account) |
+| 105 | GET | `/restaurants/{id}/payouts/` | `?page&page_size` | `PayoutRow[]` + `meta`, newest delivered first |
+| 106 | PATCH | `/restaurants/{id}/delivery-radius/` | `{ "delivery_radius_km": 5 }` (1–30, one decimal place; `null` = no limit; the key is required) | `OwnerRestaurant` |
 
-`OwnerRestaurant` = `{ id, name, cover_image_url, address_line, city, latitude, longitude, average_rating, total_reviews, is_active, is_accepting_orders, approval_status, display_status }`
+`OwnerRestaurant` = `{ id, name, cover_image_url, address_line, city, latitude, longitude, average_rating, total_reviews, is_active, is_accepting_orders, approval_status, display_status, delivery_radius_km }`. `delivery_radius_km` is a JSON **number** (e.g. `5.0`) or `null` = no limit (#106).
+`RestaurantAnalytics` (#102) = `{ range: "7d", total_orders: 248, previous_total_orders: 194, orders_change_percent: 27.84|null, earnings: "62480.00", previous_earnings: "47300.00", earnings_change_percent: 32.09|null, buckets: [{ start_date: "2026-12-18", orders: 31, earnings: "7820.00" }] }`. Delivered orders only, on `orders.delivered_at` in Asia/Kolkata; `earnings` = payout = sales − commission, the #98 formula. The window ends today: `7d`/`30d` = that many days, one bucket per day; `90d` = 13 weekly buckets (`start_date` = Monday), so its window starts on the Monday 12 weeks before this week's and is 85–91 days long. `previous_*` covers the same number of days immediately before. Percentages 2 dp, `null` when the previous figure is 0. Buckets oldest first, zero-filled.
+`RestaurantBankAccount` (#103/#104) = `{ account_holder_name, account_last4: "9012", ifsc_code, bank_name|null, updated_at }`. The full number is never returned. Table `restaurant_bank_accounts` (migration 0010). No payout system reads it yet.
+`PayoutRow` (#105) = `{ order_id, order_number, delivered_at, sales, commission, payout }`: one delivered order's share, using #98's formula (current commission rate, each part rounded, `payout = sales − commission`). It's an **earnings ledger, not transfers**: Garuda has no payout system, so nothing records money actually paid out.
 `RestaurantEarnings` = `{ period, total, sales, commission, completed_orders, previous_total, change_percent, daily: [{ date: "2026-12-17", amount, orders }] }`, e.g. `{"period":"today","total":"2850.00","sales":"3200.00","commission":"350.00","completed_orders":15,"previous_total":"2500.00","change_percent":14.0,"daily":[…7]}`. `sales` = sum of `orders.subtotal` (the food; delivery fee, GST and coupon discount are not the restaurant's); `commission` = `subtotal × restaurants.commission_rate_percent / 100` summed — the same formula as #44's `revenue.total_commission` (view `admin_dashboard_stats`, migration 0002), so A1 and the partner app agree. It uses the restaurant's **current** rate (no per-order snapshot exists), so changing the rate (#63) restates past periods. `total` = payout = `sales − commission` (each rounded to paisa first); `daily[].amount` is the payout of that day; `previous_total` is the payout of yesterday / last Mon–Sun week / last calendar month; `change_percent` 2 dp, `null` when `previous_total` is 0; `daily` always 7 entries, oldest first ending today, zero-filled. Money = decimal strings.
 `TopRestaurant` = `{ id, name, owner_phone, cuisine_tags[], city, average_rating, commission_rate_percent, completed_orders, is_active }` — approved restaurants only, ranked by delivered-order count.
 `RestaurantDocument` = `{ id, document_type, document_number, original_filename, content_type, file_size_bytes, expiry_date, verification_status: pending|approved|rejected, rejection_reason, reviewed_at, created_at, updated_at, file_url, download_url }`. Files live in the private Supabase Storage bucket `documents`; the table `restaurant_documents` (migration 0002) stores the object path only. `file_url` is a signed link valid for `SIGNED_URL_SECONDS` (300 s): open it right away, never store it. The number must match the restaurant's own `fssai_number` / `pan_number` / `gst_number` when that is set.
@@ -300,8 +312,8 @@ Place-order request (`POST /orders/`):
 
 | # | Method | Endpoint | App | Request | Response `data` |
 |---|---|---|---|---|---|
-| 53 | GET | `/coupons/` | C | — | `Coupon[]` (active and currently valid only; Checkout's "Apply coupon" list) |
-| 54 | POST | `/coupons/validate/` | C | `{ "code", "subtotal" }` | `{ coupon: Coupon, discount_amount }` — previews the discount, doesn't consume usage |
+| 53 | GET | `/coupons/` | C | `?restaurant_id` (optional, the cart's restaurant) | `Coupon[]` (active and currently valid only; Checkout's "Apply coupon" list): platform coupons, plus that restaurant's own offers (#100) when `restaurant_id` is sent |
+| 54 | POST | `/coupons/validate/` | C | `{ "code", "subtotal", "restaurant_id"? }` | `{ coupon: Coupon, discount_amount }` (decimal string) — previews the discount, doesn't consume usage. A restaurant's own coupon without `restaurant_id`, or for another restaurant → 400 `validation_error`, `details.code: ["This coupon isn't valid for this restaurant."]` |
 | 55 | GET | `/coupons/admin/all/` | A | `?page` | `Coupon[]` + `meta` (every coupon) |
 | 56 | POST | `/coupons/admin/` | A | `{ code, description?, discount_type: "percentage"\|"flat", discount_value, max_discount_amount?, min_order_value?, usage_limit?, valid_from?, valid_until? }` | `Coupon` |
 | 57 | PATCH | `/coupons/admin/{id}/` | A | any subset of the create fields, plus `is_active` | `Coupon` |
@@ -312,7 +324,7 @@ Place-order request (`POST /orders/`):
 | 62 | DELETE | `/banners/admin/{id}/` | A | — | `null` |
 | 65 | POST | `/banners/admin/image/` | A | multipart `file` (PNG/JPEG/WEBP/GIF, ≤5 MB) | `{ url }` — uploads to Supabase Storage (`banners` bucket, public); paste the returned `url` into #60/#61's `image_url` |
 
-`Coupon` = `{ id, code, description, discount_type, discount_value, max_discount_amount, min_order_value, usage_limit, times_used, valid_from, valid_until, is_active, created_at }`. A percentage coupon's discount is capped by `max_discount_amount` (if set) and by the subtotal; a flat coupon is capped by the subtotal. Applying one at order placement (#24) locks the row (`FOR UPDATE`) and increments `times_used`, so two concurrent orders can't both slip past `usage_limit`.
+`Coupon` = `{ id, code, description, discount_type, discount_value, max_discount_amount, min_order_value, usage_limit, times_used, valid_from, valid_until, is_active, created_at, restaurant_id }`. `restaurant_id` `null` = a platform coupon (admin-made, any restaurant); set = a restaurant's own offer (#100), valid only on that restaurant's orders (#24, #54). Codes are unique across both. A percentage coupon's discount is capped by `max_discount_amount` (if set) and by the subtotal; a flat coupon is capped by the subtotal. Applying one at order placement (#24) locks the row (`FOR UPDATE`) and increments `times_used`, so two concurrent orders can't both slip past `usage_limit`.
 `Banner` = `{ id, title, subtitle, icon_name, background_color, image_url, sort_order, is_active, created_at }`. `icon_name` is one of a fixed set of Material icon names the apps already ship (`local_offer`, `delivery_dining`, `local_shipping_outlined`, `storefront_outlined`, `restaurant_menu`, `discount`, `celebration`, `fastfood`), mapped to an `IconData` client-side — never a free-form asset path. `image_url` is optional: when set, the apps render it instead of the icon tile (e.g. via #65's upload).
 
 ### 2.12 Notifications (any signed-in user)
@@ -351,8 +363,8 @@ In-app only: push (FCM, `user_device_tokens`) is not wired.
 
 - **GET** reads. 28 endpoints, plus 2 proposed.
 - **POST** creates or performs an action, such as cancel, accept, approve, book, validate a coupon, or pay. 25 endpoints (the online-payment create/confirm/webhook, #67–#69, are no longer proposed — they're built).
-- **PATCH** changes one or two fields. 10 endpoints: the profile, an address's default flag, the accepting-orders switch, dish availability, order status (restaurant), rider status, the admin's user activate/deactivate, a restaurant's commission rate, and coupon/banner edits.
-- **PUT** replaces a whole set. **Only one:** business hours.
+- **PATCH** changes one or two fields. 10 endpoints: the profile, an address's default flag, the accepting-orders switch, dish availability, order status (restaurant), rider status, the admin's user activate/deactivate, a restaurant's commission rate, its delivery radius (#106), and coupon/banner edits (admin #57, a restaurant's own offers #101).
+- **PUT** replaces a whole set or record: business hours, and the rider's (#60) and restaurant's (#104) bank account.
 - **DELETE** removes. 3 endpoints: an address, a favourite, and a banner.
 
 ---
@@ -368,7 +380,8 @@ What each table is, who writes it, and which endpoints touch it.
 | `refresh_tokens` | Revocable refresh tokens | 2, 3, 4, 5 (rotate), 6 (`revoked_at`) | 5 |
 | `addresses` | Customer delivery addresses | 10, 11, 12 | 9, 24 (snapshot) |
 | `restaurant_categories`, `restaurant_category_links` | Home and list category chips | admin/seed only | 13, 14 |
-| `restaurants` | Restaurant profile, compliance, approval, switches, commission rate | 32, 34, 46, 47, 63 | 13, 15, 16, 24, 31, 33, 44, 45, 64 |
+| `restaurants` | Restaurant profile, compliance, approval, switches, commission rate, delivery radius (migration 0010: `delivery_radius_km numeric(4,1) NULL CHECK (BETWEEN 1 AND 30)`, NULL = no limit; the baseline's unused `NOT NULL DEFAULT 10` was reset to NULL) | 32, 34, 46, 47, 63, 72, 106 | 13, 15, 16, 24, 31, 33, 44, 45, 64, 98, 102, 105 |
+| `restaurant_bank_accounts` | The restaurant's payout account, one per restaurant (migration 0010, RLS on) | 104 | 103 |
 | `restaurant_images` | Picture gallery | not written by any app | 13, 15 |
 | `business_hours` | One row per weekday | 36 | 13 (`only_open`), 15, 35 |
 | `favorites` | Customer ↔ restaurant | 17, 18 | 13, 15, 16 (`is_favorite`) |
@@ -376,8 +389,8 @@ What each table is, who writes it, and which endpoints touch it.
 | `foods` | Dishes | 22, 23 | 19, 21, 24 |
 | `food_variants`, `food_addons` | Sizes and extras | not written by any app | 19, 24 |
 | `food_pricing` (view) | Price after discount and GST | — | 19, 24 |
-| `orders` | One row per order | 24, 27, 30, 41, 43, 68/69 (`payment_status`) | 25, 26, 29, 30, 33, 40, 42, 44, 52, 67/68, 93 |
-| `coupons` | Admin-managed discount codes | 56, 57, 24 (`times_used`) | 24, 53, 54, 55 |
+| `orders` | One row per order | 24, 27, 30, 41, 43, 68/69 (`payment_status`) | 25, 26, 29, 30, 33, 40, 42, 44, 52, 67/68, 93, 98, 102, 105 |
+| `coupons` | Discount codes: platform (admin, `restaurant_id` NULL) or a restaurant's own offer (migration 0010: `restaurant_id` FK, `coupons_restaurant_idx`) | 56, 57, 100, 101, 24 (`times_used`) | 24, 53, 54, 55, 99 |
 | `order_items`, `order_item_addons` | Lines and extras, with prices copied in | 24 | 25, 26, 29, 40, 42 |
 | `order_status_history` | Every status change and its actor (written by trigger) | 24, 27, 30, 41, 43 (via trigger) | 26 (timeline) |
 | `payments`, `payment_webhook_events` | Online payment attempts, Razorpay webhook dedupe | 67 (insert), 68/69 (`status`, `provider_payment_id`, `paid_at`/`failure_reason`) | 67 (resume a pending attempt), 68/69 |
@@ -482,7 +495,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 10 | POST addresses | addresses I (and U the old default if `is_default`) |
 | 11 | PATCH address | addresses U (clear the old default, then set the new one, in one transaction) |
 | 12 | DELETE address | addresses D (past orders keep their text snapshot; `orders.delivery_address_id` → NULL) |
-| 13 | GET restaurants | restaurants R · restaurant_category_links R · restaurant_images R · business_hours R (`restaurant_is_open_now`) · favorites R |
+| 13 | GET restaurants | restaurants R (`delivery_radius_km` with lat/lng) · restaurant_category_links R · restaurant_images R · business_hours R (`restaurant_is_open_now`) · favorites R |
 | 14 | GET categories | restaurant_categories R |
 | 15 | GET restaurant | restaurants R · restaurant_images R · business_hours R · favorites R |
 | 16 | GET favorites | favorites R ⋈ restaurants R |
@@ -521,6 +534,14 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 43 | POST deliver | orders U (`status` → delivered, `payment_status` → paid for COD; T stamps `delivered_at`) · order_status_history I (T) · delivery_partners U (`total_deliveries` + 1, `status`) · notifications I |
 | 93 | GET earnings | delivery_partners R · orders R (delivered, by `delivered_at`) |
 | 98 | GET restaurant earnings | restaurants R (owner, `commission_rate_percent`) · orders R (delivered, by `delivered_at`) |
+| 99 | GET restaurant coupons | restaurants R (owner) · coupons R (`restaurant_id`) |
+| 100 | POST restaurant coupon | restaurants R (owner) · coupons R (code taken?) I |
+| 101 | PATCH restaurant coupon | restaurants R (owner) · coupons U |
+| 102 | GET analytics | restaurants R (owner, `commission_rate_percent`) · orders R (delivered, by `delivered_at`) |
+| 103 | GET bank account | restaurants R (owner) · restaurant_bank_accounts R |
+| 104 | PUT bank account | restaurants R (owner) · restaurant_bank_accounts I/U (`ON CONFLICT (restaurant_id)`) |
+| 105 | GET payouts | restaurants R (owner, `commission_rate_percent`) · orders R (delivered) |
+| 106 | PATCH delivery radius | restaurants U (`delivery_radius_km`) |
 | 94/95 | GET notifications / unread count | notifications R |
 | 96/97 | POST read / read all | notifications U (`read_at`) |
 | P1/P2 | GET shifts | shifts R · shift_bookings R |
@@ -535,7 +556,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 50 | GET admin partners | delivery_partners R ⋈ users R |
 | 51 | POST verify | delivery_partners U (`is_verified`, `verified_by`, `verified_at`; `status` → offline on unverify) · admin_audit_logs I · notifications I (on verify) |
 | 52 | GET admin orders | orders R ⋈ restaurants R ⋈ users R |
-| 53 | GET coupons | coupons R (active, currently valid) |
+| 53 | GET coupons | coupons R (active, currently valid; platform + `?restaurant_id`'s own) |
 | 54 | POST validate coupon | coupons R (unlocked preview; `FOR UPDATE` only when #24 consumes it) |
 | 55 | GET admin coupons | coupons R |
 | 56 | POST coupon | coupons I · admin_audit_logs I |

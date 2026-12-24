@@ -28,7 +28,8 @@ class Restaurant(Base):
     cover_image_url: Mapped[str | None]
     cuisine_tags: Mapped[list[str]] = mapped_column(ARRAY(TEXT), server_default=text("'{}'"))
     avg_prep_time_minutes: Mapped[int] = mapped_column(SmallInteger, server_default=text("30"))
-    delivery_radius_km: Mapped[Decimal] = mapped_column(Numeric(5, 2), server_default=text("10"))
+    # km #13 lists the restaurant within; NULL = no limit (#106, migration 0010).
+    delivery_radius_km: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
 
     pan_number: Mapped[str]
     fssai_number: Mapped[str]

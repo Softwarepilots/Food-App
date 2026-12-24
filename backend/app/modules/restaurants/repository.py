@@ -57,6 +57,60 @@ async def delivered_by_day(
     return {r.day: (r.sales, r.commission, r.n) for r in rows}
 
 
+async def delivered_rows(
+    db: AsyncSession, restaurant_id: UUID, offset: int, limit: int
+) -> tuple[list[dict], int]:
+    """#105: one row per delivered order, newest first, with the #98 commission (unrounded)."""
+    params = {"r": restaurant_id, "offset": offset, "limit": limit}
+    total = await db.scalar(
+        text("SELECT count(*) FROM orders WHERE restaurant_id = :r AND status = 'delivered'"), params
+    )
+    rows = await db.execute(
+        text(
+            "SELECT o.id AS order_id, o.order_number, o.delivered_at, o.subtotal AS sales,"
+            " o.subtotal * r.commission_rate_percent / 100 AS commission"
+            " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
+            " WHERE o.restaurant_id = :r AND o.status = 'delivered'"
+            " ORDER BY o.delivered_at DESC, o.id OFFSET :offset LIMIT :limit"
+        ),
+        params,
+    )
+    return [dict(m) for m in rows.mappings()], total or 0
+
+
+# ---------- payout bank account (#103/#104) ----------
+_BANK_COLUMNS = "account_holder_name, account_number, ifsc_code, bank_name, updated_at"
+
+
+async def bank_account(db: AsyncSession, restaurant_id: UUID) -> dict | None:
+    row = await db.execute(
+        text(f"SELECT {_BANK_COLUMNS} FROM restaurant_bank_accounts WHERE restaurant_id = :r"),  # noqa: S608
+        {"r": restaurant_id},
+    )
+    m = row.mappings().first()
+    return dict(m) if m else None
+
+
+async def save_bank_account(db: AsyncSession, restaurant_id: UUID, values: dict) -> dict:
+    row = await db.execute(
+        text(
+            "INSERT INTO restaurant_bank_accounts"  # noqa: S608
+            " (restaurant_id, account_holder_name, account_number, ifsc_code, bank_name)"
+            " VALUES (:r, :account_holder_name, :account_number, :ifsc_code, :bank_name)"
+            " ON CONFLICT (restaurant_id) DO UPDATE SET"
+            " account_holder_name = EXCLUDED.account_holder_name,"
+            " account_number = EXCLUDED.account_number, ifsc_code = EXCLUDED.ifsc_code,"
+            f" bank_name = EXCLUDED.bank_name RETURNING {_BANK_COLUMNS}"
+        ),
+        {"r": restaurant_id, **values},
+    )
+    return dict(row.mappings().one())
+
+
+async def set_delivery_radius(db: AsyncSession, restaurant: Restaurant, km: Decimal | None) -> None:
+    restaurant.delivery_radius_km = km
+
+
 async def is_open_now(db: AsyncSession, restaurant_id: UUID) -> bool:
     """The DB function checks approval, is_active, is_accepting_orders and today's business hours (IST)."""
     return bool(
@@ -251,6 +305,8 @@ async def browse(
     if lat is not None and lng is not None:
         distance = _DISTANCE_SQL
         params |= {"lat": lat, "lng": lng}
+        # #106: hide restaurants that don't deliver this far (NULL radius = no limit).
+        where.append(f"(r.delivery_radius_km IS NULL OR {_DISTANCE_SQL} <= r.delivery_radius_km)")
 
     # Safe to interpolate: `where` holds only the fixed fragments above; every user value is bound.
     cond = " AND ".join(where)

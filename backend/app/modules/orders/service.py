@@ -162,7 +162,7 @@ async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> 
     coupon_id = None
     if body.coupon_code:
         coupon, discount = await coupons_service.validate(
-            db, code=body.coupon_code, subtotal=subtotal, consume=True
+            db, code=body.coupon_code, subtotal=subtotal, restaurant_id=rid, consume=True
         )
         coupon_id = coupon.id
 

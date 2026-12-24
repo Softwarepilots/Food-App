@@ -479,7 +479,7 @@ async def test_customer_detail_and_menu(client, sent_otps):
 
     d = (await client.get(detail, headers=customer)).json()["data"]
     assert d["id"] == rid and d["description"] == "South Indian tiffin"
-    assert d["delivery_radius_km"] == "10.00" and d["is_favorite"] is False
+    assert d["delivery_radius_km"] is None and d["is_favorite"] is False  # no limit until #106
     assert [h["day_of_week"] for h in d["business_hours"]] == [0]
 
     m = (await client.get(menu, headers=customer)).json()["data"]

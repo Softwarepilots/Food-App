@@ -28,10 +28,11 @@ class CouponOut(BaseModel):
     valid_until: datetime | None
     is_active: bool
     created_at: datetime
+    restaurant_id: UUID | None  # null = platform coupon (any restaurant)
 
 
 class CouponCreateIn(BaseModel):
-    """Admin: create a coupon (A6)."""
+    """Admin: create a coupon (A6). Also the owner's offer (#100), forced to their restaurant."""
 
     code: Code
     description: Description | None = None
@@ -66,11 +67,34 @@ class CouponPatchIn(BaseModel):
     is_active: bool | None = None
 
 
+class RestaurantCouponPatchIn(BaseModel):
+    """#101: the owner edits or switches off one of their offers. Only sent fields are changed;
+    code, type and value stay fixed once customers may have seen them."""
+
+    description: Description | None = None
+    is_active: bool | None = None
+    valid_until: datetime | None = None
+    usage_limit: Annotated[int, Field(gt=0)] | None = None
+    min_order_value: Annotated[Decimal, Field(ge=0)] | None = None
+    max_discount_amount: Annotated[Decimal, Field(gt=0)] | None = None
+
+    @model_validator(mode="after")
+    def _not_null(self) -> "RestaurantCouponPatchIn":
+        # null clears description / valid_until / usage_limit / max_discount_amount, but these two
+        # are NOT NULL columns: a field error instead of the DB's vague 400.
+        for name in ("is_active", "min_order_value"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} can't be null.")
+        return self
+
+
 class CouponValidateIn(BaseModel):
     """Customer: preview a coupon's discount at checkout, before placing the order."""
 
     code: Code
     subtotal: Annotated[Decimal, Field(ge=0)]
+    # The cart's restaurant: a restaurant's own offer is only valid with it.
+    restaurant_id: UUID | None = None
 
 
 class CouponValidateOut(BaseModel):
