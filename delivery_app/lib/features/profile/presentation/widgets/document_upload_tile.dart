@@ -12,7 +12,8 @@ import '../../data/models/rider_document_model.dart';
 import '../providers/rider_documents_provider.dart';
 import 'selfie_camera_dialog.dart';
 
-/// One Setup file: choose it (or take it, for the selfie) and it uploads straight away.
+/// One Setup file: an ID card photo from the gallery, or the selfie taken live with the
+/// camera. It uploads straight away.
 class DocumentUploadTile extends ConsumerStatefulWidget {
   final RiderDocumentType type;
 
@@ -48,7 +49,11 @@ class _DocumentUploadTileState extends ConsumerState<DocumentUploadTile> {
 
   Future<void> _choose() async {
     final messenger = ScaffoldMessenger.of(context);
-    final tooBig = SnackBar(content: Text('${widget.type.label} must be $_maxMb MB or smaller.'));
+    final tooBig = SnackBar(
+      content: Text('${widget.type.label} must be $_maxMb MB or smaller.'),
+    );
+    // The selfie is taken live with the front camera (so it shows who is signing up); the ID
+    // cards are picked from the phone's photo gallery.
     final String name;
     final Uint8List bytes;
     if (_isSelfie) {
@@ -60,8 +65,10 @@ class _DocumentUploadTileState extends ConsumerState<DocumentUploadTile> {
       try {
         final result = await FilePicker.pickFiles(
           dialogTitle: widget.type.label,
-          type: FileType.custom,
-          allowedExtensions: AppConstants.documentExtensions,
+          type: FileType.image,
+          // Above 0 makes iOS hand over a JPEG instead of HEIC (the server takes JPG/PNG/PDF)
+          // and shrinks big camera photos.
+          compressionQuality: 85,
           withReadStream: true,
         );
         final file = result?.files.single;
@@ -78,7 +85,13 @@ class _DocumentUploadTileState extends ConsumerState<DocumentUploadTile> {
         name = file.name;
         bytes = builder.takeBytes();
       } on Exception {
-        messenger.showSnackBar(const SnackBar(content: Text("Couldn't open that file. Please try another one.")));
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              "Couldn't open that photo. Please choose another one.",
+            ),
+          ),
+        );
         return;
       }
     }
@@ -91,9 +104,13 @@ class _DocumentUploadTileState extends ConsumerState<DocumentUploadTile> {
     setState(() => _isUploading = true);
     widget.onBusyChanged(true);
     try {
-      await ref.read(riderDocumentsProvider.notifier).upload(widget.type, fileName: name, bytes: bytes);
+      await ref
+          .read(riderDocumentsProvider.notifier)
+          .upload(widget.type, fileName: name, bytes: bytes);
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(Failure.fromException(e).message)));
+      messenger.showSnackBar(
+        SnackBar(content: Text(Failure.fromException(e).message)),
+      );
     } finally {
       if (mounted) {
         setState(() => _isUploading = false);
@@ -105,10 +122,12 @@ class _DocumentUploadTileState extends ConsumerState<DocumentUploadTile> {
   @override
   Widget build(BuildContext context) {
     final uploaded = widget.uploaded;
-    final muted = AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary);
+    final muted = AppTextStyles.bodySmall.copyWith(
+      color: AppColors.textSecondary,
+    );
     final action = _isSelfie
-        ? (uploaded == null ? 'Open camera' : 'Retake')
-        : (uploaded == null ? 'Choose file' : 'Change');
+        ? (uploaded == null ? 'Take photo' : 'Retake')
+        : (uploaded == null ? 'Choose photo' : 'Change');
 
     return InputDecorator(
       decoration: InputDecoration(
@@ -117,7 +136,7 @@ class _DocumentUploadTileState extends ConsumerState<DocumentUploadTile> {
             ? null
             : _isSelfie
             ? 'Taken now with your camera'
-            : 'PDF, JPG or PNG, up to $_maxMb MB',
+            : 'A clear photo of the card from your gallery',
         errorText: uploaded == null && widget.showMissing ? 'Required' : null,
       ),
       child: Row(
@@ -127,8 +146,10 @@ class _DocumentUploadTileState extends ConsumerState<DocumentUploadTile> {
                 ? Icons.check_circle
                 : _isSelfie
                 ? Icons.photo_camera_outlined
-                : Icons.upload_file_outlined,
-            color: uploaded != null ? AppColors.success : AppColors.textSecondary,
+                : Icons.photo_library_outlined,
+            color: uploaded != null
+                ? AppColors.success
+                : AppColors.textSecondary,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -136,21 +157,30 @@ class _DocumentUploadTileState extends ConsumerState<DocumentUploadTile> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  uploaded == null ? 'Not added yet' : uploaded.originalFilename ?? 'Uploaded',
+                  uploaded == null
+                      ? 'Not added yet'
+                      : uploaded.originalFilename ?? 'Uploaded',
                   style: uploaded == null ? muted : AppTextStyles.bodyMedium,
                   overflow: TextOverflow.ellipsis,
                 ),
-                if (uploaded != null) Text('Uploaded · ${uploaded.sizeLabel}', style: muted),
+                if (uploaded != null)
+                  Text('Uploaded · ${uploaded.sizeLabel}', style: muted),
               ],
             ),
           ),
           if (_isUploading)
             const Padding(
               padding: EdgeInsets.all(12),
-              child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+              child: SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
             )
           else
-            TextButton(onPressed: widget.enabled ? _choose : null, child: Text(action)),
+            TextButton(
+              onPressed: widget.enabled ? _choose : null,
+              child: Text(action),
+            ),
         ],
       ),
     );

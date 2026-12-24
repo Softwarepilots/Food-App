@@ -1,8 +1,10 @@
-import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/loading_indicator.dart';
@@ -47,7 +49,9 @@ class _SelfieCameraState extends State<_SelfieCamera> {
     try {
       final cameras = await availableCameras();
       if (cameras.isEmpty) throw CameraException('cameraNotFound', null);
-      final front = cameras.where((c) => c.lensDirection == CameraLensDirection.front);
+      final front = cameras.where(
+        (c) => c.lensDirection == CameraLensDirection.front,
+      );
       controller = CameraController(
         front.isEmpty ? cameras.first : front.first,
         ResolutionPreset.high,
@@ -67,7 +71,9 @@ class _SelfieCameraState extends State<_SelfieCamera> {
 
   String _message(Exception e) {
     final code = e is CameraException ? e.code.toLowerCase() : '';
-    if (code.contains('denied') || code.contains('permission') || code.contains('notallowed')) {
+    if (code.contains('denied') ||
+        code.contains('permission') ||
+        code.contains('notallowed')) {
       return 'Allow camera access for Garuda in your settings, then try again.';
     }
     if (code.contains('notfound')) return 'No camera was found on this device.';
@@ -83,12 +89,39 @@ class _SelfieCameraState extends State<_SelfieCamera> {
       if (mounted) setState(() => _photo = bytes);
     } on Exception {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text("The photo couldn't be taken. Please try again.")));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("The photo couldn't be taken. Please try again."),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isTaking = false);
+    }
+  }
+
+  /// Debug builds only (the iOS simulator has no camera): a drawn placeholder, a gold head
+  /// and shoulders on maroon, stands in for the selfie so Setup can be finished while
+  /// testing. `kDebugMode` is a compile-time constant, so release builds don't contain it.
+  Future<void> _useTestPhoto() async {
+    const size = Size(600, 800);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawRect(Offset.zero & size, Paint()..color = AppColors.primary);
+    final gold = Paint()..color = AppColors.secondary;
+    canvas.drawCircle(const Offset(300, 300), 130, gold);
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(300, 640), width: 420, height: 300),
+      gold,
+    );
+    final image = await recorder.endRecording().toImage(
+      size.width.toInt(),
+      size.height.toInt(),
+    );
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (mounted && png != null) {
+      setState(() => _photo = png.buffer.asUint8List());
     }
   }
 
@@ -112,12 +145,18 @@ class _SelfieCameraState extends State<_SelfieCamera> {
           padding: const EdgeInsets.all(24),
           child: Column(
             children: [
-              Text('Face the camera in good light, without a helmet or mask.', style: AppTextStyles.bodyMedium),
+              Text(
+                'Face the camera in good light, without a helmet or mask.',
+                style: AppTextStyles.bodyMedium,
+              ),
               const SizedBox(height: 16),
               Expanded(
                 child: Center(
                   child: switch ((photo, error, controller)) {
-                    (final Uint8List bytes, _, _) => Image.memory(bytes, fit: BoxFit.contain),
+                    (final Uint8List bytes, _, _) => Image.memory(
+                      bytes,
+                      fit: BoxFit.contain,
+                    ),
                     (_, final String message, _) => Text(
                       message,
                       textAlign: TextAlign.center,
@@ -141,13 +180,24 @@ class _SelfieCameraState extends State<_SelfieCamera> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: AppButton(label: 'Use photo', onPressed: () => Navigator.of(context).pop(photo)),
+                      child: AppButton(
+                        label: 'Use photo',
+                        onPressed: () => Navigator.of(context).pop(photo),
+                      ),
                     ),
                   ],
                 )
-              else if (error != null)
-                AppButton(label: 'Try again', onPressed: _start)
-              else
+              else if (error != null) ...[
+                AppButton(label: 'Try again', onPressed: _start),
+                if (kDebugMode) ...[
+                  const SizedBox(height: 12),
+                  AppButton(
+                    label: 'Use a test photo (debug only)',
+                    variant: AppButtonVariant.outlined,
+                    onPressed: _useTestPhoto,
+                  ),
+                ],
+              ] else
                 AppButton(
                   label: 'Take photo',
                   icon: Icons.camera_alt_outlined,

@@ -227,7 +227,7 @@ class _PartnerSetupScreenState extends ConsumerState<PartnerSetupScreen> {
                 Text('Documents', style: AppTextStyles.titleMedium),
                 const SizedBox(height: 4),
                 Text(
-                  'Each file uploads as soon as you choose it. Only Garuda admins can see them.',
+                  'Choose a clear photo of each card from your gallery, and take the selfie with your camera. Each one uploads straight away and only Garuda admins can see them.',
                   style: AppTextStyles.bodySmall.copyWith(color: AppColors.textSecondary),
                 ),
                 const SizedBox(height: 16),

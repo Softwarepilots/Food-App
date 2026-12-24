@@ -37,7 +37,6 @@ class AppConstants {
 
   /// Setup documents (#59). The server enforces the same limit and checks the real file type.
   static const int maxDocumentBytes = 5 * 1024 * 1024;
-  static const List<String> documentExtensions = ['pdf', 'jpg', 'jpeg', 'png'];
 
   /// A 5 MB file on slow mobile data needs longer than the normal request timeout.
   static const Duration uploadTimeout = Duration(seconds: 90);
