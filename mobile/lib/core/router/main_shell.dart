@@ -32,7 +32,7 @@ class MainShell extends ConsumerWidget {
 
     return Scaffold(
       body: navigationShell,
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      floatingActionButtonLocation: const _LowCenterDocked(),
       floatingActionButton: SizedBox(
         width: 66,
         height: 66,
@@ -102,6 +102,24 @@ class MainShell extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// Centre-docked, but pushed [_drop] px down into the bar. Plain `centerDocked` puts the
+/// button's centre on the bar's top edge, so half of it (~37 px) covered whatever scrolled
+/// into the bottom middle of the page (e.g. the Rolls tile on Home). The notch follows the
+/// button, so the bar still curves around it.
+class _LowCenterDocked extends FloatingActionButtonLocation {
+  const _LowCenterDocked();
+
+  static const double _drop = 22;
+
+  @override
+  Offset getOffset(ScaffoldPrelayoutGeometry scaffoldGeometry) {
+    final docked = FloatingActionButtonLocation.centerDocked.getOffset(
+      scaffoldGeometry,
+    );
+    return Offset(docked.dx, docked.dy + _drop);
   }
 }
 
