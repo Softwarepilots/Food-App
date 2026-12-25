@@ -7,6 +7,7 @@ import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../settings/presentation/screens/legal_page_screen.dart';
 import '../providers/phone_auth_provider.dart';
 import '../widgets/gender_selector.dart';
 import '../widgets/pilot_auth_layout.dart';
@@ -26,6 +27,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _phoneController = TextEditingController();
   String? _gender;
   bool _showGenderError = false;
+  bool _acceptedTerms = false;
 
   @override
   void dispose() {
@@ -39,6 +41,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     setState(() => _showGenderError = _gender == null);
     if (!formOk || _gender == null) return;
     FocusScope.of(context).unfocus();
+    if (!_acceptedTerms && !await _openTerms()) return;
     final sent = await ref.read(phoneAuthProvider.notifier).sendCode(
           phoneNumber: '+91${_phoneController.text.trim()}',
           fullName: _nameController.text.trim(),
@@ -53,6 +56,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
       }
     }
+  }
+
+  /// Opens the terms with the agreement card; true once the user accepted them.
+  Future<bool> _openTerms() async {
+    final accepted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const LegalPageScreen.acceptTerms()),
+    );
+    if (accepted == true && mounted) setState(() => _acceptedTerms = true);
+    return accepted == true;
   }
 
   @override
@@ -112,7 +124,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               const SizedBox(height: 6),
               Text('Please choose your gender', style: AppTextStyles.caption.copyWith(color: AppColors.secondary)),
             ],
-            const SizedBox(height: 24),
+            const SizedBox(height: 14),
+            _TermsRow(
+              accepted: _acceptedTerms,
+              onTap: _acceptedTerms ? () => setState(() => _acceptedTerms = false) : _openTerms,
+            ),
+            const SizedBox(height: 18),
             PilotGoldButton(label: 'Get OTP', icon: Icons.sms_outlined, isLoading: isSending, onPressed: _getOtp),
             const SizedBox(height: 16),
             Center(
@@ -137,6 +154,56 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// "I agree to the Terms & Conditions" under the form, on the dark auth background. Ticking
+/// it opens the terms, since they're accepted on that page's agreement card.
+class _TermsRow extends StatelessWidget {
+  final bool accepted;
+  final VoidCallback onTap;
+
+  const _TermsRow({required this.accepted, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final base = AppTextStyles.bodySmall.copyWith(color: AppColors.surface);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Row(
+        children: [
+          Checkbox(
+            value: accepted,
+            onChanged: (_) => onTap(),
+            shape: const CircleBorder(),
+            side: BorderSide(color: AppColors.surface.withValues(alpha: 0.7), width: 1.5),
+            activeColor: AppColors.secondary,
+            checkColor: AppColors.primaryDeep,
+          ),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                style: base,
+                children: [
+                  const TextSpan(text: 'I have read and agree to the '),
+                  TextSpan(
+                    text: 'Terms & Conditions',
+                    style: base.copyWith(
+                      color: AppColors.secondary,
+                      fontWeight: FontWeight.w700,
+                      decoration: TextDecoration.underline,
+                      decorationColor: AppColors.secondary,
+                    ),
+                  ),
+                  const TextSpan(text: ' and Privacy Policy.'),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
