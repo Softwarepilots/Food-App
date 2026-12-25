@@ -1,96 +1,101 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/partner_app_bar.dart';
+import '../../data/legal_documents.dart';
+import '../widgets/terms_agreement_card.dart';
 
-/// Terms & Conditions / Privacy Policy. Opened with Navigator.push from Settings (they
-/// have no deep link, so they need no route).
-// ponytail: placeholder text. Replace both pages with the legal-approved Garuda Partner
-// terms and privacy policy (or open their hosted URLs) before launch.
-class LegalPageScreen extends StatelessWidget {
-  final String title;
-  final List<(String, String)> sections;
+/// Terms & Conditions / Privacy Policy. Opened with Navigator.push from Settings and from
+/// Register (they have no deep link, so they need no route). [LegalPageScreen.acceptTerms]
+/// adds the agreement card and an "Accept & Continue" button that pops `true` once every
+/// box is ticked; Register won't send the OTP until then.
+// ponytail: acceptance isn't recorded on the server yet (terms version + time); it needs a
+// new column/table and an API field on #66.
+class LegalPageScreen extends StatefulWidget {
+  final LegalDocument document;
+  final bool askToAccept;
 
   const LegalPageScreen({
     super.key,
-    required this.title,
-    required this.sections,
+    required this.document,
+    this.askToAccept = false,
   });
 
   const LegalPageScreen.terms({super.key})
-    : title = 'Terms & Conditions',
-      sections = const [
-        (
-          'Using ${AppConstants.appName}',
-          'The app lets approved restaurants receive and manage Garuda food orders. '
-              'Keep your restaurant details, menu, prices and documents accurate.',
-        ),
-        (
-          'Orders',
-          'Accept or decline new orders promptly, prepare them as listed and hand them to the '
-              'Garuda rider when ready.',
-        ),
-        (
-          'Payouts',
-          'You receive the food value of each delivered order minus Garuda\'s commission at your '
-              'agreed rate and the GST on that commission. Garuda pays what it owes you weekly, '
-              'every Monday for the previous week, to your UPI ID or bank account; corrections '
-              'such as refunds are made as adjustments.',
-        ),
-        (
-          'Account',
-          'Garuda may pause restaurants that break these terms or misuse the platform.',
-        ),
-      ];
+    : document = partnerTerms,
+      askToAccept = false;
 
   const LegalPageScreen.privacy({super.key})
-    : title = 'Privacy Policy',
-      sections = const [
-        (
-          'What we collect',
-          'Your name, phone number, restaurant details and location, menu, and compliance '
-              'documents (FSSAI, PAN, GSTIN).',
+    : document = partnerPrivacy,
+      askToAccept = false;
+
+  const LegalPageScreen.acceptTerms({super.key})
+    : document = partnerTerms,
+      askToAccept = true;
+
+  @override
+  State<LegalPageScreen> createState() => _LegalPageScreenState();
+}
+
+class _LegalPageScreenState extends State<LegalPageScreen> {
+  late final List<AgreementCheck> _checks = [
+    const AgreementCheck(
+      'I have read and agree to Garuda\'s Restaurant Partner Terms & Conditions.',
+    ),
+    AgreementCheck(
+      'I have read and agree to Garuda\'s Privacy Policy.',
+      onRead: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const LegalPageScreen.privacy(),
         ),
-        (
-          'Why we use it',
-          'To verify your restaurant, show it to customers, route orders and riders, pay you '
-              'and provide support.',
-        ),
-        (
-          'Customer data',
-          'You see a customer\'s name, phone and address only to fulfil their order. Do not use '
-              'it for anything else.',
-        ),
-        (
-          'Your choices',
-          'Contact support to update your details or close your account.',
-        ),
-      ];
+      ),
+    ),
+    const AgreementCheck(
+      'I confirm I hold the required licences (including FSSAI), my details are accurate, and my commission rate is the one agreed in writing.',
+    ),
+  ];
+  late final List<bool> _ticked = List.filled(_checks.length, false);
 
   @override
   Widget build(BuildContext context) {
+    final document = widget.document;
     return Scaffold(
-      appBar: PartnerAppBar(title: title),
+      appBar: PartnerAppBar(title: document.title),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
         children: [
-          for (final (heading, text) in sections) ...[
+          if (document.subtitle != null) ...[
+            Text(document.subtitle!, style: AppTextStyles.caption),
+            const SizedBox(height: 16),
+          ],
+          for (final section in document.sections) ...[
             Text(
-              heading,
+              section.heading,
               style: AppTextStyles.titleMedium.copyWith(
                 color: AppColors.primary,
               ),
             ),
             const SizedBox(height: 6),
-            Text(text, style: AppTextStyles.bodyMedium),
+            Text(section.body, style: AppTextStyles.bodyMedium),
             const SizedBox(height: 18),
           ],
-          Text(
-            'This is a summary for the app preview. The full, legally approved text will replace it.',
-            style: AppTextStyles.caption,
-          ),
+          if (widget.askToAccept) ...[
+            const SizedBox(height: 6),
+            TermsAgreementCard(
+              checks: _checks,
+              values: _ticked,
+              onChanged: (i, value) => setState(() => _ticked[i] = value),
+            ),
+            const SizedBox(height: 16),
+            AppButton(
+              label: 'Accept & Continue',
+              onPressed: _ticked.every((t) => t)
+                  ? () => Navigator.of(context).pop(true)
+                  : null,
+            ),
+          ],
         ],
       ),
     );

@@ -41,13 +41,25 @@ void main() {
     expect(_RecordingPhoneAuth.sent, isEmpty);
   });
 
-  testWidgets('sends the +91 number, name and chosen gender', (tester) async {
+  testWidgets('sends the +91 number, name and chosen gender once the terms are accepted', (tester) async {
     await _pump(tester);
     await tester.enterText(find.byType(TextFormField).at(0), 'Priya S');
     await tester.enterText(find.byType(TextFormField).at(1), '9840012345');
     await tester.tap(find.text('Female'));
     await tester.tap(find.text('Get OTP'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+
+    // Get OTP opens the terms first; nothing is sent until they're accepted.
+    expect(_RecordingPhoneAuth.sent, isEmpty);
+    await tester.scrollUntilVisible(find.text('Accept & Continue'), 600);
+    await tester.pumpAndSettle();
+    final boxes = find.byType(Checkbox);
+    for (var i = 0; i < boxes.evaluate().length; i++) {
+      await tester.tap(boxes.at(i));
+      await tester.pump();
+    }
+    await tester.tap(find.text('Accept & Continue'));
+    await tester.pumpAndSettle();
 
     expect(_RecordingPhoneAuth.sent.single, {'phone': '+919840012345', 'name': 'Priya S', 'gender': 'female'});
   });
