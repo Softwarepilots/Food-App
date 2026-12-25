@@ -93,6 +93,12 @@ class ProfileScreen extends ConsumerWidget {
           ),
           const Divider(color: AppColors.divider, height: 1),
           ProfileMenuTile(
+            icon: Icons.policy_outlined,
+            title: 'Terms & policies',
+            onTap: () => context.push(RoutePaths.legal),
+          ),
+          const Divider(color: AppColors.divider, height: 1),
+          ProfileMenuTile(
             icon: Icons.logout,
             title: 'Log out',
             iconColor: AppColors.error,

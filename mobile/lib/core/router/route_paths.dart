@@ -26,4 +26,12 @@ class RoutePaths {
   static const String editProfile = '/profile/edit';
   static const String addressList = '/profile/addresses';
   static const String favorites = '/favorites';
+
+  /// Account → Terms & policies, and one policy by its id (`terms`, `privacy`, …). Open
+  /// while signed out too: the login screen links to them.
+  static const String legal = '/legal';
+  static String legalPage(String id) => '/legal/$id';
+
+  /// The Terms & Conditions with the agreement card; pops `true` once accepted.
+  static const String termsAcceptance = '/terms-acceptance';
 }

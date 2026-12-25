@@ -28,6 +28,10 @@ class _PhoneEntryScreenState extends ConsumerState<PhoneEntryScreen> {
   final _phoneController = TextEditingController();
   bool _isSubmitting = false;
 
+  /// Set once the user accepts the Terms & Conditions on [RoutePaths.termsAcceptance],
+  /// which opens on the first Continue.
+  bool _acceptedTerms = false;
+
   @override
   void dispose() {
     _phoneController.dispose();
@@ -36,6 +40,11 @@ class _PhoneEntryScreenState extends ConsumerState<PhoneEntryScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_acceptedTerms) {
+      final accepted = await context.push<bool>(RoutePaths.termsAcceptance);
+      if (accepted != true || !mounted) return;
+      _acceptedTerms = true;
+    }
     setState(() => _isSubmitting = true);
     try {
       final phoneNumber =
@@ -205,11 +214,28 @@ class _PhoneEntryScreenState extends ConsumerState<PhoneEntryScreen> {
 }
 
 /// "By continuing, you agree to our Terms & Conditions and Privacy Policy" with the two
-/// names underlined in gold, as in the design. Not links yet: there are no legal pages.
+/// names underlined in gold, as in the design; each opens its policy page.
 class _TermsLine extends StatelessWidget {
   final Color color;
 
   const _TermsLine({required this.color});
+
+  /// A tappable span without a TapGestureRecognizer (which would need disposing).
+  InlineSpan _link(
+    BuildContext context,
+    String text,
+    String id,
+    TextStyle style,
+  ) {
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+      child: GestureDetector(
+        onTap: () => context.push(RoutePaths.legalPage(id)),
+        child: Text(text, style: style),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -225,9 +251,9 @@ class _TermsLine extends StatelessWidget {
         style: base,
         children: [
           const TextSpan(text: 'By continuing, you agree to our\n'),
-          TextSpan(text: 'Terms & Conditions', style: link),
+          _link(context, 'Terms & Conditions', 'terms', link),
           const TextSpan(text: ' and '),
-          TextSpan(text: 'Privacy Policy', style: link),
+          _link(context, 'Privacy Policy', 'privacy', link),
         ],
       ),
       textAlign: TextAlign.center,

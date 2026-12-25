@@ -6,6 +6,9 @@ import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/auth/presentation/screens/otp_verify_screen.dart';
 import '../../features/auth/presentation/screens/phone_entry_screen.dart';
 import '../../features/auth/presentation/screens/welcome_screen.dart';
+import '../../features/profile/data/legal_documents.dart';
+import '../../features/profile/presentation/screens/legal_center_screen.dart';
+import '../../features/profile/presentation/screens/legal_page_screen.dart';
 import '../../features/cart/presentation/screens/cart_screen.dart';
 import '../../features/checkout/presentation/screens/add_address_screen.dart';
 import '../../features/checkout/presentation/screens/checkout_screen.dart';
@@ -54,6 +57,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       if (authState.status == AuthStatus.unknown) {
         return currentPath == RoutePaths.splash ? null : RoutePaths.splash;
       }
+      // The policies are readable signed in or out (the login screen links to them).
+      if (currentPath == RoutePaths.termsAcceptance ||
+          currentPath.startsWith(RoutePaths.legal)) {
+        return null;
+      }
       if (authState.status == AuthStatus.unauthenticated) {
         return isAuthRoute ? null : RoutePaths.welcome;
       }
@@ -85,6 +93,24 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             verificationId: extra['verificationId'] as String,
           );
         },
+      ),
+      GoRoute(
+        path: RoutePaths.legal,
+        builder: (context, state) => const LegalCenterScreen(),
+      ),
+      GoRoute(
+        path: '${RoutePaths.legal}/:id',
+        builder: (context, state) {
+          final document = customerPolicyById(state.pathParameters['id']!);
+          return document == null
+              ? const LegalCenterScreen()
+              : LegalPageScreen(document: document);
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.termsAcceptance,
+        builder: (context, state) =>
+            const LegalPageScreen(document: customerTerms, askToAccept: true),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
