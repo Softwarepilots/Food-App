@@ -39,6 +39,10 @@ class FirebaseAuthIn(BaseModel):
     role: Literal["customer", "delivery_partner", "restaurant_owner"] = "customer"
     # Pilot / Partner sign-up; also fills an account's gender once if it was never set.
     gender: Gender | None = None
+    # Partner sign-up: the email, its password and the code #121 sent there.
+    email: EmailStr | None = None
+    password: Password | None = None
+    email_code: Otp | None = None
 
 
 class Msg91AuthIn(BaseModel):
@@ -61,6 +65,20 @@ class LoginIn(BaseModel):
     # The app signing in says which role it serves; another role gets 403 and no tokens.
     # Optional so existing callers keep working. Customers use OTP, never this endpoint.
     role: Literal["restaurant_owner", "delivery_partner", "admin"] | None = None
+    # Only for an owner whose email isn't verified yet: the code from the `email_not_verified` 403.
+    email_code: Otp | None = None
+
+
+class EmailCodeIn(BaseModel):
+    """#121"""
+
+    email: EmailStr
+
+
+class EmailCodeCheckIn(EmailCodeIn):
+    """#122"""
+
+    email_code: Otp
 
 
 PartnerRole = Literal["restaurant_owner", "delivery_partner", "admin"]

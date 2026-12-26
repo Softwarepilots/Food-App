@@ -40,11 +40,17 @@ class AuthRepositoryImpl implements AuthRepository {
     required String idToken,
     String? fullName,
     String? gender,
+    String? email,
+    String? password,
+    String? emailCode,
   }) async {
     final result = await _remoteDataSource.firebaseLogin(
       idToken: idToken,
       fullName: fullName,
       gender: gender,
+      email: email,
+      password: password,
+      emailCode: emailCode,
     );
     await _storageService.saveTokens(
       accessToken: result.accessToken,
@@ -57,10 +63,12 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<AuthResultModel> login({
     required String email,
     required String password,
+    String? emailCode,
   }) async {
     final result = await _remoteDataSource.login(
       email: email,
       password: password,
+      emailCode: emailCode,
     );
     await _storageService.saveTokens(
       accessToken: result.accessToken,
@@ -68,6 +76,14 @@ class AuthRepositoryImpl implements AuthRepository {
     );
     return result;
   }
+
+  @override
+  Future<void> requestEmailCode(String email) =>
+      _remoteDataSource.requestEmailCode(email);
+
+  @override
+  Future<void> verifyEmailCode({required String email, required String code}) =>
+      _remoteDataSource.verifyEmailCode(email: email, code: code);
 
   @override
   Future<void> forgotPassword(String email) =>

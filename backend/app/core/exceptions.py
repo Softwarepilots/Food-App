@@ -36,6 +36,12 @@ class PermissionDenied(AppError):
     status_code, code = 403, "permission_denied"
 
 
+class EmailNotVerified(AppError):
+    """#4: right password, but the address was never proved; a code has just been emailed."""
+
+    status_code, code = 403, "email_not_verified"
+
+
 class NotFound(AppError):
     status_code, code = 404, "not_found"
 

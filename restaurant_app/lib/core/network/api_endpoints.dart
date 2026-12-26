@@ -28,6 +28,8 @@ class ApiEndpoints {
 
   /// #4 - email + password, kept for owners who have one.
   static const String login = '/auth/login/';
+  static const String emailCode = '/auth/email/code/';
+  static const String verifyEmailCode = '/auth/email/verify/';
 
   /// #77 / #78 - Forgot password: email a 6-digit code, then reset with it (no token).
   static const String forgotPassword = '/auth/password/forgot/';

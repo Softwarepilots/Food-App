@@ -10,14 +10,17 @@ import 'auth_provider.dart';
 /// 2. the OTP screen calls [verify], which confirms the code with Firebase and swaps the
 ///    ID token for Garuda tokens via #66.
 ///
-/// Registration carries [PhoneAuthState.fullName] and [PhoneAuthState.gender] through to
-/// #66, which creates the owner account. On login, a number with no account comes back
+/// Registration carries the name, gender and verified email (with its password and code)
+/// through to #66, which creates the owner account. On login, a number with no account comes back
 /// as [PhoneAuthState.notRegistered], so the screen can offer "Register here".
 class PhoneAuthState extends Equatable {
   final String phoneNumber;
   final String? verificationId;
   final String? fullName;
   final String? gender;
+  final String? email;
+  final String? password;
+  final String? emailCode;
   final bool isSending;
   final bool isVerifying;
   final bool notRegistered;
@@ -28,6 +31,9 @@ class PhoneAuthState extends Equatable {
     this.verificationId,
     this.fullName,
     this.gender,
+    this.email,
+    this.password,
+    this.emailCode,
     this.isSending = false,
     this.isVerifying = false,
     this.notRegistered = false,
@@ -52,6 +58,9 @@ class PhoneAuthState extends Equatable {
       verificationId: verificationId ?? this.verificationId,
       fullName: fullName ?? this.fullName,
       gender: gender ?? this.gender,
+      email: email,
+      password: password,
+      emailCode: emailCode,
       isSending: isSending ?? this.isSending,
       isVerifying: isVerifying ?? this.isVerifying,
       notRegistered: notRegistered ?? this.notRegistered,
@@ -60,19 +69,45 @@ class PhoneAuthState extends Equatable {
   }
 
   @override
-  List<Object?> get props =>
-      [phoneNumber, verificationId, fullName, gender, isSending, isVerifying, notRegistered, failure];
+  List<Object?> get props => [
+        phoneNumber,
+        verificationId,
+        fullName,
+        gender,
+        email,
+        password,
+        emailCode,
+        isSending,
+        isVerifying,
+        notRegistered,
+        failure,
+      ];
 }
 
 class PhoneAuthNotifier extends Notifier<PhoneAuthState> {
   @override
   PhoneAuthState build() => const PhoneAuthState();
 
-  /// Starts a fresh flow. [fullName]/[gender] are set only by Register. Returns true when
+  /// Starts a fresh flow. Everything but [phoneNumber] is set only by Register. Returns true when
   /// the code was sent and the OTP screen should open; false on failure, or when Android
   /// verified the number by itself and the owner is already signed in.
-  Future<bool> sendCode({required String phoneNumber, String? fullName, String? gender}) async {
-    state = PhoneAuthState(phoneNumber: phoneNumber, fullName: fullName, gender: gender, isSending: true);
+  Future<bool> sendCode({
+    required String phoneNumber,
+    String? fullName,
+    String? gender,
+    String? email,
+    String? password,
+    String? emailCode,
+  }) async {
+    state = PhoneAuthState(
+      phoneNumber: phoneNumber,
+      fullName: fullName,
+      gender: gender,
+      email: email,
+      password: password,
+      emailCode: emailCode,
+      isSending: true,
+    );
     var autoVerified = false;
     try {
       final verificationId = await ref.read(authRepositoryProvider).sendCode(
@@ -107,15 +142,28 @@ class PhoneAuthNotifier extends Notifier<PhoneAuthState> {
   }
 
   /// Resends to the same number, keeping the registration details.
-  Future<bool> resend() =>
-      sendCode(phoneNumber: state.phoneNumber, fullName: state.fullName, gender: state.gender);
+  Future<bool> resend() => sendCode(
+        phoneNumber: state.phoneNumber,
+        fullName: state.fullName,
+        gender: state.gender,
+        email: state.email,
+        password: state.password,
+        emailCode: state.emailCode,
+      );
 
   Future<void> _signIn(String idToken) async {
     state = state.copyWith(isVerifying: true, clearFailure: true);
     try {
       await ref
           .read(authProvider.notifier)
-          .signInWithIdToken(idToken: idToken, fullName: state.fullName, gender: state.gender);
+          .signInWithIdToken(
+            idToken: idToken,
+            fullName: state.fullName,
+            gender: state.gender,
+            email: state.email,
+            password: state.password,
+            emailCode: state.emailCode,
+          );
       state = state.copyWith(isVerifying: false);
     } on AppException catch (e) {
       state = state.copyWith(

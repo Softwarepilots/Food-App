@@ -67,3 +67,15 @@ def sent_otps(monkeypatch):
 
     monkeypatch.setattr("app.modules.auth.service.send_otp_sms", fake_send)
     return codes
+
+
+@pytest.fixture
+def email_codes(monkeypatch):
+    codes: dict[str, str] = {}
+
+    async def fake_send(to: str, code: str) -> bool:
+        codes[to] = code
+        return True
+
+    monkeypatch.setattr("app.modules.auth.service.send_verification_email", fake_send)
+    return codes

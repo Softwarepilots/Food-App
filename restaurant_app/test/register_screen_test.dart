@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:garuda_partner/features/auth/presentation/providers/auth_provider.dart';
 import 'package:garuda_partner/features/auth/presentation/providers/phone_auth_provider.dart';
 import 'package:garuda_partner/features/auth/presentation/screens/register_screen.dart';
 
@@ -9,10 +10,29 @@ class _RecordingPhoneAuth extends PhoneAuthNotifier {
   static final List<Map<String, String?>> sent = [];
 
   @override
-  Future<bool> sendCode({required String phoneNumber, String? fullName, String? gender}) async {
-    sent.add({'phone': phoneNumber, 'name': fullName, 'gender': gender});
+  Future<bool> sendCode({
+    required String phoneNumber,
+    String? fullName,
+    String? gender,
+    String? email,
+    String? password,
+    String? emailCode,
+  }) async {
+    sent.add({'phone': phoneNumber, 'name': fullName, 'gender': gender, 'email': email, 'code': emailCode});
     return false;
   }
+}
+
+/// Accepts any email code, without a server.
+class _FakeAuth extends AuthNotifier {
+  @override
+  AuthState build() => const AuthState.unauthenticated();
+
+  @override
+  Future<void> requestEmailCode(String email) async {}
+
+  @override
+  Future<void> verifyEmailCode({required String email, required String code}) async {}
 }
 
 Future<void> _pump(WidgetTester tester) async {
@@ -21,7 +41,10 @@ Future<void> _pump(WidgetTester tester) async {
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [phoneAuthProvider.overrideWith(_RecordingPhoneAuth.new)],
+      overrides: [
+        phoneAuthProvider.overrideWith(_RecordingPhoneAuth.new),
+        authProvider.overrideWith(_FakeAuth.new),
+      ],
       child: const MaterialApp(home: RegisterScreen()),
     ),
   );
@@ -34,6 +57,7 @@ void main() {
     await _pump(tester);
     await tester.enterText(find.byType(TextFormField).at(0), 'Priya S');
     await tester.enterText(find.byType(TextFormField).at(1), '9840012345');
+    await tester.ensureVisible(find.text('Get OTP'));
     await tester.tap(find.text('Get OTP'));
     await tester.pump();
 
@@ -45,7 +69,11 @@ void main() {
     await _pump(tester);
     await tester.enterText(find.byType(TextFormField).at(0), 'Priya S');
     await tester.enterText(find.byType(TextFormField).at(1), '9840012345');
+    await tester.enterText(find.byType(TextFormField).at(2), 'priya@example.com');
+    await tester.enterText(find.byType(TextFormField).at(3), 'longpassword');
+    await tester.ensureVisible(find.text('Female'));
     await tester.tap(find.text('Female'));
+    await tester.ensureVisible(find.text('Get OTP'));
     await tester.tap(find.text('Get OTP'));
     await tester.pumpAndSettle();
 
@@ -61,6 +89,18 @@ void main() {
     await tester.tap(find.text('Accept & Continue'));
     await tester.pumpAndSettle();
 
-    expect(_RecordingPhoneAuth.sent.single, {'phone': '+919840012345', 'name': 'Priya S', 'gender': 'female'});
+    // The email code comes before the phone OTP.
+    expect(_RecordingPhoneAuth.sent, isEmpty);
+    await tester.enterText(find.byType(TextField).last, '123456');
+    await tester.tap(find.text('Verify'));
+    await tester.pumpAndSettle();
+
+    expect(_RecordingPhoneAuth.sent.single, {
+      'phone': '+919840012345',
+      'name': 'Priya S',
+      'gender': 'female',
+      'email': 'priya@example.com',
+      'code': '123456',
+    });
   });
 }

@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     password_reset_max_attempts: int = 5
     resend_api_key: SecretStr | None = None
     mail_from: str = "Garuda <onboarding@resend.dev>"
+    # Gmail SMTP with an app password: used instead of Resend when both are set (no domain needed).
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
 
     # Firebase Phone Auth (customer login, #1/#2 replacement): verifies the app's Firebase
     # ID token server-side via firebase-admin. Service account key is a secret file, never

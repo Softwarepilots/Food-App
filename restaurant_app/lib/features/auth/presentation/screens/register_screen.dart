@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../widgets/email_code_dialog.dart';
+import '../providers/auth_provider.dart';
+import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -25,7 +28,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   String? _gender;
+  String? _emailError;
+  bool _isSendingEmail = false;
   bool _showGenderError = false;
   bool _acceptedTerms = false;
 
@@ -33,19 +40,61 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
+  /// Emails a code to the address and waits for it. Null if the owner didn't get through.
+  Future<String?> _verifyEmail(String email) async {
+    final auth = ref.read(authProvider.notifier);
+    setState(() => _isSendingEmail = true);
+    try {
+      await auth.requestEmailCode(email);
+    } catch (e) {
+      if (!mounted) return null;
+      final failure = Failure.fromException(e);
+      final errors = failure.fieldErrors['email'];
+      if (errors is List && errors.isNotEmpty) {
+        setState(() => _emailError = errors.first.toString());
+        _formKey.currentState!.validate();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure.message)));
+      }
+      return null;
+    } finally {
+      if (mounted) setState(() => _isSendingEmail = false);
+    }
+    if (!mounted) return null;
+    String? verified;
+    await showEmailCodeDialog(
+      context,
+      email: email,
+      onSubmit: (code) async {
+        await auth.verifyEmailCode(email: email, code: code);
+        verified = code;
+      },
+    );
+    return verified;
+  }
+
   Future<void> _getOtp() async {
+    _emailError = null;
     final formOk = _formKey.currentState!.validate();
     setState(() => _showGenderError = _gender == null);
     if (!formOk || _gender == null) return;
     FocusScope.of(context).unfocus();
     if (!_acceptedTerms && !await _openTerms()) return;
+    final email = _emailController.text.trim();
+    final emailCode = await _verifyEmail(email);
+    if (emailCode == null || !mounted) return;
     final sent = await ref.read(phoneAuthProvider.notifier).sendCode(
           phoneNumber: '+91${_phoneController.text.trim()}',
           fullName: _nameController.text.trim(),
           gender: _gender,
+          email: email,
+          password: _passwordController.text,
+          emailCode: emailCode,
         );
     if (!mounted) return;
     if (sent) {
@@ -110,6 +159,27 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 prefix: Text('+91  ', style: fieldStyle),
               ),
             ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              textInputAction: TextInputAction.next,
+              style: fieldStyle,
+              cursorColor: AppColors.secondary,
+              validator: (v) => Validators.email(v) ?? _emailError,
+              onChanged: (_) => _emailError = null,
+              decoration: partnerFieldDecoration(label: 'Email', icon: Icons.alternate_email_rounded),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _passwordController,
+              obscureText: true,
+              style: fieldStyle,
+              cursorColor: AppColors.secondary,
+              validator: Validators.newPassword,
+              decoration: partnerFieldDecoration(label: 'Password', icon: Icons.lock_outline_rounded),
+            ),
             const SizedBox(height: 18),
             Text('Gender', style: AppTextStyles.labelLarge.copyWith(color: AppColors.surface)),
             const SizedBox(height: 8),
@@ -130,7 +200,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               onTap: _acceptedTerms ? () => setState(() => _acceptedTerms = false) : _openTerms,
             ),
             const SizedBox(height: 18),
-            PartnerGoldButton(label: 'Get OTP', icon: Icons.sms_outlined, isLoading: isSending, onPressed: _getOtp),
+            PartnerGoldButton(label: 'Get OTP', icon: Icons.sms_outlined, isLoading: isSending || _isSendingEmail, onPressed: _getOtp),
             const SizedBox(height: 16),
             Center(
               child: GestureDetector(

@@ -16,18 +16,27 @@ abstract class AuthRepository {
   });
 
   /// #66: swaps a Firebase ID token for Garuda tokens and saves them. [fullName] (and
-  /// [gender]) only on registration.
+  /// [gender], [email], [password] and [emailCode]) only on registration.
   Future<AuthResultModel> signIn({
     required String idToken,
     String? fullName,
     String? gender,
+    String? email,
+    String? password,
+    String? emailCode,
   });
 
   /// #4: email + password, for owners who have one. Saves the tokens.
   Future<AuthResultModel> login({
     required String email,
     required String password,
+    String? emailCode,
   });
+
+  /// #121 / #122: proves the sign-up email before the phone OTP.
+  Future<void> requestEmailCode(String email);
+
+  Future<void> verifyEmailCode({required String email, required String code});
 
   Future<void> forgotPassword(String email);
 

@@ -53,7 +53,7 @@ async def test_otp_request_is_rate_limited(client, sent_otps):
     assert "retry-after" in r.headers
 
 
-async def test_register_login_and_duplicate(client):
+async def test_register_login_and_duplicate(client, email_codes):
     body = {
         "email": "owner@x.in",
         "phone_number": "+919800000001",
@@ -68,9 +68,12 @@ async def test_register_login_and_duplicate(client):
     assert dup.status_code == 400
     assert set(dup.json()["error"]["details"]) == {"email", "phone_number"}
 
-    assert (
-        await client.post("/api/v1/auth/login/", json={"email": "OWNER@x.in", "password": "longpassword"})
-    ).status_code == 200  # citext: email is case-insensitive
+    # citext: email is case-insensitive. An owner's first sign-in verifies the address.
+    creds = {"email": "OWNER@x.in", "password": "longpassword"}
+    r = await client.post("/api/v1/auth/login/", json=creds)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "email_not_verified"
+    creds["email_code"] = email_codes["owner@x.in"]
+    assert (await client.post("/api/v1/auth/login/", json=creds)).status_code == 200
     wrong = await client.post("/api/v1/auth/login/", json={"email": "owner@x.in", "password": "nope"})
     assert wrong.status_code == 401
 

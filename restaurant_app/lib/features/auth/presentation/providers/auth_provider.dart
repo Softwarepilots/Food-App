@@ -78,19 +78,39 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   /// #4 email + password (the Email tab on Login); the router moves on once the state flips.
-  Future<void> login({required String email, required String password}) async {
-    final result = await ref.read(authRepositoryProvider).login(email: email, password: password);
+  Future<void> login({required String email, required String password, String? emailCode}) async {
+    final result = await ref
+        .read(authRepositoryProvider)
+        .login(email: email, password: password, emailCode: emailCode);
     state = AuthState.authenticated(result.user);
   }
 
   /// #66 with a Firebase ID token (after OTP, or Android auto-verification). [fullName]
   /// and [gender] only when registering; the router moves on once the state flips.
-  Future<void> signInWithIdToken({required String idToken, String? fullName, String? gender}) async {
-    final result = await ref
-        .read(authRepositoryProvider)
-        .signIn(idToken: idToken, fullName: fullName, gender: gender);
+  Future<void> signInWithIdToken({
+    required String idToken,
+    String? fullName,
+    String? gender,
+    String? email,
+    String? password,
+    String? emailCode,
+  }) async {
+    final result = await ref.read(authRepositoryProvider).signIn(
+          idToken: idToken,
+          fullName: fullName,
+          gender: gender,
+          email: email,
+          password: password,
+          emailCode: emailCode,
+        );
     state = AuthState.authenticated(result.user);
   }
+
+  /// #121 / #122: Register proves the email before the phone OTP.
+  Future<void> requestEmailCode(String email) => ref.read(authRepositoryProvider).requestEmailCode(email);
+
+  Future<void> verifyEmailCode({required String email, required String code}) =>
+      ref.read(authRepositoryProvider).verifyEmailCode(email: email, code: code);
 
   /// #8: Profile → Owner details.
   Future<void> updateProfile({required String fullName, String? gender}) async {

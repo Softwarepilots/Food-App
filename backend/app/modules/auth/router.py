@@ -8,6 +8,8 @@ from app.core.responses import ok
 from app.modules.auth import service
 from app.modules.auth.models import User
 from app.modules.auth.schemas import (
+    EmailCodeCheckIn,
+    EmailCodeIn,
     FirebaseAuthIn,
     ForgotPasswordIn,
     LoginIn,
@@ -48,12 +50,14 @@ async def otp_verify(
 
 
 @router.post("/firebase/", dependencies=[Depends(limit_by_ip("firebase-auth", 30, 3600))])
-async def firebase_auth(body: FirebaseAuthIn, db: AsyncSession = Depends(get_db)):
+async def firebase_auth(
+    body: FirebaseAuthIn, db: AsyncSession = Depends(get_db), redis: Redis = Depends(get_redis)
+):
     """#66 customer, Garuda Pilot and Garuda Partner login/registration: verifies a Firebase Phone
     Auth ID token (SMS send+verify already done client-side) and issues Garuda's own tokens.
     `role` = "delivery_partner" (Pilot) or "restaurant_owner" (Partner): unknown number without
     `full_name` -> 404."""
-    return ok(await service.firebase_login(db, body.id_token, body.full_name, body.role, body.gender))
+    return ok(await service.firebase_login(db, redis, body))
 
 
 @router.post("/msg91/", dependencies=[Depends(limit_by_ip("msg91-auth", 30, 3600))])
@@ -71,6 +75,22 @@ async def register(body: RegisterIn, db: AsyncSession = Depends(get_db)):
 @router.post("/login/", dependencies=[Depends(limit_by_ip("login", 10, 60))])
 async def login(body: LoginIn, db: AsyncSession = Depends(get_db), redis: Redis = Depends(get_redis)):
     return ok(await service.login(db, redis, body))
+
+
+@router.post("/email/code/", dependencies=[Depends(limit_by_ip("emailcode", 10, 3600))])
+async def email_code(
+    body: EmailCodeIn, db: AsyncSession = Depends(get_db), redis: Redis = Depends(get_redis)
+):
+    """#121: Partner sign-up: emails a 6-digit code (10 min) to an address not yet in use."""
+    await service.request_email_code(db, redis, body.email)
+    return ok(None)
+
+
+@router.post("/email/verify/", dependencies=[Depends(limit_by_ip("emailcode-verify", 30, 3600))])
+async def email_verify(body: EmailCodeCheckIn, redis: Redis = Depends(get_redis)):
+    """#122: checks that code without using it up; #66 consumes it."""
+    await service.verify_email_code(redis, body)
+    return ok(None)
 
 
 @router.post("/password/forgot/", dependencies=[Depends(limit_by_ip("pwreset", 10, 3600))])

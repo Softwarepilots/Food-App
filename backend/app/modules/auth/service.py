@@ -6,7 +6,14 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import NotAuthenticated, NotFound, PermissionDenied, ValidationFailed
+from app.core.exceptions import (
+    EmailNotVerified,
+    NotAuthenticated,
+    NotFound,
+    PermissionDenied,
+    UpstreamError,
+    ValidationFailed,
+)
 from app.core.rate_limit import hit
 from app.core.security import (
     create_access_token,
@@ -24,6 +31,8 @@ from app.modules.auth.models import OtpRequest, RefreshToken, User
 from app.modules.auth.msg91_client import verify_msg91_access_token
 from app.modules.auth.schemas import (
     AuthOut,
+    EmailCodeCheckIn,
+    FirebaseAuthIn,
     ForgotPasswordIn,
     LoginIn,
     MeUpdateIn,
@@ -34,7 +43,7 @@ from app.modules.auth.schemas import (
     UserOut,
 )
 from app.modules.notifications import service as notifications
-from app.modules.notifications.email import send_password_reset_email
+from app.modules.notifications.email import send_password_reset_email, send_verification_email
 from app.modules.notifications.sms import send_otp_sms
 
 
@@ -126,6 +135,78 @@ async def verify_otp(db: AsyncSession, redis: Redis, body: OtpVerifyIn) -> AuthO
     return await _auth_response(db, user)
 
 
+# ---------- email verification (restaurant owners) ----------
+def _email_code_key(email: str) -> str:
+    return f"emailcode:{email}"
+
+
+async def _send_email_code(redis: Redis, email: str) -> None:
+    email = email.lower()
+    await hit(redis, f"emailcode:email:{email}", 3, 900, fail_open=False)
+    code = generate_otp()
+    record = json.dumps({"h": hash_otp(_email_code_key(email), code), "a": 0})
+    await redis.set(_email_code_key(email), record, ex=settings.password_reset_ttl_minutes * 60)
+    if not await send_verification_email(email, code):
+        raise UpstreamError("Couldn't send the verification email. Please try again.")
+
+
+async def _check_email_code(redis: Redis, email: str, code: str) -> str:
+    """Raises unless `code` is the live one for `email`. Returns its Redis key, so the caller
+    deletes it once the code has been used."""
+    email = email.lower()
+    await hit(redis, f"emailcode-verify:email:{email}", 10, 900, fail_open=False)
+    key = _email_code_key(email)
+    raw = await redis.get(key)
+    if raw is None:
+        raise ValidationFailed(
+            "This code has expired. Please request a new one.",
+            {"email_code": ["Expired or not requested."]},
+        )
+    record = json.loads(raw)
+    if record["a"] >= settings.password_reset_max_attempts:
+        await redis.delete(key)
+        raise ValidationFailed(
+            "Too many wrong attempts. Please request a new code.", {"email_code": ["Too many attempts."]}
+        )
+    if not otp_matches(key, code, record["h"]):
+        record["a"] += 1
+        await redis.set(key, json.dumps(record), keepttl=True)
+        raise ValidationFailed("Invalid code.", {"email_code": ["Invalid code."]})
+    return key
+
+
+async def request_email_code(db: AsyncSession, redis: Redis, email: str) -> None:
+    """#121: Partner sign-up, before the account exists."""
+    if await repo.user_by_email(db, email):
+        raise ValidationFailed("This email is already in use.", {"email": ["Already in use."]})
+    await _send_email_code(redis, email)
+
+
+async def verify_email_code(redis: Redis, body: EmailCodeCheckIn) -> None:
+    """#122: lets the app reject a wrong code before the phone OTP. #66 checks it again."""
+    await _check_email_code(redis, body.email, body.email_code)
+
+
+async def _verified_credentials(db: AsyncSession, redis: Redis, body: FirebaseAuthIn) -> str:
+    """The email, password and code a new (or email-less) owner sends to #66. Returns the
+    used code's Redis key."""
+    missing = [f for f in ("email", "password", "email_code") if getattr(body, f) is None]
+    if missing:
+        raise ValidationFailed(
+            "A verified email and a password are required to register.",
+            {f: ["Required."] for f in missing},
+        )
+    if await repo.user_by_email(db, body.email):
+        raise ValidationFailed("This email is already in use.", {"email": ["Already in use."]})
+    return await _check_email_code(redis, body.email, body.email_code)
+
+
+def _set_credentials(user: User, body: FirebaseAuthIn) -> None:
+    user.email = body.email
+    user.password_hash = hash_password(body.password)
+    user.is_email_verified = True
+
+
 # ---------- phone sign-in: customers, Garuda Pilots and Garuda Partners (Firebase or MSG91) ----------
 PhoneRole = Literal["customer", "delivery_partner", "restaurant_owner"]
 # Partner apps: an unknown number must register first (404), and a new account gets a welcome.
@@ -138,12 +219,16 @@ async def _phone_sign_in(
     full_name: str | None,
     role: PhoneRole = "customer",
     gender: str | None = None,
+    *,
+    redis: Redis | None = None,
+    body: FirebaseAuthIn | None = None,
 ) -> AuthOut:
     """Shared by every phone-verification provider: the SMS send+verify step is already done
     client-side by the time this runs, so this only signs in / creates the `users` row.
     `role` is the app asking: the customer app, Garuda Pilot (riders, migration 0008) or
     Garuda Partner (restaurant owners, migration 0009)."""
     user = await repo.user_by_phone(db, phone)
+    used_code_key = None
     if user is None:
         if role in _PARTNER_APP_NAMES:
             if not full_name:
@@ -151,7 +236,11 @@ async def _phone_sign_in(
                 raise NotFound(
                     f"No {_PARTNER_APP_NAMES[role]} account for this number. Please register first."
                 )
+            if role == "restaurant_owner":
+                used_code_key = await _verified_credentials(db, redis, body)
             user = User(role=role, phone_number=phone, full_name=full_name, gender=gender)
+            if used_code_key:
+                _set_credentials(user, body)
             db.add(user)
             await db.flush()
             if role == "delivery_partner":
@@ -168,31 +257,33 @@ async def _phone_sign_in(
         raise PermissionDenied("This number is registered with a different Garuda account.")
     elif not user.is_active:
         raise PermissionDenied("This account has been deactivated.")
-    elif gender is not None and user.gender is None:
-        user.gender = gender
+    else:
+        if gender is not None and user.gender is None:
+            user.gender = gender
+        # A phone-only owner who registers again with an email gets it attached.
+        if role == "restaurant_owner" and body is not None and body.email_code and user.email is None:
+            used_code_key = await _verified_credentials(db, redis, body)
+            _set_credentials(user, body)
 
     user.is_phone_verified = True
     user.last_login_at = _now()
-    return await _auth_response(db, user)
+    response = await _auth_response(db, user)
+    if used_code_key:
+        await redis.delete(used_code_key)  # one use only
+    return response
 
 
-async def firebase_login(
-    db: AsyncSession,
-    id_token: str,
-    full_name: str | None,
-    role: PhoneRole = "customer",
-    gender: str | None = None,
-) -> AuthOut:
+async def firebase_login(db: AsyncSession, redis: Redis, body: FirebaseAuthIn) -> AuthOut:
     """Verifies a Firebase ID token (SMS send+verify already done client-side by the Firebase
     SDK) and signs the customer, Pilot or Partner in, creating the `users` row on first login."""
-    claims = verify_firebase_id_token(id_token)
+    claims = verify_firebase_id_token(body.id_token)
     phone = claims.get("phone_number")
     if not phone:
         raise ValidationFailed(
             "This sign-in token has no verified phone number.",
             {"id_token": ["Missing phone_number claim."]},
         )
-    return await _phone_sign_in(db, phone, full_name, role, gender)
+    return await _phone_sign_in(db, phone, body.full_name, body.role, body.gender, redis=redis, body=body)
 
 
 async def msg91_login(db: AsyncSession, access_token: str, full_name: str | None) -> AuthOut:
@@ -204,6 +295,10 @@ async def msg91_login(db: AsyncSession, access_token: str, full_name: str | None
 
 # ---------- partners / admin: email + password ----------
 async def register(db: AsyncSession, body: RegisterIn) -> AuthOut:
+    # #3 takes an email on trust. No app uses it, so in production owners can't get round
+    # the verified sign-up (#66) through it.
+    if settings.is_production and body.role == "restaurant_owner":
+        raise PermissionDenied("Please register in the Garuda Partner app.")
     errors: dict[str, list[str]] = {}
     if await repo.user_by_email(db, body.email):
         errors["email"] = ["Already in use."]
@@ -240,8 +335,19 @@ async def login(db: AsyncSession, redis: Redis, body: LoginIn) -> AuthOut:
     if body.role is not None and user.role != body.role:
         raise PermissionDenied("This account does not have access to this app.")
 
+    used_code_key = None
+    if user.role == "restaurant_owner" and not user.is_email_verified:
+        if body.email_code is None:
+            await _send_email_code(redis, user.email)
+            raise EmailNotVerified("Enter the code we sent to your email.")
+        used_code_key = await _check_email_code(redis, user.email, body.email_code)
+        user.is_email_verified = True
+
     user.last_login_at = _now()
-    return await _auth_response(db, user)
+    response = await _auth_response(db, user)
+    if used_code_key:
+        await redis.delete(used_code_key)
+    return response
 
 
 # ---------- forgot password (partners + admins) ----------
@@ -309,6 +415,7 @@ async def reset_password(db: AsyncSession, redis: Redis, body: ResetPasswordIn) 
         raise ValidationFailed("Invalid code.", {"code": ["Invalid code."]})
 
     user.password_hash = hash_password(body.new_password)
+    user.is_email_verified = True  # the emailed code proved the inbox
     await repo.revoke_all_refresh_tokens(db, user.id, _now())
     await db.commit()
     await redis.delete(key)  # one use only

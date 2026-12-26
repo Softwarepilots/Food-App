@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/error/app_exception.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
 import '../providers/auth_provider.dart';
+import 'email_code_dialog.dart';
 import 'partner_auth_layout.dart';
 import 'partner_login_widgets.dart';
 
@@ -56,6 +58,18 @@ class _EmailLoginFormState extends ConsumerState<EmailLoginForm> {
             password: _passwordController.text,
           );
     } catch (e) {
+      // First sign-in with this address: the server has just emailed a code.
+      if (e is ServerException && e.code == 'email_not_verified' && mounted) {
+        final email = _emailController.text.trim();
+        final password = _passwordController.text;
+        final auth = ref.read(authProvider.notifier);
+        await showEmailCodeDialog(
+          context,
+          email: email,
+          onSubmit: (code) => auth.login(email: email, password: password, emailCode: code),
+        );
+        return;
+      }
       final failure = Failure.fromException(e);
       if (!mounted) return;
       setState(() => _fieldErrors = failure.fieldErrors);

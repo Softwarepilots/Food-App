@@ -17,12 +17,16 @@ class AuthRemoteDataSource {
   ///
   /// Login sends no name. A number with no Partner account then gets a 404 (`not_found`),
   /// which the OTP screen turns into "Register". Registration sends the name (and gender),
-  /// which creates the owner account; the router then shows restaurant Setup. A number
+  /// plus the verified [email], [password] and [emailCode], which creates the owner account;
+  /// the router then shows restaurant Setup. A number
   /// that belongs to a customer or rider account is a 403.
   Future<AuthResultModel> firebaseLogin({
     required String idToken,
     String? fullName,
     String? gender,
+    String? email,
+    String? password,
+    String? emailCode,
   }) => apiCall(() async {
     final name = fullName?.trim() ?? '';
     final res = await _dio.post<Map<String, dynamic>>(
@@ -33,6 +37,9 @@ class AuthRemoteDataSource {
         // "" would fail the server's name rule, so only registration sends it.
         if (name.isNotEmpty) 'full_name': name,
         'gender': ?gender,
+        'email': ?email,
+        'password': ?password,
+        'email_code': ?emailCode,
       },
     );
     return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);
@@ -40,10 +47,12 @@ class AuthRemoteDataSource {
 
   /// #4 POST /auth/login/ → `{ user, access, refresh }`. Owners who signed up with an
   /// email keep this next to phone OTP. An admin or rider account → 403 `permission_denied`,
-  /// so only restaurant owners get past Login.
+  /// so only restaurant owners get past Login. An unverified email → 403
+  /// `email_not_verified` with a code emailed; send it back as [emailCode].
   Future<AuthResultModel> login({
     required String email,
     required String password,
+    String? emailCode,
   }) => apiCall(() async {
     final res = await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.login,
@@ -52,10 +61,28 @@ class AuthRemoteDataSource {
         'email': email.trim(),
         'password': password,
         'role': 'restaurant_owner',
+        'email_code': ?emailCode,
       },
     );
     return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
+
+  /// #121 POST /auth/email/code/ → emails a 6-digit code. An email already in use is a 400.
+  Future<void> requestEmailCode(String email) => apiCall(() async {
+    await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.emailCode,
+      data: {'email': email.trim()},
+    );
+  });
+
+  /// #122 POST /auth/email/verify/ → checks the code; #66 then uses it up.
+  Future<void> verifyEmailCode({required String email, required String code}) =>
+      apiCall(() async {
+        await _dio.post<Map<String, dynamic>>(
+          ApiEndpoints.verifyEmailCode,
+          data: {'email': email.trim(), 'email_code': code.trim()},
+        );
+      });
 
   /// #77 POST /auth/password/forgot/ → always `null`. Emails a 6-digit code when the email
   /// belongs to an active restaurant_owner account; the answer is the same either way.

@@ -55,14 +55,25 @@ async def test_unknown_number_without_name_is_404_for_partner(sign_in):
     assert e.value.code == "not_found"
 
 
-async def test_unknown_number_with_name_creates_partner_and_welcome(sign_in):
-    user, db = await sign_in(None, full_name="Meena", role="restaurant_owner", gender="female")
-    assert (user.role, user.full_name, user.gender, user.email, user.password_hash) == (
+async def test_unknown_number_with_name_creates_partner_and_welcome(sign_in, monkeypatch):
+    async def verified(_db, _redis, _body):
+        return "emailcode:meena@x.in"
+
+    class Redis:
+        async def delete(self, _key):
+            pass
+
+    monkeypatch.setattr(auth_service, "_verified_credentials", verified)
+    body = FirebaseAuthIn(id_token="t", email="meena@x.in", password="longpassword", email_code="123456")
+    user, db = await sign_in(
+        None, full_name="Meena", role="restaurant_owner", gender="female", redis=Redis(), body=body
+    )
+    assert (user.role, user.full_name, user.gender, user.email, user.is_email_verified) == (
         "restaurant_owner",
         "Meena",
         "female",
-        None,
-        None,
+        "meena@x.in",
+        True,
     )
     (welcome,) = [n for n in db.added if isinstance(n, Notification)]
     assert (welcome.user_id, welcome.notification_type, welcome.title, welcome.body) == (
@@ -217,7 +228,7 @@ async def _owner_id(rid: str):
 
 
 @pytest.mark.usefixtures("db_clean")
-async def test_partner_register_and_login_over_http(client, firebase_phone):
+async def test_partner_register_and_login_over_http(client, firebase_phone, email_codes):
     from tests.test_restaurants import _owner_headers
 
     url = "/api/v1/auth/firebase/"
@@ -225,20 +236,22 @@ async def test_partner_register_and_login_over_http(client, firebase_phone):
     assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
     assert "Garuda Partner" in r.json()["error"]["message"]
 
-    r = await client.post(
-        url, json={"id_token": "t", "role": "restaurant_owner", "full_name": "Meena", "gender": "female"}
-    )
+    signup = {"id_token": "t", "role": "restaurant_owner", "full_name": "Meena", "gender": "female"}
+    assert (await client.post(url, json=signup)).status_code == 400  # no verified email
+    await client.post("/api/v1/auth/email/code/", json={"email": "meena@x.in"})
+    signup |= {"email": "meena@x.in", "password": "longpassword", "email_code": email_codes["meena@x.in"]}
+    r = await client.post(url, json=signup)
     assert r.status_code == 200, r.text
     data = r.json()["data"]
     assert (data["user"]["role"], data["user"]["email"], data["user"]["gender"]) == (
         "restaurant_owner",
-        None,
+        "meena@x.in",
         "female",
     )
     headers = {"Authorization": f"Bearer {data['access']}"}
     items = (await client.get("/api/v1/notifications/", headers=headers)).json()["data"]
     assert [(n["notification_type"], n["title"]) for n in items] == [("welcome", "Welcome to Garuda Partner")]
-    # A phone-only owner can set up a restaurant like any other.
+    # An owner who signed up by phone can set up a restaurant like any other.
     from tests.test_restaurants import BODY
 
     assert (await client.post("/api/v1/restaurants/", json=BODY, headers=headers)).status_code == 201
@@ -255,7 +268,10 @@ async def test_partner_register_and_login_over_http(client, firebase_phone):
     r = await client.post(url, json={"id_token": "t", "role": "restaurant_owner"})
     assert r.status_code == 200 and r.json()["data"]["user"]["email"] == "owner5@x.in"
     login = {"email": "owner5@x.in", "password": "longpassword", "role": "restaurant_owner"}
-    assert (await client.post("/api/v1/auth/login/", json=login)).status_code == 200
+    r = await client.post("/api/v1/auth/login/", json=login)
+    assert r.status_code == 403 and r.json()["error"]["code"] == "email_not_verified"
+    r = await client.post("/api/v1/auth/login/", json={**login, "email_code": email_codes["owner5@x.in"]})
+    assert r.status_code == 200 and r.json()["data"]["user"]["is_email_verified"]
 
 
 @pytest.mark.usefixtures("db_clean")
