@@ -131,12 +131,14 @@ class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
                         rider: me,
                       ),
                     ),
-                    const Positioned(
-                      top: 12,
-                      left: 0,
-                      right: 0,
-                      child: Center(child: ElapsedTimePill()),
-                    ),
+                    // Only while the trip runs: a delivered order has nothing to time.
+                    if (order?.status == OrderStatus.outForDelivery)
+                      const Positioned(
+                        top: 12,
+                        left: 0,
+                        right: 0,
+                        child: Center(child: ElapsedTimePill()),
+                      ),
                   ],
                 ),
               ),
