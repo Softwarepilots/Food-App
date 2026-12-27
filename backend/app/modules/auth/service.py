@@ -132,12 +132,22 @@ PhoneRole = Literal["customer", "delivery_partner", "restaurant_owner"]
 _PARTNER_APP_NAMES = {"delivery_partner": "Garuda Pilot", "restaurant_owner": "Garuda Partner"}
 
 
+# Which terms each app shows on its agreement card (terms_acceptances.document).
+_TERMS_DOCUMENT: dict[str, str] = {
+    "customer": "customer_terms",
+    "delivery_partner": "pilot_terms",
+    "restaurant_owner": "partner_terms",
+}
+
+
 async def _phone_sign_in(
     db: AsyncSession,
     phone: str,
     full_name: str | None,
     role: PhoneRole = "customer",
     gender: str | None = None,
+    terms_version: str | None = None,
+    ip_address: str | None = None,
 ) -> AuthOut:
     """Shared by every phone-verification provider: the SMS send+verify step is already done
     client-side by the time this runs, so this only signs in / creates the `users` row.
@@ -173,6 +183,9 @@ async def _phone_sign_in(
 
     user.is_phone_verified = True
     user.last_login_at = _now()
+    if terms_version is not None:
+        # Same transaction as the sign-in: no account without its consent record.
+        await repo.add_terms_acceptance(db, user.id, _TERMS_DOCUMENT[role], terms_version, ip_address)
     return await _auth_response(db, user)
 
 
@@ -182,6 +195,8 @@ async def firebase_login(
     full_name: str | None,
     role: PhoneRole = "customer",
     gender: str | None = None,
+    terms_version: str | None = None,
+    ip_address: str | None = None,
 ) -> AuthOut:
     """Verifies a Firebase ID token (SMS send+verify already done client-side by the Firebase
     SDK) and signs the customer, Pilot or Partner in, creating the `users` row on first login."""
@@ -192,7 +207,7 @@ async def firebase_login(
             "This sign-in token has no verified phone number.",
             {"id_token": ["Missing phone_number claim."]},
         )
-    return await _phone_sign_in(db, phone, full_name, role, gender)
+    return await _phone_sign_in(db, phone, full_name, role, gender, terms_version, ip_address)
 
 
 async def msg91_login(db: AsyncSession, access_token: str, full_name: str | None) -> AuthOut:

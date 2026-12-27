@@ -51,3 +51,17 @@ class RefreshToken(Base):
     expires_at: Mapped[datetime]
     revoked_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
+
+
+class TermsAcceptance(Base):
+    """Append-only consent record (migration 0013): written by #66 when an app sends
+    `terms_version`, at most once per user, document and version."""
+
+    __tablename__ = "terms_acceptances"
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    document: Mapped[str]  # 'customer_terms' | 'pilot_terms' | 'partner_terms' (CHECK)
+    version: Mapped[str]
+    ip_address: Mapped[str | None]
+    accepted_at: Mapped[datetime] = mapped_column(server_default=text("now()"))

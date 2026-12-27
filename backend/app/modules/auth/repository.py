@@ -2,9 +2,10 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.auth.models import OtpRequest, RefreshToken, User
+from app.modules.auth.models import OtpRequest, RefreshToken, TermsAcceptance, User
 
 
 async def user_by_phone(db: AsyncSession, phone: str) -> User | None:
@@ -38,4 +39,15 @@ async def revoke_all_refresh_tokens(db: AsyncSession, user_id: UUID, now: dateti
         update(RefreshToken)
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
         .values(revoked_at=now)
+    )
+
+
+async def add_terms_acceptance(
+    db: AsyncSession, user_id: UUID, document: str, version: str, ip_address: str | None
+) -> None:
+    """Records consent; accepting the same version again (every new login) is a no-op."""
+    await db.execute(
+        insert(TermsAcceptance)
+        .values(user_id=user_id, document=document, version=version, ip_address=ip_address)
+        .on_conflict_do_nothing(index_elements=["user_id", "document", "version"])
     )

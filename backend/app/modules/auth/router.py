@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user, get_db, get_redis
-from app.core.rate_limit import limit_by_ip
+from app.core.rate_limit import client_ip, limit_by_ip
 from app.core.responses import ok
 from app.modules.auth import service
 from app.modules.auth.models import User
@@ -48,12 +48,22 @@ async def otp_verify(
 
 
 @router.post("/firebase/", dependencies=[Depends(limit_by_ip("firebase-auth", 30, 3600))])
-async def firebase_auth(body: FirebaseAuthIn, db: AsyncSession = Depends(get_db)):
+async def firebase_auth(request: Request, body: FirebaseAuthIn, db: AsyncSession = Depends(get_db)):
     """#66 customer, Garuda Pilot and Garuda Partner login/registration: verifies a Firebase Phone
     Auth ID token (SMS send+verify already done client-side) and issues Garuda's own tokens.
     `role` = "delivery_partner" (Pilot) or "restaurant_owner" (Partner): unknown number without
-    `full_name` -> 404."""
-    return ok(await service.firebase_login(db, body.id_token, body.full_name, body.role, body.gender))
+    `full_name` -> 404. `terms_version` records the user's acceptance of that app's terms."""
+    return ok(
+        await service.firebase_login(
+            db,
+            body.id_token,
+            body.full_name,
+            body.role,
+            body.gender,
+            body.terms_version,
+            client_ip(request),
+        )
+    )
 
 
 @router.post("/msg91/", dependencies=[Depends(limit_by_ip("msg91-auth", 30, 3600))])

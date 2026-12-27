@@ -10,6 +10,8 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Password = Annotated[str, StringConstraints(min_length=8, max_length=128)]
 # Same values as the users.gender CHECK (migration 0008).
 Gender = Literal["male", "female", "other"]
+# Same rule as the terms_acceptances.version CHECK (migration 0013), e.g. "1.0".
+TermsVersion = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9A-Za-z.-]{1,20}$")]
 
 
 class OtpRequestIn(BaseModel):
@@ -39,6 +41,9 @@ class FirebaseAuthIn(BaseModel):
     role: Literal["customer", "delivery_partner", "restaurant_owner"] = "customer"
     # Pilot / Partner sign-up; also fills an account's gender once if it was never set.
     gender: Gender | None = None
+    # The terms version the user just ticked on the app's agreement card (customer terms,
+    # Pilot terms or Partner terms, by `role`). Recorded in terms_acceptances (migration 0013).
+    terms_version: TermsVersion | None = None
 
 
 class Msg91AuthIn(BaseModel):
