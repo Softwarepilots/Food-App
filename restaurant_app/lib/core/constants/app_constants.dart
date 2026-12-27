@@ -4,6 +4,10 @@ class AppConstants {
   /// Shortest time the splash stays up, so its eagle intro (fly-in + light sweep) plays in full.
   static const Duration splashMinDuration = Duration(milliseconds: 2500);
 
+  /// How long the splash waits for the server to confirm a saved login before carrying
+  /// on with the account saved on the phone (no signal, or the server can't be reached).
+  static const Duration startupTimeout = Duration(seconds: 8);
+
   static const String appName = 'Garuda Partner';
   static const String appTagline = 'Together We Deliver...';
   static const int defaultPageSize = 20;

@@ -2,15 +2,18 @@ import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/user_model.dart';
 
 /// Garuda Partner (restaurant owners) signs in with phone + OTP: Firebase sends and checks the SMS code on the
 /// device ([FirebasePhoneAuthDataSource]), then #66 swaps the Firebase ID token for
 /// Garuda's own tokens.
 class AuthRemoteDataSource {
-  AuthRemoteDataSource(this._dio);
+  AuthRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
 
   /// #66 POST /auth/firebase/ `{ id_token, role: "restaurant_owner", full_name?, gender? }`
   /// → `{ user, access, refresh }`.
@@ -98,8 +101,16 @@ class AuthRemoteDataSource {
   /// #7 GET /auth/me/ → the signed-in user (Splash restores the session with it).
   Future<UserModel> getCurrentUser() => apiCall(() async {
     final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.me);
+    _cache.write(ApiEndpoints.me, res.data);
     return UserModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
+
+  /// The last #7 reply saved on the phone (wiped on logout), so a launch without a
+  /// connection can stay signed in.
+  UserModel? cachedCurrentUser() => _cache.read(
+    ApiEndpoints.me,
+    (body) => UserModel.fromJson(body['data'] as Map<String, dynamic>),
+  );
 
   /// #8 PATCH /auth/me/ `{ full_name, gender }` → the updated user (Profile → Personal
   /// Details). The phone number is the login identity, so it isn't editable here.

@@ -74,7 +74,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       // when the provider is in an AsyncError state, which would otherwise
       // crash routing on any transient fetch failure.
       final restaurantAsync = ref.read(myRestaurantProvider);
-      if (restaurantAsync.isLoading) {
+      // A first load that failed (offline, server error) waits on the splash, which says
+      // so and offers Retry, rather than sending the owner to Setup as if they had none.
+      if (restaurantAsync.isLoading ||
+          (restaurantAsync.hasError && !restaurantAsync.hasValue)) {
         return currentPath == RoutePaths.splash ? null : RoutePaths.splash;
       }
       final hasRestaurant = restaurantAsync.valueOrNull != null;
