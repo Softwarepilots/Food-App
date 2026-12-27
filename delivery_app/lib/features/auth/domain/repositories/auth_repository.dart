@@ -25,5 +25,8 @@ abstract class AuthRepository {
 
   Future<UserModel> getCurrentUser();
 
+  /// The account saved by the last successful [getCurrentUser], or null.
+  UserModel? cachedCurrentUser();
+
   Future<UserModel> updateProfile({required String fullName, String? gender});
 }

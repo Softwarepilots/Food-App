@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:equatable/equatable.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/storage/api_cache.dart';
+import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/providers/core_providers.dart';
 import '../../data/datasources/auth_remote_datasource.dart';
@@ -12,7 +16,10 @@ import '../../data/repositories/auth_repository_impl.dart';
 import '../../domain/repositories/auth_repository.dart';
 
 final authRemoteDataSourceProvider = Provider<AuthRemoteDataSource>((ref) {
-  return AuthRemoteDataSource(ref.watch(dioProvider));
+  return AuthRemoteDataSource(
+    ref.watch(dioProvider),
+    cache: ref.watch(apiCacheProvider),
+  );
 });
 
 final firebasePhoneAuthDataSourceProvider = Provider<FirebasePhoneAuthDataSource>((ref) {
@@ -48,6 +55,14 @@ class AuthState extends Equatable {
   List<Object?> get props => [status, user];
 }
 
+/// A startup failure that says nothing about the session: no connection, no answer in
+/// [AppConstants.startupTimeout], or the server itself erroring.
+bool _isOffline(Object e) =>
+    e is TimeoutException ||
+    e is NetworkException ||
+    e is TimeoutAppException ||
+    (e is ServerException && (e.statusCode ?? 500) >= 500);
+
 class AuthNotifier extends Notifier<AuthState> {
   @override
   AuthState build() {
@@ -67,10 +82,25 @@ class AuthNotifier extends Notifier<AuthState> {
       return;
     }
     try {
-      final user = await ref.read(authRepositoryProvider).getCurrentUser();
+      final user = await ref
+          .read(authRepositoryProvider)
+          .getCurrentUser()
+          .timeout(AppConstants.startupTimeout);
       await minSplash;
       state = AuthState.authenticated(user);
-    } catch (_) {
+    } catch (e) {
+      if (_isOffline(e)) {
+        // No signal or no answer in time: stay signed in with the saved account; screens
+        // show their saved data until the server is back. With nothing saved yet, go to
+        // the login screen but keep the tokens, so the next launch can restore them.
+        final saved = ref.read(authRepositoryProvider).cachedCurrentUser();
+        await minSplash;
+        state = saved != null
+            ? AuthState.authenticated(saved)
+            : const AuthState.unauthenticated();
+        return;
+      }
+      // The server turned the session down (expired, revoked, account off): log out.
       await storage.clear();
       await minSplash;
       state = const AuthState.unauthenticated();
