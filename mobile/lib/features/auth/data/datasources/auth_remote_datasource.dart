@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/api_error.dart';
+import '../../../../core/storage/api_cache.dart';
 import '../models/auth_result_model.dart';
 import '../models/user_model.dart';
 
@@ -9,9 +10,11 @@ import '../models/user_model.dart';
 /// repo but currently unwired — see [firebaseLogin]), then #5-#8 with the
 /// issued tokens.
 class AuthRemoteDataSource {
-  AuthRemoteDataSource(this._dio);
+  AuthRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
+  final ApiCache _cache;
 
   /// POST /auth/msg91/ `{ access_token, full_name? }` → `{ user, access, refresh }`.
   /// The server verifies the MSG91 access-token (SMS send+verify already done client-side
@@ -83,8 +86,16 @@ class AuthRemoteDataSource {
   /// interceptor; if that fails, storage is cleared and the user goes to Phone Entry.
   Future<UserModel> getCurrentUser() => apiCall(() async {
     final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.me);
+    _cache.write(ApiEndpoints.me, res.data);
     return UserModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
+
+  /// The last #7 reply saved on the phone (wiped on logout), so a launch without a
+  /// connection can stay signed in.
+  UserModel? cachedCurrentUser() => _cache.read(
+    ApiEndpoints.me,
+    (body) => UserModel.fromJson(body['data'] as Map<String, dynamic>),
+  );
 
   /// #8 PATCH /auth/me/ `{ full_name, phone_number, otp? }` → the updated user.
   /// The phone number is the login, so a *different* number also needs [otp]: the code

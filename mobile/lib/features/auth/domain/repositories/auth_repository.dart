@@ -29,6 +29,9 @@ abstract class AuthRepository {
 
   Future<UserModel> getCurrentUser();
 
+  /// The account saved by the last successful [getCurrentUser], or null.
+  UserModel? cachedCurrentUser();
+
   /// [otp] is needed only when [phoneNumber] changes: the code #1 sent to the new number.
   Future<UserModel> updateProfile({
     required String fullName,

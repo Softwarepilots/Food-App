@@ -92,6 +92,9 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<UserModel> getCurrentUser() => _remoteDataSource.getCurrentUser();
 
   @override
+  UserModel? cachedCurrentUser() => _remoteDataSource.cachedCurrentUser();
+
+  @override
   Future<UserModel> updateProfile({
     required String fullName,
     required String phoneNumber,
