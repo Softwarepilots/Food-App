@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../data/models/order_model.dart';
+import 'order_detail_provider.dart';
 import 'order_repository_provider.dart';
 
 class OrderListState extends Equatable {
@@ -102,6 +103,13 @@ class OrderListNotifier extends Notifier<OrderListState> {
   Future<void> _poll() async {
     try {
       final result = await ref.read(orderRepositoryProvider).getOrders(page: 1);
+      // Only polls compare (not the first load), so opening the app never plays a sound
+      // for a change that happened while it was closed.
+      final before = {for (final o in state.orders) o.id: o.status};
+      for (final order in result.items) {
+        final was = before[order.id];
+        if (was != null) playOrderSound(ref, was, order);
+      }
       final fresh = {for (final o in result.items) o.id};
       state = state.copyWith(
         orders: [

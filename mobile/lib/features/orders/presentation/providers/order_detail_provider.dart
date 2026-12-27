@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/providers/order_sounds.dart';
 import '../../data/models/order_model.dart';
 import 'order_list_provider.dart';
 import 'order_repository_provider.dart';
@@ -24,10 +25,12 @@ class OrderDetailNotifier
 
   Future<void> _fetch(String orderId) async {
     try {
+      final previous = state.valueOrNull;
       final order = await ref
           .read(orderRepositoryProvider)
           .getOrderDetail(orderId);
       state = AsyncValue.data(order);
+      if (previous != null) playOrderSound(ref, previous.status, order);
       _pollTimer?.cancel();
       if (order.status.isActive) {
         _pollTimer = Timer(
@@ -69,6 +72,9 @@ class OrderDetailNotifier
     }
     _pollTimer?.cancel();
     state = AsyncValue.data(cancelled);
+    unawaited(
+      ref.read(orderSoundsProvider).play(cancelled.id, OrderSound.cancelled),
+    );
     ref.invalidate(
       orderListProvider,
     ); // My Orders shows the new status straight away
@@ -105,6 +111,23 @@ class OrderDetailNotifier
     await _fetch(arg);
     return result;
   }
+}
+
+/// Plays the accepted sound when a poll first sees the restaurant take the order (it may
+/// already be preparing by then) and the cancelled sound when it turns cancelled.
+void playOrderSound(Ref ref, OrderStatus before, OrderModel order) {
+  final after = order.status;
+  if (before == after) return;
+  final OrderSound? sound;
+  if (after == OrderStatus.cancelled) {
+    sound = OrderSound.cancelled;
+  } else if (before == OrderStatus.placed) {
+    sound = OrderSound.accepted;
+  } else {
+    sound = null;
+  }
+  if (sound != null)
+    unawaited(ref.read(orderSoundsProvider).play(order.id, sound));
 }
 
 final orderDetailProvider =
