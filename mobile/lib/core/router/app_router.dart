@@ -63,7 +63,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         return null;
       }
       if (authState.status == AuthStatus.unauthenticated) {
-        return isAuthRoute ? null : RoutePaths.welcome;
+        // Straight to the phone login: the Welcome page was one screen too many.
+        return isAuthRoute ? null : RoutePaths.phoneEntry;
       }
       // Authenticated.
       if (currentPath == RoutePaths.splash || isAuthRoute) {

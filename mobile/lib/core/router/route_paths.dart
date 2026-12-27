@@ -3,7 +3,7 @@ class RoutePaths {
 
   static const String splash = '/splash';
 
-  /// Shown after the splash while signed out; "Get Started" opens [phoneEntry].
+  /// No longer shown: signed-out users go from the splash straight to [phoneEntry].
   static const String welcome = '/welcome';
   static const String phoneEntry = '/phone-entry';
   static const String otpVerify = '/otp-verify';
