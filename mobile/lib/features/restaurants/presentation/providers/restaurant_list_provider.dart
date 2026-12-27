@@ -197,6 +197,8 @@ class RestaurantListNotifier extends Notifier<RestaurantListState> {
 
     try {
       await ref.read(restaurantRepositoryProvider).setFavorite(restaurantId, !current.isFavorite);
+      // Favourites refetches, so the tab shows this change (not its last saved list).
+      ref.invalidate(favoritesProvider);
     } catch (_) {
       final reverted = [...state.restaurants];
       final revertIndex = reverted.indexWhere((r) => r.id == restaurantId);

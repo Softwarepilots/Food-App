@@ -163,6 +163,8 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
       await ref
           .read(restaurantRepositoryProvider)
           .setFavorite(widget.restaurant.id, next);
+      // Favourites refetches, so the tab shows this change (not its last saved list).
+      ref.invalidate(favoritesProvider);
     } catch (_) {
       if (mounted) setState(() => _isFavorite = !next);
     }
