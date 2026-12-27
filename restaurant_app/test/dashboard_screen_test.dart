@@ -187,8 +187,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('New Order!'), findsOneWidget);
-      // Once in the request sheet, once in Recent Orders behind it.
-      expect(find.text('Order #GD3'), findsNWidgets(2));
+      // Full screen: Home's Recent Orders (where #GD3 also appears) is covered.
+      expect(find.text('Order #GD3'), findsOneWidget);
       expect(find.text('Less spicy please'), findsOneWidget);
       expect(find.text('Decline'), findsOneWidget);
       expect(find.text('Accept'), findsOneWidget);

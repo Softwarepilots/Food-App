@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -11,21 +12,14 @@ import 'accept_countdown.dart';
 import 'order_actions.dart';
 import 'order_status_badge.dart';
 
-/// Shows the New Order Request over everything (root navigator, so it also covers pushed
-/// pages). Resolves to true when the owner accepted the order.
+/// Shows the New Order Request full screen over everything (root navigator, so it also
+/// covers pushed pages). Resolves to true when the owner accepted the order.
 Future<bool> showNewOrderRequest(BuildContext context, OrderModel order) async {
-  final accepted = await showModalBottomSheet<bool>(
-    context: context,
-    useRootNavigator: true,
-    isScrollControlled: true,
-    // Accept / Decline / Later are explicit; a stray tap outside shouldn't hide a new order.
-    isDismissible: false,
-    enableDrag: false,
-    backgroundColor: AppColors.background,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+  final accepted = await Navigator.of(context, rootNavigator: true).push<bool>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => NewOrderRequestSheet(order: order),
     ),
-    builder: (_) => NewOrderRequestSheet(order: order),
   );
   return accepted ?? false;
 }
@@ -68,75 +62,80 @@ class _NewOrderRequestSheetState extends ConsumerState<NewOrderRequestSheet> {
     final order = latest ?? widget.order;
     final stillWaiting = order.status == OrderStatus.placed;
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _Banner(orderNumber: order.orderNumber),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              children: [
-                if (order.customerName.isNotEmpty)
-                  _Line(
-                    icon: Icons.person_rounded,
-                    label: 'Customer',
-                    value: order.customerName,
-                  ),
-                if (order.deliveryAddressText.isNotEmpty)
-                  _Line(
-                    icon: Icons.location_on_rounded,
-                    label: 'Delivery Address',
-                    value: order.deliveryAddressText,
-                  ),
-                _Line(
-                  icon: Icons.restaurant_menu_rounded,
-                  label: 'Items',
-                  value: order.items
-                      .map((i) => '${i.quantity} x ${i.foodName}')
-                      .join('\n'),
-                ),
-                if (order.notes != null && order.notes!.isNotEmpty)
-                  _Line(
-                    icon: Icons.sticky_note_2_rounded,
-                    label: 'Customer note',
-                    value: order.notes!,
-                  ),
-                const SizedBox(height: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: orderCardDecoration(),
-                  child: Column(
-                    children: [
-                      Text('Order Total', style: AppTextStyles.bodyMedium),
-                      Text(
-                        Formatters.currency(order.totalAmount),
-                        style: AppTextStyles.headlineLarge,
+    // Accept / Decline / Later are explicit; a stray back swipe shouldn't hide a new order.
+    return PopScope(
+      canPop: false,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: AppColors.background,
+          body: Column(
+            children: [
+              _Banner(orderNumber: order.orderNumber),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                  children: [
+                    if (order.customerName.isNotEmpty)
+                      _Line(
+                        icon: Icons.person_rounded,
+                        label: 'Customer',
+                        value: order.customerName,
                       ),
-                      Text(
-                        order.paymentMethod == 'cod'
-                            ? 'Cash on delivery'
-                            : 'Paid online',
-                        style: AppTextStyles.caption,
+                    if (order.deliveryAddressText.isNotEmpty)
+                      _Line(
+                        icon: Icons.location_on_rounded,
+                        label: 'Delivery Address',
+                        value: order.deliveryAddressText,
                       ),
-                    ],
-                  ),
+                    _Line(
+                      icon: Icons.restaurant_menu_rounded,
+                      label: 'Items',
+                      value: order.items
+                          .map((i) => '${i.quantity} x ${i.foodName}')
+                          .join('\n'),
+                    ),
+                    if (order.notes != null && order.notes!.isNotEmpty)
+                      _Line(
+                        icon: Icons.sticky_note_2_rounded,
+                        label: 'Customer note',
+                        value: order.notes!,
+                      ),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: orderCardDecoration(),
+                      child: Column(
+                        children: [
+                          Text('Order Total', style: AppTextStyles.bodyMedium),
+                          Text(
+                            Formatters.currency(order.totalAmount),
+                            style: AppTextStyles.headlineLarge,
+                          ),
+                          Text(
+                            order.paymentMethod == 'cod'
+                                ? 'Cash on delivery'
+                                : 'Paid online',
+                            style: AppTextStyles.caption,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: stillWaiting
+                      ? _buildActions(order)
+                      : _buildGone(order),
+                ),
+              ),
+            ],
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: stillWaiting ? _buildActions(order) : _buildGone(order),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -217,7 +216,8 @@ class _NewOrderRequestSheetState extends ConsumerState<NewOrderRequestSheet> {
   }
 }
 
-/// Maroon-to-gold top of the sheet: bell, "New Order!" and the order number pill.
+/// Maroon-to-gold top of the screen: bell, "New Order!" and the order number pill. Runs
+/// under the status bar, so it pads itself by the top inset.
 class _Banner extends StatelessWidget {
   final String orderNumber;
 
@@ -227,9 +227,14 @@ class _Banner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        MediaQuery.paddingOf(context).top + 24,
+        20,
+        24,
+      ),
       decoration: const BoxDecoration(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
