@@ -9,6 +9,7 @@ import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../profile/data/legal_documents.dart';
 import '../widgets/gold_pill_button.dart';
 import '../providers/auth_provider.dart';
 
@@ -44,6 +45,7 @@ class _PhoneEntryScreenState extends ConsumerState<PhoneEntryScreen> {
       final accepted = await context.push<bool>(RoutePaths.termsAcceptance);
       if (accepted != true || !mounted) return;
       _acceptedTerms = true;
+      ref.read(authProvider.notifier).acceptTerms(LegalDetails.version);
     }
     setState(() => _isSubmitting = true);
     try {

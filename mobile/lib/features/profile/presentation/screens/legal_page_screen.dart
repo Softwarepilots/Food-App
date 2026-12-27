@@ -11,8 +11,8 @@ import '../widgets/terms_agreement_card.dart';
 /// One policy page (`/legal/<id>`). With [askToAccept] (`RoutePaths.termsAcceptance`, the
 /// Terms & Conditions) it ends with the agreement card and an "Accept & Continue" button
 /// that pops `true` once both boxes are ticked; Phone Entry won't send the OTP until then.
-// ponytail: acceptance isn't recorded on the server yet (policy version + time, as the
-// package's checklist asks); it needs a new column/table and an API field on #66.
+// The caller then sends LegalDetails.version as #66's `terms_version`, and the server
+// records who accepted which version, when, and from which IP (terms_acceptances, 0013).
 class LegalPageScreen extends StatefulWidget {
   final LegalDocument document;
   final bool askToAccept;

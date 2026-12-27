@@ -232,15 +232,18 @@ void main() {
         },
       });
 
-      final result = await _datasource(
-        adapter,
-      ).firebaseLogin(idToken: 'firebase-id-token', fullName: ' Meena ');
+      final result = await _datasource(adapter).firebaseLogin(
+        idToken: 'firebase-id-token',
+        fullName: ' Meena ',
+        termsVersion: '1.0',
+      );
 
       expect(adapter.requests.single.method, 'POST');
       expect(adapter.requests.single.path, '/auth/firebase/');
       expect(adapter.requests.single.data, {
         'id_token': 'firebase-id-token',
         'full_name': 'Meena',
+        'terms_version': '1.0',
       });
       expect(result.user.fullName, 'Meena');
       expect(result.accessToken, 'acc');

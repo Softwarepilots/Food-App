@@ -5,9 +5,11 @@ abstract class AuthRepository {
   /// Starts Firebase phone verification for [phoneNumber]. Resolves with a verification ID
   /// once the SMS has been sent. On some Android devices Firebase can auto-verify without
   /// user input, completing the login immediately and calling [onAutoVerified] instead.
+  /// [termsVersion] is the terms version the user just accepted; #66 records it.
   Future<String> sendLoginCode({
     required String phoneNumber,
     required Future<void> Function(AuthResultModel result) onAutoVerified,
+    String? termsVersion,
   });
 
   /// Confirms the user-entered SMS code with Firebase, then exchanges the resulting ID
@@ -16,6 +18,7 @@ abstract class AuthRepository {
     required String verificationId,
     required String smsCode,
     String? fullName,
+    String? termsVersion,
   });
 
   /// #1: sends an OTP to a *new* number for the Edit Profile phone-change flow (#8).

@@ -22,11 +22,16 @@ class AuthRepositoryImpl implements AuthRepository {
   Future<String> sendLoginCode({
     required String phoneNumber,
     required Future<void> Function(AuthResultModel result) onAutoVerified,
+    String? termsVersion,
   }) {
     return _firebaseDataSource.sendCode(
       phoneNumber: phoneNumber,
       onAutoVerified: (idToken) async {
-        final result = await _exchangeIdToken(idToken, fullName: null);
+        final result = await _exchangeIdToken(
+          idToken,
+          fullName: null,
+          termsVersion: termsVersion,
+        );
         await onAutoVerified(result);
       },
     );
@@ -37,21 +42,28 @@ class AuthRepositoryImpl implements AuthRepository {
     required String verificationId,
     required String smsCode,
     String? fullName,
+    String? termsVersion,
   }) async {
     final idToken = await _firebaseDataSource.confirmCode(
       verificationId: verificationId,
       smsCode: smsCode,
     );
-    return _exchangeIdToken(idToken, fullName: fullName);
+    return _exchangeIdToken(
+      idToken,
+      fullName: fullName,
+      termsVersion: termsVersion,
+    );
   }
 
   Future<AuthResultModel> _exchangeIdToken(
     String idToken, {
     String? fullName,
+    String? termsVersion,
   }) async {
     final result = await _remoteDataSource.firebaseLogin(
       idToken: idToken,
       fullName: fullName,
+      termsVersion: termsVersion,
     );
     await _storageService.saveTokens(
       accessToken: result.accessToken,

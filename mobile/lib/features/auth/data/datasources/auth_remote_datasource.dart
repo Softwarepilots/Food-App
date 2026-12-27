@@ -40,6 +40,7 @@ class AuthRemoteDataSource {
   Future<AuthResultModel> firebaseLogin({
     required String idToken,
     String? fullName,
+    String? termsVersion,
   }) => apiCall(() async {
     final name = fullName?.trim() ?? '';
     final res = await _dio.post<Map<String, dynamic>>(
@@ -48,6 +49,8 @@ class AuthRemoteDataSource {
         'id_token': idToken,
         // Only new users send a name; "" would fail the server's name rule.
         if (name.isNotEmpty) 'full_name': name,
+        // The terms version just accepted on the agreement card (migration 0013).
+        'terms_version': ?termsVersion,
       },
     );
     return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);

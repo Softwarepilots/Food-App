@@ -88,6 +88,12 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  /// The terms version accepted on Phone Entry's agreement card, sent with the next #66
+  /// sign-in so the server records it (migration 0013). Cleared once a login succeeds.
+  String? _acceptedTermsVersion;
+
+  void acceptTerms(String version) => _acceptedTermsVersion = version;
+
   /// Starts Firebase phone verification for [phoneNumber]. Resolves with a verification ID
   /// once the SMS has been sent, to pass to [verifyLoginCode]. On some Android devices
   /// Firebase can auto-verify without user input, completing the login immediately and
@@ -97,7 +103,11 @@ class AuthNotifier extends Notifier<AuthState> {
     required Future<void> Function(AuthResultModel result) onAutoVerified,
   }) => ref
       .read(authRepositoryProvider)
-      .sendLoginCode(phoneNumber: phoneNumber, onAutoVerified: onAutoVerified);
+      .sendLoginCode(
+        phoneNumber: phoneNumber,
+        onAutoVerified: onAutoVerified,
+        termsVersion: _acceptedTermsVersion,
+      );
 
   /// #1: sends an OTP to a *new* number for the Edit Profile phone-change flow (#8).
   /// Returns whether this number has no name on file yet.
@@ -115,7 +125,9 @@ class AuthNotifier extends Notifier<AuthState> {
           verificationId: verificationId,
           smsCode: smsCode,
           fullName: fullName,
+          termsVersion: _acceptedTermsVersion,
         );
+    _acceptedTermsVersion = null;
     // Also covers a session that expired on its own: nothing from the last user survives a new login.
     _resetUserState();
     state = AuthState.authenticated(result.user);
@@ -160,6 +172,7 @@ class AuthNotifier extends Notifier<AuthState> {
   /// already exchanged and saved, so this just syncs the auth state. Navigation to home
   /// follows automatically via the router's redirect logic.
   void completeAutoVerifiedLogin(AuthResultModel result) {
+    _acceptedTermsVersion = null;
     _resetUserState();
     state = AuthState.authenticated(result.user);
   }
