@@ -79,10 +79,15 @@ class AuthNotifier extends Notifier<AuthState> {
 
   /// #66 with a Firebase ID token (after OTP, or Android auto-verification). [fullName]
   /// and [gender] only when registering; the router moves on once the state flips.
-  Future<void> signInWithIdToken({required String idToken, String? fullName, String? gender}) async {
+  Future<void> signInWithIdToken({
+    required String idToken,
+    String? fullName,
+    String? gender,
+    String? termsVersion,
+  }) async {
     final result = await ref
         .read(authRepositoryProvider)
-        .signIn(idToken: idToken, fullName: fullName, gender: gender);
+        .signIn(idToken: idToken, fullName: fullName, gender: gender, termsVersion: termsVersion);
     state = AuthState.authenticated(result.user);
   }
 

@@ -14,7 +14,12 @@ abstract class AuthRepository {
 
   /// #66: swaps a Firebase ID token for Garuda tokens and saves them. [fullName] (and
   /// [gender]) only on registration.
-  Future<AuthResultModel> signIn({required String idToken, String? fullName, String? gender});
+  Future<AuthResultModel> signIn({
+    required String idToken,
+    String? fullName,
+    String? gender,
+    String? termsVersion,
+  });
 
   Future<void> logout();
 

@@ -28,8 +28,18 @@ class AuthRepositoryImpl implements AuthRepository {
       _firebaseDataSource.confirmCode(verificationId: verificationId, smsCode: smsCode);
 
   @override
-  Future<AuthResultModel> signIn({required String idToken, String? fullName, String? gender}) async {
-    final result = await _remoteDataSource.firebaseLogin(idToken: idToken, fullName: fullName, gender: gender);
+  Future<AuthResultModel> signIn({
+    required String idToken,
+    String? fullName,
+    String? gender,
+    String? termsVersion,
+  }) async {
+    final result = await _remoteDataSource.firebaseLogin(
+      idToken: idToken,
+      fullName: fullName,
+      gender: gender,
+      termsVersion: termsVersion,
+    );
     await _storageService.saveTokens(accessToken: result.accessToken, refreshToken: result.refreshToken);
     return result;
   }

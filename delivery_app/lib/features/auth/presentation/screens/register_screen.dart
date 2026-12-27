@@ -7,6 +7,7 @@ import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/validators.dart';
+import '../../../settings/data/legal_documents.dart';
 import '../../../settings/presentation/screens/legal_page_screen.dart';
 import '../providers/phone_auth_provider.dart';
 import '../widgets/gender_selector.dart';
@@ -46,6 +47,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           phoneNumber: '+91${_phoneController.text.trim()}',
           fullName: _nameController.text.trim(),
           gender: _gender,
+          termsVersion: LegalDetails.version,
         );
     if (!mounted) return;
     if (sent) {

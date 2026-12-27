@@ -23,6 +23,7 @@ class AuthRemoteDataSource {
     required String idToken,
     String? fullName,
     String? gender,
+    String? termsVersion,
   }) => apiCall(() async {
     final name = fullName?.trim() ?? '';
     final res = await _dio.post<Map<String, dynamic>>(
@@ -33,6 +34,8 @@ class AuthRemoteDataSource {
         // "" would fail the server's name rule, so only registration sends it.
         if (name.isNotEmpty) 'full_name': name,
         'gender': ?gender,
+        // The terms version just accepted on Register's agreement card (migration 0013).
+        'terms_version': ?termsVersion,
       },
     );
     return AuthResultModel.fromJson(res.data!['data'] as Map<String, dynamic>);
