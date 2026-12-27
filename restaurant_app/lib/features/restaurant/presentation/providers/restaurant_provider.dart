@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/app_exception.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/storage/api_cache.dart';
@@ -49,7 +50,14 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
     return cachedThenFresh<RestaurantModel?>(
       ref,
       cached: cached == null || cached.isEmpty ? null : cached.first,
-      fetch: _fetch,
+      // With nothing saved, the splash waits on this: give up after the same 8 s as the
+      // session check so it shows Retry, instead of Dio's 35 s per try on a dead network.
+      fetch: () => _fetch().timeout(
+        AppConstants.startupTimeout,
+        onTimeout: () => throw const TimeoutAppException(
+          "Can't reach Garuda right now. Check your internet and tap Retry.",
+        ),
+      ),
       onFresh: (fresh) => state = AsyncValue.data(fresh),
     );
   }
