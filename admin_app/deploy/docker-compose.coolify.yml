@@ -1,0 +1,21 @@
+# Admin panel behind Coolify's Traefik (it owns 80/443 and gets the Let's Encrypt cert),
+# like the API's backend/docker-compose.coolify.yml. Deploy: put the web build in ./web,
+# then `docker compose -f docker-compose.coolify.yml up -d --build`.
+# The API must list https://admin.191.215.53.171.sslip.io in CORS_ORIGINS (.env.prod).
+name: garuda-admin
+services:
+  web:
+    build: { context: . }
+    image: garuda-admin:latest
+    restart: unless-stopped
+    networks: [coolify]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.routers.garuda-admin.rule=Host(`admin.191.215.53.171.sslip.io`)
+      - traefik.http.routers.garuda-admin.entrypoints=https
+      - traefik.http.routers.garuda-admin.tls.certresolver=letsencrypt
+      - traefik.http.services.garuda-admin.loadbalancer.server.port=80
+networks:
+  coolify: { external: true }
