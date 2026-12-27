@@ -57,6 +57,7 @@ dependencies:
   latlong2: ^0.10.1
   geolocator: ^14.0.2
   shared_preferences: ^2.5.6
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -86,6 +87,7 @@ flutter:
   #   - images/a_dot_ham.jpeg
 
   assets:
+    - assets/sounds/
     - assets/images/logo.png
     - assets/images/login_brand.jpg
     - assets/images/partner_login.jpg

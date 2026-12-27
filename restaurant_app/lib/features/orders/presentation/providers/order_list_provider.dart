@@ -6,9 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/providers/order_sounds.dart';
 import '../../../../core/storage/api_cache.dart';
 import '../../data/datasources/order_remote_datasource.dart';
 import '../../data/models/order_model.dart';
+import '../../../settings/presentation/providers/partner_settings_provider.dart';
 
 const _pollInterval = Duration(seconds: 20);
 
@@ -52,6 +54,10 @@ class OrderListState extends Equatable {
 class OrderListNotifier extends Notifier<OrderListState> {
   Set<String>? _lastSeenPlacedIds;
 
+  /// Each order's status at the last real poll; null until the first one, so a change
+  /// made while the app was closed never plays a sound on opening.
+  Map<String, OrderStatus>? _lastStatuses;
+
   @override
   OrderListState build() {
     Future.microtask(refresh);
@@ -72,6 +78,7 @@ class OrderListNotifier extends Notifier<OrderListState> {
           .read(orderRemoteDataSourceProvider)
           .getRestaurantOrders();
       _notifyIfNewOrders(result.items);
+      _soundIfCancelled(result.items);
       state = state.copyWith(orders: result.items, isLoading: false);
     } catch (e) {
       state = state.copyWith(
@@ -96,6 +103,31 @@ class OrderListNotifier extends Notifier<OrderListState> {
     _lastSeenPlacedIds = placedIds;
   }
 
+  /// The cancelled sound for an order the customer (or the backend) cancelled since the
+  /// last poll. The owner's own reject plays it from [advanceStatus] instead.
+  void _soundIfCancelled(List<OrderModel> orders) {
+    final before = _lastStatuses;
+    _lastStatuses = {for (final o in orders) o.id: o.status};
+    if (before == null) return;
+    for (final order in orders) {
+      final was = before[order.id];
+      if (was != null &&
+          was != OrderStatus.cancelled &&
+          order.status == OrderStatus.cancelled) {
+        _playSound(order.id, OrderSound.cancelled);
+      }
+    }
+  }
+
+  /// Settings → New order sound switches these off too.
+  void _playSound(String orderId, OrderSound sound) {
+    if (!(ref.read(partnerSettingsProvider).valueOrNull?.newOrderSound ??
+        true)) {
+      return;
+    }
+    unawaited(ref.read(orderSoundsProvider).play(orderId, sound));
+  }
+
   Future<void> advanceStatus(
     String orderId,
     OrderStatus newStatus, {
@@ -118,6 +150,11 @@ class OrderListNotifier extends Notifier<OrderListState> {
           if (order.id == orderId) updated else order,
       ],
     );
+    if (newStatus == OrderStatus.accepted) {
+      _playSound(orderId, OrderSound.accepted);
+    } else if (newStatus == OrderStatus.cancelled) {
+      _playSound(orderId, OrderSound.cancelled);
+    }
   }
 }
 
