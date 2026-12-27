@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
+import '../../../../core/providers/order_sounds.dart';
 import '../../../../core/storage/api_cache.dart';
 import '../../../profile/presentation/providers/partner_provider.dart';
 import '../../data/datasources/delivery_order_remote_datasource.dart';
@@ -108,6 +109,7 @@ class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
       unawaited(refresh());
       rethrow;
     }
+    playOrderSound(ref, orderId, OrderSound.accepted);
     // The server set this rider on_delivery: reload the profile so the board stops
     // polling and the Profile switch locks (N12).
     unawaited(ref.read(myPartnerProfileProvider.notifier).refresh());
