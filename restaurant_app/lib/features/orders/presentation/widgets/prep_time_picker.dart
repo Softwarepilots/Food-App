@@ -4,10 +4,11 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
 
-const _presets = [15, 20, 25, 30, 40, 45];
+const _presets = [10, 15, 20];
 
 /// §8's "Set preparation time" step, shown right before an order is
-/// accepted. Returns the chosen minutes, or null if the owner backed out.
+/// accepted: 10, 15 or 20 minutes only. Returns the chosen minutes, or null if the
+/// owner backed out.
 Future<int?> showPrepTimePicker(BuildContext context) {
   return showModalBottomSheet<int>(
     context: context,
@@ -26,25 +27,8 @@ class _PrepTimePickerSheet extends StatefulWidget {
 
 class _PrepTimePickerSheetState extends State<_PrepTimePickerSheet> {
   int? _selected;
-  final _customController = TextEditingController();
-  bool _customSelected = false;
-
-  @override
-  void dispose() {
-    _customController.dispose();
-    super.dispose();
-  }
 
   void _confirm() {
-    if (_customSelected) {
-      final minutes = int.tryParse(_customController.text.trim());
-      if (minutes == null || minutes < 1 || minutes > 180) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter minutes between 1 and 180')));
-        return;
-      }
-      Navigator.of(context).pop(minutes);
-      return;
-    }
     if (_selected != null) Navigator.of(context).pop(_selected);
   }
 
@@ -70,40 +54,19 @@ class _PrepTimePickerSheetState extends State<_PrepTimePickerSheet> {
               for (final minutes in _presets)
                 ChoiceChip(
                   label: Text('$minutes min'),
-                  selected: !_customSelected && _selected == minutes,
-                  onSelected: (_) => setState(() {
-                    _customSelected = false;
-                    _selected = minutes;
-                  }),
+                  selected: _selected == minutes,
+                  onSelected: (_) => setState(() => _selected = minutes),
                   selectedColor: AppColors.primary,
                   labelStyle: AppTextStyles.bodyMedium.copyWith(
-                    color: !_customSelected && _selected == minutes ? Colors.white : AppColors.textPrimary,
+                    color: _selected == minutes ? Colors.white : AppColors.textPrimary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-              ChoiceChip(
-                label: const Text('Custom'),
-                selected: _customSelected,
-                onSelected: (_) => setState(() => _customSelected = true),
-                selectedColor: AppColors.primary,
-                labelStyle: AppTextStyles.bodyMedium.copyWith(
-                  color: _customSelected ? Colors.white : AppColors.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
             ],
           ),
-          if (_customSelected) ...[
-            const SizedBox(height: 16),
-            TextField(
-              controller: _customController,
-              keyboardType: TextInputType.number,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Minutes', suffixText: 'min'),
-            ),
-          ],
           const SizedBox(height: 24),
-          AppButton(label: 'Accept order', onPressed: _confirm),
+          // Disabled until a time is picked, so a tap never silently does nothing.
+          AppButton(label: 'Accept order', onPressed: _selected == null ? null : _confirm),
         ],
       ),
     );
