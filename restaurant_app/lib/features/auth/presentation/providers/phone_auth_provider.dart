@@ -18,6 +18,9 @@ class PhoneAuthState extends Equatable {
   final String? verificationId;
   final String? fullName;
   final String? gender;
+
+  /// The terms version accepted on Register; #66 records it with the new account.
+  final String? termsVersion;
   final bool isSending;
   final bool isVerifying;
   final bool notRegistered;
@@ -28,6 +31,7 @@ class PhoneAuthState extends Equatable {
     this.verificationId,
     this.fullName,
     this.gender,
+    this.termsVersion,
     this.isSending = false,
     this.isVerifying = false,
     this.notRegistered = false,
@@ -41,6 +45,7 @@ class PhoneAuthState extends Equatable {
     String? verificationId,
     String? fullName,
     String? gender,
+    String? termsVersion,
     bool? isSending,
     bool? isVerifying,
     bool? notRegistered,
@@ -52,6 +57,7 @@ class PhoneAuthState extends Equatable {
       verificationId: verificationId ?? this.verificationId,
       fullName: fullName ?? this.fullName,
       gender: gender ?? this.gender,
+      termsVersion: termsVersion ?? this.termsVersion,
       isSending: isSending ?? this.isSending,
       isVerifying: isVerifying ?? this.isVerifying,
       notRegistered: notRegistered ?? this.notRegistered,
@@ -71,8 +77,19 @@ class PhoneAuthNotifier extends Notifier<PhoneAuthState> {
   /// Starts a fresh flow. [fullName]/[gender] are set only by Register. Returns true when
   /// the code was sent and the OTP screen should open; false on failure, or when Android
   /// verified the number by itself and the owner is already signed in.
-  Future<bool> sendCode({required String phoneNumber, String? fullName, String? gender}) async {
-    state = PhoneAuthState(phoneNumber: phoneNumber, fullName: fullName, gender: gender, isSending: true);
+  Future<bool> sendCode({
+    required String phoneNumber,
+    String? fullName,
+    String? gender,
+    String? termsVersion,
+  }) async {
+    state = PhoneAuthState(
+      phoneNumber: phoneNumber,
+      fullName: fullName,
+      gender: gender,
+      termsVersion: termsVersion,
+      isSending: true,
+    );
     var autoVerified = false;
     try {
       final verificationId = await ref.read(authRepositoryProvider).sendCode(
@@ -108,14 +125,24 @@ class PhoneAuthNotifier extends Notifier<PhoneAuthState> {
 
   /// Resends to the same number, keeping the registration details.
   Future<bool> resend() =>
-      sendCode(phoneNumber: state.phoneNumber, fullName: state.fullName, gender: state.gender);
+      sendCode(
+        phoneNumber: state.phoneNumber,
+        fullName: state.fullName,
+        gender: state.gender,
+        termsVersion: state.termsVersion,
+      );
 
   Future<void> _signIn(String idToken) async {
     state = state.copyWith(isVerifying: true, clearFailure: true);
     try {
       await ref
           .read(authProvider.notifier)
-          .signInWithIdToken(idToken: idToken, fullName: state.fullName, gender: state.gender);
+          .signInWithIdToken(
+            idToken: idToken,
+            fullName: state.fullName,
+            gender: state.gender,
+            termsVersion: state.termsVersion,
+          );
       state = state.copyWith(isVerifying: false);
     } on AppException catch (e) {
       state = state.copyWith(

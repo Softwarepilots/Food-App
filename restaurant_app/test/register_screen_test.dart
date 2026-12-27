@@ -9,8 +9,13 @@ class _RecordingPhoneAuth extends PhoneAuthNotifier {
   static final List<Map<String, String?>> sent = [];
 
   @override
-  Future<bool> sendCode({required String phoneNumber, String? fullName, String? gender}) async {
-    sent.add({'phone': phoneNumber, 'name': fullName, 'gender': gender});
+  Future<bool> sendCode({
+    required String phoneNumber,
+    String? fullName,
+    String? gender,
+    String? termsVersion,
+  }) async {
+    sent.add({'phone': phoneNumber, 'name': fullName, 'gender': gender, 'terms': termsVersion});
     return false;
   }
 }
@@ -61,6 +66,11 @@ void main() {
     await tester.tap(find.text('Accept & Continue'));
     await tester.pumpAndSettle();
 
-    expect(_RecordingPhoneAuth.sent.single, {'phone': '+919840012345', 'name': 'Priya S', 'gender': 'female'});
+    expect(_RecordingPhoneAuth.sent.single, {
+      'phone': '+919840012345',
+      'name': 'Priya S',
+      'gender': 'female',
+      'terms': '1.0',
+    });
   });
 }

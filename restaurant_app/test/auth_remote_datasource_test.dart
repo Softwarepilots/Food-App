@@ -57,7 +57,7 @@ void main() {
     expect(result.accessToken, 'a');
   });
 
-  test('register (#66) also sends the trimmed owner name and the gender', () async {
+  test('register (#66) also sends the trimmed owner name, the gender and the accepted terms', () async {
     final adapter = _FakeAdapter(200, {
       'success': true,
       'data': {
@@ -67,13 +67,19 @@ void main() {
       },
     });
 
-    final result = await _datasource(adapter).firebaseLogin(idToken: 'fb-token', fullName: ' Ravi K ', gender: 'male');
+    final result = await _datasource(adapter).firebaseLogin(
+      idToken: 'fb-token',
+      fullName: ' Ravi K ',
+      gender: 'male',
+      termsVersion: '1.0',
+    );
 
     expect(adapter.requests.single.data, {
       'id_token': 'fb-token',
       'role': 'restaurant_owner',
       'full_name': 'Ravi K',
       'gender': 'male',
+      'terms_version': '1.0',
     });
     expect(result.user.gender, 'male');
   });

@@ -11,8 +11,8 @@ import '../widgets/terms_agreement_card.dart';
 /// Register (they have no deep link, so they need no route). [LegalPageScreen.acceptTerms]
 /// adds the agreement card and an "Accept & Continue" button that pops `true` once every
 /// box is ticked; Register won't send the OTP until then.
-// ponytail: acceptance isn't recorded on the server yet (terms version + time); it needs a
-// new column/table and an API field on #66.
+// The caller then sends LegalDetails.version as #66's `terms_version`, and the server
+// records who accepted which version, when, and from which IP (terms_acceptances, 0013).
 class LegalPageScreen extends StatefulWidget {
   final LegalDocument document;
   final bool askToAccept;

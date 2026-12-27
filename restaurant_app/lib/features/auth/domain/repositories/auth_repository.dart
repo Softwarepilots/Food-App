@@ -21,6 +21,7 @@ abstract class AuthRepository {
     required String idToken,
     String? fullName,
     String? gender,
+    String? termsVersion,
   });
 
   /// #4: email + password, for owners who have one. Saves the tokens.
