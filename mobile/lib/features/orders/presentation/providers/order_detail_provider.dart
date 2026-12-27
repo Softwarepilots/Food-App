@@ -19,7 +19,8 @@ class OrderDetailNotifier
   @override
   AsyncValue<OrderModel> build(String arg) {
     ref.onDispose(() => _pollTimer?.cancel());
-    _fetch(arg);
+    // After build: _fetch reads [state], which doesn't exist until build has returned.
+    Future.microtask(() => _fetch(arg));
     return const AsyncValue.loading();
   }
 
