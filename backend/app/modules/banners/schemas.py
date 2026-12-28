@@ -18,6 +18,10 @@ IconName = Literal[
     "fastfood",
 ]
 HexColor = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")]
+# What a tap opens (migration 0014): a restaurant (value = its id), a category (value = its
+# slug) or the customer app's Offers screen (no value). None = display-only.
+LinkType = Literal["restaurant", "category", "offers"]
+LinkValue = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
 
 class BannerOut(BaseModel):
@@ -29,6 +33,8 @@ class BannerOut(BaseModel):
     icon_name: str
     background_color: str
     image_url: str | None
+    link_type: LinkType | None
+    link_value: str | None
     sort_order: int
     is_active: bool
     created_at: datetime
@@ -41,6 +47,8 @@ class BannerCreateIn(BaseModel):
     background_color: HexColor = "#800020"
     image_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2048)] | None = None
     sort_order: Annotated[int, Field(ge=0)] = 0
+    link_type: LinkType | None = None
+    link_value: LinkValue | None = None
 
 
 class BannerPatchIn(BaseModel):
@@ -51,6 +59,9 @@ class BannerPatchIn(BaseModel):
     image_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2048)] | None = None
     sort_order: Annotated[int, Field(ge=0)] | None = None
     is_active: bool | None = None
+    # Sent together: either one replaces the banner's link (link_type null = no link).
+    link_type: LinkType | None = None
+    link_value: LinkValue | None = None
 
 
 class BannerImageOut(BaseModel):

@@ -11,7 +11,14 @@ from app.modules.admin.models import AdminAuditLog
 from app.modules.auth.models import User
 from app.modules.coupons import repository as repo
 from app.modules.coupons.models import Coupon
-from app.modules.coupons.schemas import CouponCreateIn, CouponPatchIn, RestaurantCouponPatchIn
+from app.modules.coupons.schemas import (
+    CouponCreateIn,
+    CouponOut,
+    CouponPatchIn,
+    OfferOut,
+    OfferRestaurantOut,
+    RestaurantCouponPatchIn,
+)
 from app.modules.restaurants import repository as restaurants_repo
 
 _PAISA = Decimal("0.01")
@@ -27,6 +34,21 @@ def _error(msg: str) -> ValidationFailed:
 async def active_list(db: AsyncSession, restaurant_id: UUID | None = None) -> list[Coupon]:
     """#53: platform coupons, plus that restaurant's own offers when the app sends its id."""
     return await repo.active_list(db, restaurant_id)
+
+
+async def live_offers(db: AsyncSession) -> list[OfferOut]:
+    """#121: the customer app's Offers screen."""
+    return [
+        OfferOut(
+            **CouponOut.model_validate(coupon).model_dump(),
+            restaurant=None
+            if restaurant is None
+            else OfferRestaurantOut(
+                id=restaurant.id, name=restaurant.name, image_url=restaurant.cover_image_url
+            ),
+        )
+        for coupon, restaurant in await repo.live_offers(db)
+    ]
 
 
 def _discount_for(coupon: Coupon, subtotal: Decimal) -> Decimal:

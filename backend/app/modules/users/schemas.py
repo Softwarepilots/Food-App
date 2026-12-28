@@ -53,3 +53,15 @@ class AddressOut(BaseModel):
     longitude: Decimal | None
     is_default: bool
     created_at: datetime
+
+
+class PlaceOut(BaseModel):
+    """#122: address parts for a map point, the same shape the apps pre-fill Add Address with.
+    Every field stays editable in the app; nothing here is stored."""
+
+    title: str  # short name for the pin / Home pill: the locality or village, else the road
+    house_number: str | None
+    area: str  # road and locality, e.g. "Bharathiar Road, Thalatheru"
+    city: str
+    state: str
+    pincode: str  # 6 digits or ""

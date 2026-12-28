@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.coupons.models import Coupon
+from app.modules.restaurants.models import Restaurant
 
 
 async def active_list(db: AsyncSession, restaurant_id: UUID | None = None) -> list[Coupon]:
@@ -24,6 +25,24 @@ async def active_list(db: AsyncSession, restaurant_id: UUID | None = None) -> li
         .order_by(Coupon.created_at.desc())
     )
     return list(await db.scalars(q))
+
+
+async def live_offers(db: AsyncSession) -> list[tuple[Coupon, Restaurant | None]]:
+    """#121: every coupon a customer can use right now, with its restaurant (None = platform
+    coupon). Offers of restaurants customers can't see (pending, rejected, inactive) are left
+    out. Platform coupons first, then newest."""
+    now = datetime.now(UTC)
+    listed = (Restaurant.approval_status == "approved") & Restaurant.is_active.is_(True)
+    q = (
+        select(Coupon, Restaurant)
+        .outerjoin(Restaurant, Restaurant.id == Coupon.restaurant_id)
+        .where(Coupon.restaurant_id.is_(None) | listed)
+        .where(Coupon.is_active.is_(True))
+        .where(Coupon.valid_from.is_(None) | (Coupon.valid_from <= now))
+        .where(Coupon.valid_until.is_(None) | (Coupon.valid_until >= now))
+        .order_by(Coupon.restaurant_id.is_not(None), Coupon.created_at.desc())
+    )
+    return [(c, r) for c, r in (await db.execute(q)).all()]
 
 
 async def by_code(db: AsyncSession, code: str) -> Coupon | None:

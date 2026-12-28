@@ -16,6 +16,9 @@ class Banner(Base):
     icon_name: Mapped[str] = mapped_column(server_default="local_offer")
     background_color: Mapped[str] = mapped_column(server_default="#800020")
     image_url: Mapped[str | None]
+    # 0014: what a tap opens; both null = display-only.
+    link_type: Mapped[str | None]
+    link_value: Mapped[str | None]
     sort_order: Mapped[int] = mapped_column(server_default=text("0"))
     is_active: Mapped[bool] = mapped_column(server_default=text("true"))
     created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

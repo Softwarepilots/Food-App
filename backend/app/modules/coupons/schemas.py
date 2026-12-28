@@ -31,6 +31,20 @@ class CouponOut(BaseModel):
     restaurant_id: UUID | None  # null = platform coupon (any restaurant)
 
 
+class OfferRestaurantOut(BaseModel):
+    """#121: the restaurant an offer belongs to, enough for the Offers card to open it."""
+
+    id: UUID
+    name: str
+    image_url: str | None
+
+
+class OfferOut(CouponOut):
+    """#121: a live coupon for the customer's Offers screen; restaurant null = any restaurant."""
+
+    restaurant: OfferRestaurantOut | None
+
+
 class CouponCreateIn(BaseModel):
     """Admin: create a coupon (A6). Also the owner's offer (#100), forced to their restaurant."""
 

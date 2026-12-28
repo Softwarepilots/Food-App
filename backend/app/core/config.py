@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     razorpay_key_secret: SecretStr | None = None
     razorpay_webhook_secret: SecretStr | None = None
 
+    # Google Geocoding API (#122: map point -> address name, Swiggy-like accuracy). Server-only;
+    # unset = #122 says `not_configured` and the apps use OpenStreetMap as before.
+    google_maps_api_key: SecretStr | None = None
+
     # Flat delivery fee (INR) added to every order by POST /orders/ (#24).
     delivery_fee: Decimal = Decimal("30.00")
 

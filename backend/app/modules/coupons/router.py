@@ -35,6 +35,13 @@ async def active_coupons(
     return ok([CouponOut.model_validate(c) for c in rows])
 
 
+@router.get("/coupons/offers/")
+async def live_offers(_: User = Depends(customer_only), db: AsyncSession = Depends(get_db)):
+    """#121: Home → Offers. Every live coupon: Garuda-wide ones, then each listed
+    restaurant's own offers with that restaurant's id, name and photo."""
+    return ok(await service.live_offers(db))
+
+
 @router.post("/coupons/validate/")
 async def validate_coupon(
     body: CouponValidateIn, _: User = Depends(customer_only), db: AsyncSession = Depends(get_db)
