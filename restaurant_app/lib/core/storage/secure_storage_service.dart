@@ -14,7 +14,7 @@ class SecureStorageService {
       : _cache = cache,
         _storage = storage ??
             const FlutterSecureStorage(
-              aOptions: AndroidOptions(encryptedSharedPreferences: true),
+              aOptions: AndroidOptions(encryptedSharedPreferences: true, resetOnError: true),
             );
 
   Future<void> saveTokens({required String accessToken, required String refreshToken}) async {

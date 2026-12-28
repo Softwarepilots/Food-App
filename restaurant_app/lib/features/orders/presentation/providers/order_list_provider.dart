@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:equatable/equatable.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
@@ -97,9 +96,10 @@ class OrderListNotifier extends Notifier<OrderListState> {
         .map((o) => o.id)
         .toSet();
     final previous = _lastSeenPlacedIds;
-    if (previous != null && placedIds.difference(previous).isNotEmpty) {
-      SystemSound.play(SystemSoundType.alert);
-    }
+    final arrived = previous == null ? const <String>{} : placedIds.difference(previous);
+    // The Garuda eagle (Android plays nothing for SystemSoundType.alert); one sound even
+    // when several orders land in the same poll.
+    if (arrived.isNotEmpty) _playSound(arrived.first, OrderSound.newOrder);
     _lastSeenPlacedIds = placedIds;
   }
 
@@ -120,12 +120,12 @@ class OrderListNotifier extends Notifier<OrderListState> {
   }
 
   /// Settings → New order sound switches these off too.
-  void _playSound(String orderId, OrderSound sound) {
+  void _playSound(String orderId, OrderSound sound, {bool ring = true}) {
     if (!(ref.read(partnerSettingsProvider).valueOrNull?.newOrderSound ??
         true)) {
       return;
     }
-    unawaited(ref.read(orderSoundsProvider).play(orderId, sound));
+    unawaited(ref.read(orderSoundsProvider).play(orderId, sound, ring: ring));
   }
 
   Future<void> advanceStatus(
@@ -153,7 +153,8 @@ class OrderListNotifier extends Notifier<OrderListState> {
     if (newStatus == OrderStatus.accepted) {
       _playSound(orderId, OrderSound.accepted);
     } else if (newStatus == OrderStatus.cancelled) {
-      _playSound(orderId, OrderSound.cancelled);
+      // The owner's own reject: once, not the 30 s ring.
+      _playSound(orderId, OrderSound.cancelled, ring: false);
     }
   }
 }

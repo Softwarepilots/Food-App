@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failure.dart';
+import '../../../../core/providers/order_sounds.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/formatters.dart';
@@ -68,7 +69,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       return;
     }
     if (!mounted) return;
+    final sounds = ref.read(orderSoundsProvider);
     final accepted = await showNewOrderRequest(context, order);
+    // Answered (or closed): the 60 s new-order ring stops.
+    unawaited(sounds.stop(order.id));
     alerts.closed(order.id);
     if (!mounted) return;
     if (accepted) {
