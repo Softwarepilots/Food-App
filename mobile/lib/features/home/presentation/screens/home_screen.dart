@@ -12,11 +12,14 @@ import '../../../../core/widgets/loading_indicator.dart';
 import '../../../restaurants/presentation/providers/restaurant_list_provider.dart';
 import '../../../restaurants/presentation/providers/restaurant_repository_provider.dart';
 import '../../../restaurants/presentation/widgets/restaurant_card.dart';
+import '../../../restaurants/presentation/widgets/restaurant_filters_sheet.dart';
+import '../../../restaurants/presentation/widgets/restaurant_sort_sheet.dart';
 import '../providers/banner_repository_provider.dart';
 import '../providers/delivery_location_provider.dart';
 import '../../data/models/banner_model.dart';
 import '../widgets/category_chip_list.dart';
 import '../widgets/delivery_location_sheet.dart';
+import '../widgets/home_filter_bar.dart';
 import '../widgets/home_header.dart';
 import '../widgets/promo_banner_carousel.dart';
 import '../widgets/quick_action_row.dart';
@@ -30,6 +33,51 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  /// Reorders the loaded restaurants on the phone (#13 has no sort parameter).
+  RestaurantSort _sort = RestaurantSort.relevance;
+
+  void _updateFilters(RestaurantListFilters next) =>
+      ref.read(restaurantListProvider.notifier).updateFilters(next);
+
+  /// The search bar's filter icon and the Filters chip: the sheet opens here on Home and
+  /// filters Home's own lists ('' clears the veg filter: copyWith keeps a null).
+  Future<void> _openFilters() async {
+    final filters = ref.read(restaurantListProvider).filters;
+    final vegFilter = filters.vegFilter;
+    final choice = await showRestaurantFiltersSheet(
+      context,
+      RestaurantFilterChoice(
+        vegFilter: vegFilter == null || vegFilter.isEmpty ? null : vegFilter,
+        onlyOpen: filters.onlyOpen,
+        sort: _sort,
+      ),
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _sort = choice.sort);
+    _updateFilters(
+      ref
+          .read(restaurantListProvider)
+          .filters
+          .copyWith(
+            vegFilter: choice.vegFilter ?? '',
+            onlyOpen: choice.onlyOpen,
+          ),
+    );
+  }
+
+  bool _hasFilters(RestaurantListFilters f) =>
+      (f.vegFilter?.isNotEmpty ?? false) || f.onlyOpen;
+
+  void _clearFilters() {
+    setState(() => _sort = RestaurantSort.relevance);
+    _updateFilters(
+      ref
+          .read(restaurantListProvider)
+          .filters
+          .copyWith(vegFilter: '', onlyOpen: false),
+    );
+  }
+
   /// The pill's text: the area or address name, "Locating…" while the first GPS fix is
   /// on its way, and "Set location" when there is neither.
   String _locationLabel(DeliveryLocationState location) {
@@ -93,11 +141,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   onLocationTap: () => showDeliveryLocationSheet(context),
                   onNotificationsTap: () => _comingSoon('No new notifications'),
                   onSearchTap: () => context.push(RoutePaths.restaurants),
-                  // Search with the Filters sheet already open.
-                  onFilterTap: () => context.push(
-                    RoutePaths.restaurants,
-                    extra: const {'openFilters': true},
-                  ),
+                  onFilterTap: _openFilters,
                 ),
               ),
               // Room for the search bar that overhangs the header's bottom edge.
@@ -133,6 +177,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: Padding(
                   padding: const EdgeInsets.only(top: 20),
                   child: PromoBannerCarousel(onBannerTap: _openBanner),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: HomeFilterBar(
+                  vegFilter: listState.filters.vegFilter,
+                  onlyOpen: listState.filters.onlyOpen,
+                  sort: _sort,
+                  onFilters: _openFilters,
+                  onOnlyOpen: (value) => _updateFilters(
+                    listState.filters.copyWith(onlyOpen: value),
+                  ),
+                  onVeg: (value) => _updateFilters(
+                    listState.filters.copyWith(vegFilter: value ?? ''),
+                  ),
                 ),
               ),
               SliverToBoxAdapter(
@@ -179,17 +237,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     }
     if (state.restaurants.isEmpty) {
-      return const SliverToBoxAdapter(
+      final filtered = _hasFilters(state.filters);
+      return SliverToBoxAdapter(
         child: Padding(
-          padding: EdgeInsets.all(32),
+          padding: const EdgeInsets.all(32),
           child: EmptyView(
-            title: 'No restaurants found near you yet.',
+            title: filtered
+                ? 'No restaurants match these filters.'
+                : 'No restaurants found near you yet.',
             icon: Icons.storefront_outlined,
+            action: filtered
+                ? TextButton(
+                    onPressed: _clearFilters,
+                    child: const Text('Clear filters'),
+                  )
+                : null,
           ),
         ),
       );
     }
-    final restaurants = state.restaurants.take(8).toList();
+    final restaurants = _sort.apply(state.restaurants).take(8).toList();
     return SliverToBoxAdapter(
       child: SizedBox(
         height: 172,
@@ -215,7 +282,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildRestaurantsSliver(RestaurantListState state, WidgetRef ref) {
-    final restaurants = state.restaurants;
+    final restaurants = _sort.apply(state.restaurants);
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       sliver: SliverList.separated(
