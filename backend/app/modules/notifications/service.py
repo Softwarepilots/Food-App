@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import NotFound
 from app.core.responses import Page
 from app.modules.auth.models import User
+from app.modules.notifications import push
 from app.modules.notifications import repository as repo
 from app.modules.notifications.models import Notification
-from app.modules.notifications.schemas import NotificationOut, ReadAllOut, UnreadCountOut
+from app.modules.notifications.schemas import DeviceIn, NotificationOut, ReadAllOut, UnreadCountOut
 
 
 def _out(n: Notification) -> NotificationOut:
@@ -38,19 +39,26 @@ def add_notifications(
 ) -> None:
     """Adds one row per user to the session; never commits. The caller's commit writes them
     together with the change they're about, so a rolled-back action leaves no notification.
-    No user ids: nothing is added."""
-    # ponytail: in-app only. FCM push (user_device_tokens) isn't wired yet; send it after commit.
+    No user ids: nothing is added. Each row is also pushed to the user's phones once that
+    commit happens (push.queue)."""
+    user_ids = tuple(user_ids)
     db.add_all(
         Notification(
             user_id=uid, title=title, body=body, notification_type=notification_type, data=data or {}
         )
         for uid in user_ids
     )
+    pushed = {k: str(v) for k, v in (data or {}).items()}
+    push.queue(db, push.Push(user_ids, title, body, notification_type, pushed))
 
 
 async def notify_order_available(db: AsyncSession, order_id: UUID) -> None:
     """Order is ready_for_pickup (#30): tell every online, verified rider (one INSERT ... SELECT)."""
-    await repo.insert_for_online_riders(db, order_id, "New order available", "order_available")
+    title, kind = "New order available", "order_available"
+    rows = await repo.insert_for_online_riders(db, order_id, title, kind)
+    if rows:  # same body for every rider: the restaurant's name and the order's rider pay
+        ids = tuple(uid for uid, _ in rows)
+        push.queue(db, push.Push(ids, title, rows[0][1], kind, {"order_id": str(order_id)}))
 
 
 def notify_delivery_completed(db: AsyncSession, rider_id: UUID, order_id: UUID, fee: Decimal) -> None:
@@ -230,3 +238,10 @@ async def mark_all_read(db: AsyncSession, user: User) -> ReadAllOut:
     updated = await repo.mark_all_read(db, user.id, datetime.now(UTC))
     await db.commit()
     return ReadAllOut(updated=updated)
+
+
+# ---------- push devices ----------
+async def register_device(db: AsyncSession, user: User, body: DeviceIn) -> None:
+    """#123: the app sends its FCM token after every sign-in and app start (tokens can change)."""
+    await repo.upsert_device(db, user.id, body.token, body.platform)
+    await db.commit()

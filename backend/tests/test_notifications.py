@@ -13,6 +13,7 @@ from app.modules.notifications.models import Notification
 class _FakeDb:
     def __init__(self):
         self.added: list = []
+        self.info: dict = {}
 
     def add_all(self, objs):
         self.added.extend(objs)

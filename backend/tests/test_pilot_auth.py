@@ -20,6 +20,7 @@ class _FakeDb:
 
     def __init__(self):
         self.added: list = []
+        self.info: dict = {}  # where push.queue parks pushes until commit
 
     def add(self, obj):
         self.added.append(obj)

@@ -4,13 +4,23 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user, get_db
+from app.core.rate_limit import limit_by_ip
 from app.core.responses import Page, ok, page_meta, page_params
 from app.modules.auth.models import User
 from app.modules.notifications import service
+from app.modules.notifications.schemas import DeviceIn
 
 router = APIRouter(tags=["notifications"])
 
-# TODO: POST /notifications/devices/  register an FCM token (user_device_tokens)
+
+@router.post("/notifications/devices/", dependencies=[Depends(limit_by_ip("push-device", 60, 3600))])
+async def register_device(
+    body: DeviceIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    """#123: save this phone's FCM token for push. Signing out deletes the token on the phone,
+    so FCM rejects it next time and the server marks it inactive."""
+    await service.register_device(db, user, body)
+    return ok(None)
 
 
 @router.get("/notifications/")

@@ -9,7 +9,7 @@ log = logging.getLogger(__name__)
 
 
 async def send_push(ctx: dict, user_id: str, title: str, body: str, data: dict | None = None) -> None:
-    # ponytail: FCM not wired yet. Read user_device_tokens, call FCM HTTP v1, deactivate dead tokens.
+    # ponytail: unused. Push is sent by modules/notifications/push.py after each commit.
     log.info("push to %s: %s", user_id, title)
 
 

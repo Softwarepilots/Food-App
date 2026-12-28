@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class NotificationOut(BaseModel):
@@ -24,3 +24,10 @@ class UnreadCountOut(BaseModel):
 
 class ReadAllOut(BaseModel):
     updated: int
+
+
+class DeviceIn(BaseModel):
+    """#123. `platform` matches the user_device_tokens CHECK."""
+
+    token: str = Field(min_length=20, max_length=4096)
+    platform: Literal["android", "ios", "web"]

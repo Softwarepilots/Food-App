@@ -15,6 +15,7 @@ from app.modules.auth.models import User
 from app.modules.billing import service as billing_service
 from app.modules.coupons import service as coupons_service
 from app.modules.menu import repository as menu_repo
+from app.modules.notifications import push
 from app.modules.notifications import service as notifications
 from app.modules.orders import billing
 from app.modules.orders import repository as repo
@@ -386,8 +387,11 @@ async def place_order(db: AsyncSession, customer: User, body: OrderCreateIn) -> 
     return await order_out(db, order_id, "customer"), True
 
 
-async def publish_status(order_id: UUID, status: str) -> None:
+async def publish_status(order_id: UUID, status: str, *, tell_customer: bool = True) -> None:
     # Call after commit, never before: watchers must not see an uncommitted status.
+    # Also pushes the news to the customer's phone (skipped for the customer's own cancel).
+    if tell_customer:
+        push.order_status_to_customer(order_id, status)
     try:
         await publish_order_event(order_id, {"type": "status", "status": status})
     except Exception:  # Redis down: the change is saved; apps still see it on their next poll.
@@ -443,7 +447,7 @@ async def cancel_by_customer(
     # ponytail: no payment_refunds row yet — cancelling a paid online order doesn't refund it
     # (Razorpay refunds are a follow-up; most cancellations happen before payment anyway).
     await db.commit()
-    await publish_status(order_id, "cancelled")
+    await publish_status(order_id, "cancelled", tell_customer=False)
     return await customer_order(db, customer, order_id)
 
 
