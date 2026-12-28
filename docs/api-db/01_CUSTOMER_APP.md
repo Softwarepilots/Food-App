@@ -128,7 +128,8 @@ Home `/home`, Orders `/orders`, Cart `/cart` (badge = the cart's total quantity,
 | 19 | Loading | Skeleton or spinner for the list; the category row loads separately |
 | 20 | Success | Cards render; the heart stays flipped |
 | 21 | Sequence | `App→API: GET /restaurants/categories/` ∥ `GET /restaurants/` · `API→DB: SELECT … restaurant_is_open_now(r)` · `API→App: page` · `User→heart` · `App→API: POST favorite` · `API→DB: INSERT favorites ON CONFLICT DO NOTHING` |
-| 22 | Recommendations | Send `lat/lng/city` from a real location picker (the pill is fake). Give Home its own filter state, separate from Restaurant List (N21). Wire up or remove the stub buttons (bell, Offers). |
+| 22 | Recommendations | Send `lat/lng/city` from a real location picker (the pill is fake). Wire up or remove the stub bell. |
+| 23 | Dec 2026 update | Home and Restaurant List now keep separate filter state (`restaurantListProvider` vs `restaurantSearchProvider`; a heart changed in either shows in both). The search bar's filter icon opens Restaurant List with a **Filters** sheet (Veg/Non-veg, Open now, Sort), also on a "Filters" chip there. **Offers** opens the Offers screen (`/offers`, #121: every live coupon, copy the code, a restaurant's offer opens that restaurant). A banner with a link (migration 0014) opens a restaurant, a category's Restaurant List or Offers. |
 
 ---
 

@@ -132,6 +132,7 @@ R = restaurant, D = rider, A = admin.
 | 10 | POST | `/auth/addresses/` | `{ label, address_line1, address_line2?, city, state, pincode, latitude?, longitude?, is_default? }` | `Address` |
 | 11 | PATCH | `/auth/addresses/{id}/` | `{ "is_default": true }` (the app sends only this) | `Address` |
 | 12 | DELETE | `/auth/addresses/{id}/` | — | `null` |
+| 122 | GET | `/auth/addresses/geocode/?lat=&lng=` | — | `{ title, house_number, area, city, state, pincode }` or `null` (nothing there). Customer only. Google Geocoding API on the server (`GOOGLE_MAPS_API_KEY`), cached in Redis per ~11 m cell for 30 days; `title` = neighbourhood / sublocality / village, else the road. No key → 503 `not_configured`, Google failing → 502 `upstream_error`: the customer app then asks OpenStreetMap Nominatim directly. 120 per hour per IP |
 
 `Address` = `{ id, label: home|work|other, address_line1, address_line2, city, state, pincode, latitude, longitude, is_default }`
 
@@ -331,19 +332,20 @@ A dish with sizes needs a `variant_id`. `payment_method: "online"` is accepted a
 | # | Method | Endpoint | App | Request | Response `data` |
 |---|---|---|---|---|---|
 | 53 | GET | `/coupons/` | C | `?restaurant_id` (optional, the cart's restaurant) | `Coupon[]` (active and currently valid only; Checkout's "Apply coupon" list): platform coupons, plus that restaurant's own offers (#100) when `restaurant_id` is sent |
+| 121 | GET | `/coupons/offers/` | C | — | `Offer[]`: Home → Offers. Every active, currently valid coupon: platform ones first, then the offers of listed (approved, active) restaurants, newest first. `Offer` = `Coupon` + `restaurant: { id, name, image_url }` (`null` for a platform coupon; `image_url` = the restaurant's cover photo). Not cached by the app |
 | 54 | POST | `/coupons/validate/` | C | `{ "code", "subtotal", "restaurant_id"? }` | `{ coupon: Coupon, discount_amount }` (decimal string) — previews the discount, doesn't consume usage. A restaurant's own coupon without `restaurant_id`, or for another restaurant → 400 `validation_error`, `details.code: ["This coupon isn't valid for this restaurant."]` |
 | 55 | GET | `/coupons/admin/all/` | A | `?page` | `Coupon[]` + `meta` (every coupon) |
 | 56 | POST | `/coupons/admin/` | A | `{ code, description?, discount_type: "percentage"\|"flat", discount_value, max_discount_amount?, min_order_value?, usage_limit?, valid_from?, valid_until? }` | `Coupon` |
 | 57 | PATCH | `/coupons/admin/{id}/` | A | any subset of the create fields, plus `is_active` | `Coupon` |
 | 58 | GET | `/banners/` | C | — | `Banner[]` (active only, in `sort_order`; Home screen carousel) |
 | 59 | GET | `/banners/admin/all/` | A | `?page` | `Banner[]` + `meta` |
-| 60 | POST | `/banners/admin/` | A | `{ title, subtitle?, icon_name?, background_color?, image_url?, sort_order? }` | `Banner` |
-| 61 | PATCH | `/banners/admin/{id}/` | A | any subset of the create fields, plus `is_active` | `Banner` |
+| 60 | POST | `/banners/admin/` | A | `{ title, subtitle?, icon_name?, background_color?, image_url?, sort_order?, link_type?, link_value? }` | `Banner`. A bad link → 400 `details.link_value` (see `Banner`) |
+| 61 | PATCH | `/banners/admin/{id}/` | A | any subset of the create fields, plus `is_active`. `link_type`/`link_value` go together: sending either replaces the link (`link_type: null` removes it) | `Banner` |
 | 62 | DELETE | `/banners/admin/{id}/` | A | — | `null` |
 | 65 | POST | `/banners/admin/image/` | A | multipart `file` (PNG/JPEG/WEBP/GIF, ≤5 MB) | `{ url }` — uploads to Supabase Storage (`banners` bucket, public); paste the returned `url` into #60/#61's `image_url` |
 
 `Coupon` = `{ id, code, description, discount_type, discount_value, max_discount_amount, min_order_value, usage_limit, times_used, valid_from, valid_until, is_active, created_at, restaurant_id }`. `restaurant_id` `null` = a platform coupon (admin-made, any restaurant); set = a restaurant's own offer (#100), valid only on that restaurant's orders (#24, #54). Codes are unique across both. A percentage coupon's discount is capped by `max_discount_amount` (if set) and by the subtotal; a flat coupon is capped by the subtotal. Applying one at order placement (#24) locks the row (`FOR UPDATE`) and increments `times_used`, so two concurrent orders can't both slip past `usage_limit`.
-`Banner` = `{ id, title, subtitle, icon_name, background_color, image_url, sort_order, is_active, created_at }`. `icon_name` is one of a fixed set of Material icon names the apps already ship (`local_offer`, `delivery_dining`, `local_shipping_outlined`, `storefront_outlined`, `restaurant_menu`, `discount`, `celebration`, `fastfood`), mapped to an `IconData` client-side — never a free-form asset path. `image_url` is optional: when set, the apps render it instead of the icon tile (e.g. via #65's upload).
+`Banner` = `{ id, title, subtitle, icon_name, background_color, image_url, sort_order, is_active, created_at }`. `icon_name` is one of a fixed set of Material icon names the apps already ship (`local_offer`, `delivery_dining`, `local_shipping_outlined`, `storefront_outlined`, `restaurant_menu`, `discount`, `celebration`, `fastfood`), mapped to an `IconData` client-side — never a free-form asset path. `image_url` is optional: when set, the apps render it instead of the icon tile (e.g. via #65's upload). `link_type`/`link_value` (migration 0014) say what a tap opens in the customer app: `restaurant` (value = a restaurant id; must be approved and active when saved), `category` (value = a Home category slug that exists), `offers` (the Offers screen, #121; value always `null`), or both `null` = display-only. Audited with the other banner fields.
 
 ### 2.12 Notifications (any signed-in user)
 
@@ -398,6 +400,8 @@ Posted by **#43 deliver**, in the same transaction: restaurant `earning` = `coal
 | 118 | GET | `/wallet/admin/statements/export/` | admin | `?status=unpaid\|paid\|all` (default `unpaid`) `&party=` (default `all`) | **`text/csv`**, not the envelope; `Content-Disposition: attachment; filename="garuda-statements-<YYYY-MM-DD>.csv"`. Columns: `statement_id, week_ending, party, name, amount, upi_id, account_holder_name, account_number, ifsc_code, bank_name, paid_at, reference`. Any cell starting with `=` `+` `-` `@` (or tab/CR) gets a leading `'` |
 | 119 | GET / **PUT** | `/restaurants/{id}/upi/` | restaurant_owner | PUT `{ upi_id: string\|null }` (blank = null) | `{ upi_id\|null }`. Bad ID → 400 `details.upi_id`. Another owner's id → 404. #103/#104 unchanged |
 | 120 | **PUT** | `/delivery/partners/me/upi/` | delivery_partner | `{ upi_id: string\|null }` | `{ upi_id\|null }` (#37 returns it too). No profile → 404. Editable after verification (unlike #60) |
+| 121 | GET | `/coupons/offers/` | customer | — | Home → Offers: every live coupon with its restaurant (see §2.10) |
+| 122 | GET | `/auth/addresses/geocode/` | customer | `?lat&lng` | The address at a map point via Google (see §2.2) |
 
 UPI ID rule (API and DB CHECK): `^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$`, e.g. `kitchen@okaxis`.
 
@@ -457,7 +461,7 @@ What each table is, who writes it, and which endpoints touch it.
 | `restaurant_today_stats` (view) | Partner dashboard figures | — | 33 |
 | `admin_dashboard_stats` (view) | The admin figures, plus all-time delivered revenue and commission (0011: `coalesce(orders.commission_amount, subtotal × rate)`) | — | 44 |
 | `admin_audit_logs` | Admin actions, with before/after values | 46, 47, 49, 51, 56, 57, 60, 61, 62, 63 | none today |
-| `banners` | Admin-managed home-screen promo carousel | 60, 61, 62 | 58, 59 |
+| `banners` | Admin-managed home-screen promo carousel; `link_type`/`link_value` (0014) = what a tap opens | 60, 61, 62 | 58, 59 |
 | `notifications`, `user_device_tokens` | In-app and push notifications | `notifications`: 30 (ready_for_pickup), 43, 51, 66 (I); 96, 97 (`read_at`). `user_device_tokens`: none (push not wired) | 94, 95 |
 
 ### 3.1 Triggers and what they do automatically
@@ -601,6 +605,8 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 112 | GET statement | payout_statements R ⋈ restaurants R (owner) · wallet_entries R |
 | 119 | GET/PUT restaurant UPI | restaurants R (owner) U (`upi_id`) |
 | 120 | PUT rider UPI | delivery_partners U (`upi_id`) |
+| 121 | GET live offers | coupons R, restaurants R |
+| 122 | GET reverse geocode | none (Google + Redis cache) |
 | 94/95 | GET notifications / unread count | notifications R |
 | 96/97 | POST read / read all | notifications U (`read_at`) |
 | P1/P2 | GET shifts | shifts R · shift_bookings R |

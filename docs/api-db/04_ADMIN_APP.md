@@ -226,7 +226,7 @@ Dashboard, Orders, Restaurants, Food Menus (A12), Delivery Partners, Customers, 
 |---|---|---|
 | 1 | Screen | BannersScreen, `/banners` |
 | 2 | Purpose | Manage the promo banners shown in the customer app's Home carousel |
-| 3 | Layout | AppBar with "New banner". A table: Preview (image if set, else icon+colour tile), Title, Subtitle, Sort order, Active, Actions (edit, delete). A create/edit dialog with an "Upload image" button and a pasteable Image URL field, both with a live preview. |
+| 3 | Layout | AppBar with "New banner". A table: Preview (image if set, else icon+colour tile), Title, Subtitle, Sort order, Active, Actions (edit, delete). A create/edit dialog with an "Upload image" button and a pasteable Image URL field, both with a live preview. **When tapped, open** (migration 0014): Nothing / A restaurant (approved and active, from #45) / A category (from #88) / Offers screen; each card shows "Opens: …". |
 | 4 | User actions | Create; edit any field; upload or paste a banner image; toggle active; delete |
 | 5–6 | API | **GET** `/banners/admin/all/?page=` (#59) · **POST** `/banners/admin/` (#60) · **PATCH** `/banners/admin/{id}/` (#61) · **DELETE** `/banners/admin/{id}/` (#62) · **POST** `/banners/admin/image/` (#65, multipart) |
 | 7 | Request | #60/#61: `{title, subtitle?, icon_name?, background_color?, image_url?, sort_order?, is_active?}`. #65: multipart `file` (PNG/JPEG/WEBP/GIF, ≤5 MB) |
