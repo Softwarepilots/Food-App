@@ -96,7 +96,9 @@ class OrderListNotifier extends Notifier<OrderListState> {
         .map((o) => o.id)
         .toSet();
     final previous = _lastSeenPlacedIds;
-    final arrived = previous == null ? const <String>{} : placedIds.difference(previous);
+    final arrived = previous == null
+        ? const <String>{}
+        : placedIds.difference(previous);
     // The Garuda eagle (Android plays nothing for SystemSoundType.alert); one sound even
     // when several orders land in the same poll.
     if (arrived.isNotEmpty) _playSound(arrived.first, OrderSound.newOrder);
@@ -151,7 +153,9 @@ class OrderListNotifier extends Notifier<OrderListState> {
       ],
     );
     if (newStatus == OrderStatus.accepted) {
-      _playSound(orderId, OrderSound.accepted);
+      // The owner's own accept is silent: it ends the new-order ring (also stopped by the
+      // dashboard when the request closes), the eagle doesn't play again.
+      unawaited(ref.read(orderSoundsProvider).stop(orderId));
     } else if (newStatus == OrderStatus.cancelled) {
       // The owner's own reject: once, not the 30 s ring.
       _playSound(orderId, OrderSound.cancelled, ring: false);

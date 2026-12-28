@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// The order sounds, files in `assets/sounds/` (audio supplied by the Garuda team).
@@ -28,8 +29,8 @@ enum OrderSound {
 /// Plays an order sound with a buzz. Same file in the customer, Partner and Pilot apps.
 /// Each order plays each sound at most once per app session, so a status seen by two
 /// screens (a list poll and the detail poll) doesn't play twice. A new sound replaces
-/// the one playing. Sound only plays while the app is open: with the app closed it needs
-/// push (not wired).
+/// the one playing. Sound only plays while the app is on screen: in the background or
+/// closed, the push plays it (core/push/push_notifications.dart).
 class OrderSounds {
   AudioPlayer? _player;
   Timer? _ringTimer;
@@ -40,6 +41,10 @@ class OrderSounds {
   /// [ring] false plays a ringing sound just once (the user's own cancel).
   Future<void> play(String orderId, OrderSound sound, {bool ring = true}) async {
     if (!_played.add('$orderId:${sound.name}')) return;
+    // In the background the push (core/push/) already plays this sound: playing it here
+    // too would sound twice. Still marked played, so opening the app doesn't replay it.
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
     await HapticFeedback.mediumImpact();
     final ringFor = ring ? sound.ringFor : null;
     _ringTimer?.cancel();

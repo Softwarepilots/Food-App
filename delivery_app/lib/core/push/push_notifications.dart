@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -71,6 +72,7 @@ class PushNotifications {
   final Ref _ref;
   final _local = FlutterLocalNotificationsPlugin();
   final List<StreamSubscription<dynamic>> _subs = [];
+  AppLifecycleListener? _lifecycle;
   bool _started = false;
 
   static bool get _supported =>
@@ -94,6 +96,10 @@ class PushNotifications {
     for (final channel in PushChannels.all) {
       await android?.createNotificationChannel(channel);
     }
+    // Opening the app clears its pushes from the tray, which also stops a push sound that
+    // is still playing: from here on the app plays (and stops) the sounds itself.
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_clearTray()));
+    unawaited(_clearTray());
     final messaging = FirebaseMessaging.instance;
     _subs
       ..add(FirebaseMessaging.onMessage.listen(_onForeground))
@@ -163,6 +169,12 @@ class PushNotifications {
     } catch (_) {}
   }
 
+  Future<void> _clearTray() async {
+    try {
+      await _local.cancelAll();
+    } catch (_) {}
+  }
+
   static Map<String, dynamic> _decode(String? payload) {
     if (payload == null || payload.isEmpty) return const {};
     try {
@@ -180,6 +192,7 @@ class PushNotifications {
   }
 
   void dispose() {
+    _lifecycle?.dispose();
     for (final s in _subs) {
       s.cancel();
     }
