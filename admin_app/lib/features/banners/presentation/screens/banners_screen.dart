@@ -12,6 +12,7 @@ import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../data/models/banner_model.dart';
+import '../../../home_categories/presentation/providers/home_category_provider.dart';
 import '../providers/banner_admin_provider.dart';
 
 class BannersScreen extends ConsumerStatefulWidget {
@@ -251,6 +252,13 @@ class _BannerCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (banner.linkType != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Opens: ${_linkLabels[banner.linkType] ?? banner.linkType}',
+                    style: AppTextStyles.caption.copyWith(color: AppColors.primary),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -315,6 +323,8 @@ class _BannerFormState extends ConsumerState<_BannerForm> {
   late final TextEditingController _imageUrl;
   late String _iconName;
   late Color _color;
+  String? _linkType;
+  String? _linkValue;
   bool _uploading = false;
   bool _submitting = false;
 
@@ -340,6 +350,8 @@ class _BannerFormState extends ConsumerState<_BannerForm> {
     _imageUrl.addListener(() => setState(() {}));
     _iconName = b?.iconName ?? 'local_offer';
     _color = b?.color ?? AppColors.primary;
+    _linkType = b?.linkType;
+    _linkValue = b?.linkValue;
   }
 
   @override
@@ -392,6 +404,9 @@ class _BannerFormState extends ConsumerState<_BannerForm> {
         'background_color': _hexColor,
         'image_url': _imageUrl.text.trim().isEmpty ? null : _imageUrl.text.trim(),
         'sort_order': int.tryParse(_sortOrder.text.trim()) ?? 0,
+        // Sent every time: null takes the link off (migration 0014).
+        'link_type': _linkType,
+        'link_value': _linkType == 'offers' ? null : _linkValue,
       };
 
   Future<void> _submit() async {
@@ -414,6 +429,8 @@ class _BannerFormState extends ConsumerState<_BannerForm> {
       setState(() {
         _iconName = 'local_offer';
         _color = AppColors.primary;
+        _linkType = null;
+        _linkValue = null;
       });
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -514,6 +531,17 @@ class _BannerFormState extends ConsumerState<_BannerForm> {
             const SizedBox(height: 8),
             AppNetworkImage(url: _imageUrl.text.trim(), width: double.infinity, height: 100, borderRadius: BorderRadius.circular(12)),
           ],
+          const SizedBox(height: 16),
+          Text('When tapped, open', style: AppTextStyles.bodyMedium),
+          const SizedBox(height: 8),
+          _LinkPicker(
+            linkType: _linkType,
+            linkValue: _linkValue,
+            onChanged: (type, value) => setState(() {
+              _linkType = type;
+              _linkValue = value;
+            }),
+          ),
           const SizedBox(height: 24),
           if (widget.onInlineSubmit != null)
             SizedBox(
@@ -588,6 +616,85 @@ class _ColorChoice extends StatelessWidget {
         ),
         child: selected ? const Icon(Icons.check, color: Colors.white, size: 16) : null,
       ),
+    );
+  }
+}
+
+const Map<String, String> _linkLabels = {
+  'restaurant': 'a restaurant',
+  'category': 'a category',
+  'offers': 'the Offers screen',
+};
+
+/// "When tapped, open": nothing, a live restaurant, a Home category or the customer
+/// app's Offers screen. The server re-checks the restaurant / category on save.
+class _LinkPicker extends ConsumerWidget {
+  final String? linkType;
+  final String? linkValue;
+  final void Function(String? type, String? value) onChanged;
+
+  const _LinkPicker({required this.linkType, required this.linkValue, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Wrap(
+      spacing: 16,
+      runSpacing: 16,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        SizedBox(
+          width: 240,
+          child: DropdownButtonFormField<String?>(
+            initialValue: linkType,
+            decoration: const InputDecoration(labelText: 'Opens'),
+            items: const [
+              DropdownMenuItem(value: null, child: Text('Nothing (display only)')),
+              DropdownMenuItem(value: 'restaurant', child: Text('A restaurant')),
+              DropdownMenuItem(value: 'category', child: Text('A category')),
+              DropdownMenuItem(value: 'offers', child: Text('Offers screen')),
+            ],
+            onChanged: (type) => onChanged(type, null),
+          ),
+        ),
+        if (linkType == 'restaurant') SizedBox(width: 320, child: _restaurantField(ref)),
+        if (linkType == 'category') SizedBox(width: 320, child: _categoryField(ref)),
+      ],
+    );
+  }
+
+  Widget _restaurantField(WidgetRef ref) {
+    final async = ref.watch(bannerLinkRestaurantsProvider);
+    final restaurants = async.valueOrNull ?? const [];
+    final known = restaurants.any((r) => r.id == linkValue);
+    return DropdownButtonFormField<String>(
+      key: ValueKey('restaurant-${restaurants.length}'),
+      initialValue: known ? linkValue : null,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Restaurant',
+        helperText: async.isLoading ? 'Loading restaurants…' : 'Approved and active only',
+      ),
+      items: [
+        for (final r in restaurants) DropdownMenuItem(value: r.id, child: Text(r.name, overflow: TextOverflow.ellipsis)),
+      ],
+      validator: (v) => v == null ? 'Pick a restaurant' : null,
+      onChanged: (id) => onChanged('restaurant', id),
+    );
+  }
+
+  Widget _categoryField(WidgetRef ref) {
+    final categories = ref.watch(homeCategoryProvider).categories;
+    final known = categories.any((c) => c.slug == linkValue);
+    return DropdownButtonFormField<String>(
+      key: ValueKey('category-${categories.length}'),
+      initialValue: known ? linkValue : null,
+      isExpanded: true,
+      decoration: const InputDecoration(labelText: 'Category'),
+      items: [
+        for (final c in categories) DropdownMenuItem(value: c.slug, child: Text(c.name)),
+      ],
+      validator: (v) => v == null ? 'Pick a category' : null,
+      onChanged: (slug) => onChanged('category', slug),
     );
   }
 }

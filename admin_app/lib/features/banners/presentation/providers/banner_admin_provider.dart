@@ -1,9 +1,12 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/storage/api_cache.dart';
+import '../../../restaurants/data/models/restaurant_admin_model.dart';
+import '../../../restaurants/presentation/providers/restaurant_admin_provider.dart';
 import '../../data/datasources/banner_admin_remote_datasource.dart';
 import '../../data/models/banner_model.dart';
 
@@ -110,3 +113,14 @@ final bannerAdminListProvider =
     NotifierProvider<BannerAdminListNotifier, BannerAdminListState>(
       BannerAdminListNotifier.new,
     );
+
+/// The banner form's "opens a restaurant" choices: only live ones (approved and active),
+/// the same rule the server checks. One page of up to 100 via #45.
+/// ponytail: past 100 restaurants this picker needs paging or a search.
+final bannerLinkRestaurantsProvider = FutureProvider.autoDispose<List<RestaurantAdminModel>>((ref) async {
+  final result = await ref
+      .read(restaurantAdminRemoteDataSourceProvider)
+      .getRestaurants(pageSize: AppConstants.maxPageSize);
+  return result.items.where((r) => r.approvalStatus == 'approved' && r.isActive).toList()
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+});

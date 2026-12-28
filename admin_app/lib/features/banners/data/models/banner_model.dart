@@ -28,6 +28,11 @@ class BannerModel extends Equatable {
   final bool isActive;
   final DateTime createdAt;
 
+  /// What a tap opens in the customer app (migration 0014): `restaurant` ([linkValue] =
+  /// its id), `category` ([linkValue] = its slug) or `offers`. Null = display-only.
+  final String? linkType;
+  final String? linkValue;
+
   const BannerModel({
     required this.id,
     required this.title,
@@ -38,6 +43,8 @@ class BannerModel extends Equatable {
     required this.sortOrder,
     required this.isActive,
     required this.createdAt,
+    this.linkType,
+    this.linkValue,
   });
 
   factory BannerModel.fromJson(Map<String, dynamic> json) => BannerModel(
@@ -50,6 +57,8 @@ class BannerModel extends Equatable {
     sortOrder: json['sort_order'] as int? ?? 0,
     isActive: json['is_active'] as bool? ?? true,
     createdAt: DateTime.parse(json['created_at'] as String),
+    linkType: json['link_type'] as String?,
+    linkValue: json['link_value'] as String?,
   );
 
   Color get color =>
@@ -66,5 +75,7 @@ class BannerModel extends Equatable {
     sortOrder,
     isActive,
     createdAt,
+    linkType,
+    linkValue,
   ];
 }
