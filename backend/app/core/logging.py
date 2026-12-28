@@ -26,3 +26,5 @@ def setup_logging(json_logs: bool) -> None:
     if json_logs:
         handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    # httpx logs every request URL at INFO, and Google's Geocoding key travels in the query string.
+    logging.getLogger("httpx").setLevel(logging.WARNING)

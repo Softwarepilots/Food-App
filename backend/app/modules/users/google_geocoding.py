@@ -4,10 +4,14 @@ OpenStreetMap misses many Karaikal villages (e.g. Keezhakasakudy) and names the 
 place it knows instead; Google has them. The key never leaves the server.
 """
 
+import logging
+
 import httpx
 
 from app.core.config import settings
 from app.core.exceptions import UpstreamError
+
+logger = logging.getLogger(__name__)
 
 _URL = "https://maps.googleapis.com/maps/api/geocode/json"
 
@@ -37,5 +41,12 @@ async def reverse(lat: float, lng: float) -> list[dict]:
         return []
     if resp.status_code >= 400 or status != "OK":
         # REQUEST_DENIED / OVER_QUERY_LIMIT etc.: the app falls back to OpenStreetMap.
+        # Google's reason (never the key) so a wrong key restriction shows up in the logs.
+        logger.warning(
+            "Google geocoding failed: http=%s status=%s error=%s",
+            resp.status_code,
+            status,
+            body.get("error_message"),
+        )
         raise UpstreamError("Couldn't look up this location.")
     return body.get("results", [])
