@@ -357,6 +357,7 @@ In-app notifications from the `notifications` table; every route only sees the c
 | 95 | GET | `/notifications/unread-count/` | all | — | `{ "count": 3 }` |
 | 96 | POST | `/notifications/{id}/read/` | all | — | `Notification` (already read: unchanged). Someone else's or unknown → 404 |
 | 97 | POST | `/notifications/read-all/` | all | — | `{ "updated": 2 }` (how many were unread) |
+| 123 | POST | `/notifications/devices/` | C, R, D | `{ "token": "<FCM registration token>" (20–4096), "platform": "android"\|"ios"\|"web" }` | `null`. Upserts `user_device_tokens` by token: a phone that signs in as someone else moves to them, and is active again. The apps send it after every sign-in and app start, and on FCM token refresh. Sign-out deletes the token on the phone (FCM then rejects it and the server marks it inactive). 60 per hour per IP |
 
 `Notification` = `{ id, title, body, notification_type, data, read_at, created_at, is_read }`.
 Rows are written by the action that causes them, in the same transaction (no row if it rolls back; no recipients is fine):
@@ -377,7 +378,16 @@ Rows are written by the action that causes them, in the same transaction (no row
 | `document_approved` | #56 | the owner | "Document approved" / "Your <FSSAI licence \| PAN card \| GSTIN certificate> was approved." | `{ restaurant_id, document_id }` |
 | `document_rejected` | #57 | the owner | "Document rejected" / "Your <document> was rejected. Reason: <reason>" | `{ restaurant_id, document_id }` |
 
-In-app only: push (FCM, `user_device_tokens`) is not wired.
+**Push (FCM, Dec 2026).** Every row above is also pushed to the user's active `user_device_tokens` once the
+transaction commits (`notifications/push.py`: queued on the session, sent by an `after_commit` hook in a background
+task, dropped on rollback; tokens FCM rejects are marked inactive). The customer app has no in-app list, so customers
+get push only, after each order status change (`orders.service.publish_status`): `order_accepted` "Order accepted",
+`order_ready_for_pickup` "Order packed", `order_out_for_delivery` "On the way", `order_delivered` "Order delivered",
+`order_cancelled` "Order cancelled" (not when the customer cancelled it themselves); `data = { order_id, status }`.
+Every push's `data` also has `type` = the `notification_type`. Android channel by type (the apps create the same
+channels): `garuda_alert` = the Garuda eagle sound (`order_received`, `order_available`, `order_accepted`),
+`garuda_cancel` = the cancel sound (`order_cancelled`), `garuda_general` = default sound (everything else).
+Nothing is sent without `FIREBASE_SERVICE_ACCOUNT_PATH`. Android only in the apps for now (iOS needs an APNs key in Firebase).
 
 ### 2.13 Wallets & weekly payouts (migration 0012)
 
@@ -462,7 +472,7 @@ What each table is, who writes it, and which endpoints touch it.
 | `admin_dashboard_stats` (view) | The admin figures, plus all-time delivered revenue and commission (0011: `coalesce(orders.commission_amount, subtotal × rate)`) | — | 44 |
 | `admin_audit_logs` | Admin actions, with before/after values | 46, 47, 49, 51, 56, 57, 60, 61, 62, 63 | none today |
 | `banners` | Admin-managed home-screen promo carousel; `link_type`/`link_value` (0014) = what a tap opens | 60, 61, 62 | 58, 59 |
-| `notifications`, `user_device_tokens` | In-app and push notifications | `notifications`: 30 (ready_for_pickup), 43, 51, 66 (I); 96, 97 (`read_at`). `user_device_tokens`: none (push not wired) | 94, 95 |
+| `notifications`, `user_device_tokens` | In-app and push notifications | `notifications`: 30 (ready_for_pickup), 43, 51, 66 (I); 96, 97 (`read_at`). `user_device_tokens`: 123 (I/U); push sends (U `is_active` on dead tokens) | 94, 95; push sends |
 
 ### 3.1 Triggers and what they do automatically
 
@@ -609,6 +619,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 122 | GET reverse geocode | none (Google + Redis cache) |
 | 94/95 | GET notifications / unread count | notifications R |
 | 96/97 | POST read / read all | notifications U (`read_at`) |
+| 123 | POST push device | user_device_tokens I/U (upsert by token) |
 | P1/P2 | GET shifts | shifts R · shift_bookings R |
 | P3 | POST book | shift_bookings I (T updates `shifts.booked_count`) |
 | P4 | POST cancel | shift_bookings U (`status`, `cancelled_at`; T updates `shifts.booked_count`) |
