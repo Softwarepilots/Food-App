@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failure.dart';
+import '../../../../core/providers/order_sounds.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/formatters.dart';
@@ -88,10 +89,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (order == null) return;
     if (ref.read(pilotSettingsProvider).valueOrNull?.notificationSound ??
         true) {
-      SystemSound.play(SystemSoundType.alert);
-      HapticFeedback.heavyImpact();
+      // A real sound: Android plays nothing for SystemSoundType.alert.
+      unawaited(ref.read(orderSoundsProvider).play(order.id, OrderSound.newOrder));
     }
-    context.push(RoutePaths.newOrder(order.id), extra: order);
+    final sounds = ref.read(orderSoundsProvider);
+    // Answered (or closed): the 60 s new-job ring stops.
+    context
+        .push(RoutePaths.newOrder(order.id), extra: order)
+        .whenComplete(() => sounds.stop(order.id));
   }
 
   @override
