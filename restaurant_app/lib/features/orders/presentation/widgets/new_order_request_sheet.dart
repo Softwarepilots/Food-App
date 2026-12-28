@@ -9,6 +9,7 @@ import '../../../../core/widgets/app_button.dart';
 import '../../data/models/order_model.dart';
 import '../providers/order_list_provider.dart';
 import 'accept_countdown.dart';
+import 'new_order_details.dart';
 import 'order_actions.dart';
 import 'order_status_badge.dart';
 
@@ -76,32 +77,7 @@ class _NewOrderRequestSheetState extends ConsumerState<NewOrderRequestSheet> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
                   children: [
-                    if (order.customerName.isNotEmpty)
-                      _Line(
-                        icon: Icons.person_rounded,
-                        label: 'Customer',
-                        value: order.customerName,
-                      ),
-                    if (order.deliveryAddressText.isNotEmpty)
-                      _Line(
-                        icon: Icons.location_on_rounded,
-                        label: 'Delivery Address',
-                        value: order.deliveryAddressText,
-                      ),
-                    _Line(
-                      icon: Icons.restaurant_menu_rounded,
-                      label: 'Items',
-                      value: order.items
-                          .map((i) => '${i.quantity} x ${i.foodName}')
-                          .join('\n'),
-                    ),
-                    if (order.notes != null && order.notes!.isNotEmpty)
-                      _Line(
-                        icon: Icons.sticky_note_2_rounded,
-                        label: 'Customer note',
-                        value: order.notes!,
-                      ),
-                    const SizedBox(height: 4),
+                    NewOrderDetails(order: order),
                     Container(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       decoration: orderCardDecoration(),
@@ -266,42 +242,6 @@ class _Banner extends StatelessWidget {
             child: Text(
               'Order #$orderNumber',
               style: AppTextStyles.titleMedium,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Line extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-
-  const _Line({required this.icon, required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: AppColors.primary, size: 22),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: AppTextStyles.caption),
-                Text(
-                  value,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
             ),
           ),
         ],
