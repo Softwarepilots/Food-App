@@ -29,6 +29,9 @@ class ApiEndpoints {
   static const String logout = '/auth/logout/';
   static const String me = '/auth/me/';
 
+  /// #123: this phone's FCM token, for push.
+  static const String pushDevices = '/notifications/devices/';
+
   // Rider profile (#37 GET, #38 POST)
   static const String myPartner = '/delivery/partners/me/';
   static const String myPartnerStatus = '/delivery/partners/me/status/'; // #39
