@@ -12,6 +12,9 @@ class CouponRepositoryImpl implements CouponRepository {
       _remoteDataSource.getCoupons(restaurantId: restaurantId);
 
   @override
+  Future<List<CouponModel>> getOffers() => _remoteDataSource.getOffers();
+
+  @override
   Future<CouponValidationResult> validate({
     required String code,
     required double subtotal,

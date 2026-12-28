@@ -13,7 +13,10 @@ import '../providers/banner_repository_provider.dart';
 /// loading/error/empty rather than showing a placeholder — it's a promo strip, not content
 /// the user is waiting on, mirroring how the category chips handle the same states.
 class PromoBannerCarousel extends ConsumerStatefulWidget {
-  const PromoBannerCarousel({super.key});
+  /// A tap on a banner that has a link (the admin picks it per banner).
+  final ValueChanged<BannerModel> onBannerTap;
+
+  const PromoBannerCarousel({super.key, required this.onBannerTap});
 
   @override
   ConsumerState<PromoBannerCarousel> createState() => _PromoBannerCarouselState();
@@ -58,6 +61,7 @@ class _PromoBannerCarouselState extends ConsumerState<PromoBannerCarousel> {
           controller: _controller,
           page: _page,
           onPageChanged: (index) => setState(() => _page = index),
+          onBannerTap: widget.onBannerTap,
         );
       },
     );
@@ -69,12 +73,14 @@ class _Carousel extends StatelessWidget {
   final PageController controller;
   final int page;
   final ValueChanged<int> onPageChanged;
+  final ValueChanged<BannerModel> onBannerTap;
 
   const _Carousel({
     required this.banners,
     required this.controller,
     required this.page,
     required this.onPageChanged,
+    required this.onBannerTap,
   });
 
   @override
@@ -87,7 +93,12 @@ class _Carousel extends StatelessWidget {
             controller: controller,
             itemCount: banners.length,
             onPageChanged: onPageChanged,
-            itemBuilder: (context, index) => _BannerTile(banner: banners[index]),
+            itemBuilder: (context, index) {
+              final banner = banners[index];
+              final tile = _BannerTile(banner: banner);
+              if (!banner.hasLink) return tile;
+              return GestureDetector(onTap: () => onBannerTap(banner), child: tile);
+            },
           ),
         ),
         const SizedBox(height: 10),

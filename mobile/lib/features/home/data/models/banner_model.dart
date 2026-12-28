@@ -26,6 +26,11 @@ class BannerModel extends Equatable {
   final String? imageUrl;
   final int sortOrder;
 
+  /// What a tap opens (migration 0014): `restaurant` ([linkValue] = its id), `category`
+  /// ([linkValue] = its slug) or `offers`. Null = display-only.
+  final String? linkType;
+  final String? linkValue;
+
   const BannerModel({
     required this.id,
     required this.title,
@@ -34,6 +39,8 @@ class BannerModel extends Equatable {
     required this.backgroundColor,
     required this.imageUrl,
     required this.sortOrder,
+    this.linkType,
+    this.linkValue,
   });
 
   factory BannerModel.fromJson(Map<String, dynamic> json) => BannerModel(
@@ -44,10 +51,24 @@ class BannerModel extends Equatable {
     backgroundColor: json['background_color'] as String? ?? '#800020',
     imageUrl: json['image_url'] as String?,
     sortOrder: json['sort_order'] as int? ?? 0,
+    linkType: json['link_type'] as String?,
+    linkValue: json['link_value'] as String?,
   );
+
+  bool get hasLink => linkType != null;
 
   Color get color => Color(int.parse(backgroundColor.substring(1), radix: 16) + 0xFF000000);
 
   @override
-  List<Object?> get props => [id, title, subtitle, iconName, backgroundColor, imageUrl, sortOrder];
+  List<Object?> get props => [
+    id,
+    title,
+    subtitle,
+    iconName,
+    backgroundColor,
+    imageUrl,
+    sortOrder,
+    linkType,
+    linkValue,
+  ];
 }

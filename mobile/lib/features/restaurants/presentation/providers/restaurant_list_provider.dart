@@ -199,6 +199,8 @@ class RestaurantListNotifier extends Notifier<RestaurantListState> {
       await ref.read(restaurantRepositoryProvider).setFavorite(restaurantId, !current.isFavorite);
       // Favourites refetches, so the tab shows this change (not its last saved list).
       ref.invalidate(favoritesProvider);
+      // The other list (Home or search) shows the same heart.
+      markFavoriteInLists(ref, restaurantId, !current.isFavorite);
     } catch (_) {
       final reverted = [...state.restaurants];
       final revertIndex = reverted.indexWhere((r) => r.id == restaurantId);
@@ -206,8 +208,30 @@ class RestaurantListNotifier extends Notifier<RestaurantListState> {
       state = state.copyWith(restaurants: reverted);
     }
   }
+
+  /// A heart changed somewhere else (Favourites, Restaurant Detail) and the server has
+  /// saved it: show the same on Home's cards, without another request.
+  void markFavorite(String restaurantId, bool isFavorite) {
+    final index = state.restaurants.indexWhere((r) => r.id == restaurantId);
+    if (index == -1 || state.restaurants[index].isFavorite == isFavorite) return;
+    final updated = [...state.restaurants];
+    updated[index] = updated[index].copyWith(isFavorite: isFavorite);
+    state = state.copyWith(restaurants: updated);
+  }
 }
 
 final restaurantListProvider = NotifierProvider<RestaurantListNotifier, RestaurantListState>(
   RestaurantListNotifier.new,
 );
+
+/// The Restaurants search screen's own list, so its search, chips and filters don't
+/// change Home's cards and "What's on your mind?" selection (same notifier, own state).
+final restaurantSearchProvider = NotifierProvider<RestaurantListNotifier, RestaurantListState>(
+  RestaurantListNotifier.new,
+);
+
+/// A heart that changed in one list (or on Favourites / Restaurant Detail), shown in both.
+void markFavoriteInLists(Ref ref, String restaurantId, bool isFavorite) {
+  ref.read(restaurantListProvider.notifier).markFavorite(restaurantId, isFavorite);
+  ref.read(restaurantSearchProvider.notifier).markFavorite(restaurantId, isFavorite);
+}

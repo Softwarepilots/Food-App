@@ -14,6 +14,7 @@ import '../../../restaurants/presentation/providers/restaurant_repository_provid
 import '../../../restaurants/presentation/widgets/restaurant_card.dart';
 import '../providers/banner_repository_provider.dart';
 import '../providers/delivery_location_provider.dart';
+import '../../data/models/banner_model.dart';
 import '../widgets/category_chip_list.dart';
 import '../widgets/delivery_location_sheet.dart';
 import '../widgets/home_header.dart';
@@ -44,6 +45,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref
         .read(restaurantListProvider.notifier)
         .updateFilters(current.copyWith(category: next));
+  }
+
+  /// A banner's link, picked by the admin (migration 0014).
+  void _openBanner(BannerModel banner) {
+    final value = banner.linkValue;
+    switch (banner.linkType) {
+      case 'restaurant' when value != null:
+        context.push(RoutePaths.restaurantDetail(value));
+      case 'category' when value != null:
+        context.push(RoutePaths.restaurants, extra: {'initialCategory': value});
+      case 'offers':
+        context.push(RoutePaths.offers);
+    }
   }
 
   void _comingSoon(String message) {
@@ -79,7 +93,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   onLocationTap: () => showDeliveryLocationSheet(context),
                   onNotificationsTap: () => _comingSoon('No new notifications'),
                   onSearchTap: () => context.push(RoutePaths.restaurants),
-                  onFilterTap: () => context.push(RoutePaths.restaurants),
+                  // Search with the Filters sheet already open.
+                  onFilterTap: () => context.push(
+                    RoutePaths.restaurants,
+                    extra: const {'openFilters': true},
+                  ),
                 ),
               ),
               // Room for the search bar that overhangs the header's bottom edge.
@@ -89,8 +107,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   onFastDelivery: () => context.push(RoutePaths.restaurants),
                   onNearMe: () => context.push(RoutePaths.restaurants),
                   onPopular: () => context.push(RoutePaths.restaurants),
-                  onOffers: () =>
-                      _comingSoon('Offers are coming soon to Garuda'),
+                  onOffers: () => context.push(RoutePaths.offers),
                 ),
               ),
               // The whole card only shows once #14 returns categories; an empty list or a
@@ -112,10 +129,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
               ),
-              const SliverToBoxAdapter(
+              SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.only(top: 20),
-                  child: PromoBannerCarousel(),
+                  padding: const EdgeInsets.only(top: 20),
+                  child: PromoBannerCarousel(onBannerTap: _openBanner),
                 ),
               ),
               SliverToBoxAdapter(

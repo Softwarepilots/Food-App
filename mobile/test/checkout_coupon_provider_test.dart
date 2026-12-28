@@ -39,6 +39,9 @@ class _FakeCoupons implements CouponRepository {
   String? refusal;
 
   @override
+  Future<List<CouponModel>> getOffers() async => const [];
+
+  @override
   Future<CouponValidationResult> validate({
     required String code,
     required double subtotal,

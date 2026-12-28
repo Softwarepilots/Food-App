@@ -18,6 +18,10 @@ class CouponModel extends Equatable {
   /// Set when the coupon is one restaurant's own offer; null for a platform coupon.
   final String? restaurantId;
 
+  /// That restaurant's name and photo; only #121 (Offers) sends them.
+  final String? restaurantName;
+  final String? restaurantImageUrl;
+
   const CouponModel({
     required this.id,
     required this.code,
@@ -27,20 +31,27 @@ class CouponModel extends Equatable {
     this.maxDiscountAmount,
     required this.minOrderValue,
     this.restaurantId,
+    this.restaurantName,
+    this.restaurantImageUrl,
   });
 
-  factory CouponModel.fromJson(Map<String, dynamic> json) => CouponModel(
-    id: json['id'] as String,
-    code: json['code'] as String,
-    description: json['description'] as String? ?? '',
-    discountType: json['discount_type'] as String? ?? 'flat',
-    discountValue: _parseDecimal(json['discount_value']),
-    maxDiscountAmount: json['max_discount_amount'] != null
-        ? _parseDecimal(json['max_discount_amount'])
-        : null,
-    minOrderValue: _parseDecimal(json['min_order_value']),
-    restaurantId: json['restaurant_id'] as String?,
-  );
+  factory CouponModel.fromJson(Map<String, dynamic> json) {
+    final restaurant = json['restaurant'] as Map<String, dynamic>?;
+    return CouponModel(
+      id: json['id'] as String,
+      code: json['code'] as String,
+      description: json['description'] as String? ?? '',
+      discountType: json['discount_type'] as String? ?? 'flat',
+      discountValue: _parseDecimal(json['discount_value']),
+      maxDiscountAmount: json['max_discount_amount'] != null
+          ? _parseDecimal(json['max_discount_amount'])
+          : null,
+      minOrderValue: _parseDecimal(json['min_order_value']),
+      restaurantId: json['restaurant_id'] as String?,
+      restaurantName: restaurant?['name'] as String?,
+      restaurantImageUrl: restaurant?['image_url'] as String?,
+    );
+  }
 
   bool get isRestaurantOffer => restaurantId != null;
 
@@ -70,6 +81,8 @@ class CouponModel extends Equatable {
     maxDiscountAmount,
     minOrderValue,
     restaurantId,
+    restaurantName,
+    restaurantImageUrl,
   ];
 }
 

@@ -36,6 +36,7 @@ class ApiEndpoints {
   // Addresses (#9-#12)
   static const String addresses = '/auth/addresses/';
   static String address(String id) => '/auth/addresses/$id/';
+  static const String geocode = '/auth/addresses/geocode/'; // #122, Google via the API
 
   // Restaurants, customer side (#13, #14, #17, #18)
   static const String restaurants = '/restaurants/';
@@ -57,6 +58,7 @@ class ApiEndpoints {
   // restaurant's own offers to the platform ones.
   static const String coupons = '/coupons/';
   static const String couponValidate = '/coupons/validate/';
+  static const String couponOffers = '/coupons/offers/'; // #121, Home → Offers
 
   // Orders, customer side (#24-#28)
   static const String orders = '/orders/';

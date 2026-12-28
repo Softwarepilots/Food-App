@@ -6,6 +6,7 @@ import '../../../../core/error/failure.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
+import '../providers/restaurant_list_provider.dart';
 import '../providers/restaurant_repository_provider.dart';
 import '../widgets/restaurant_card.dart';
 
@@ -48,6 +49,9 @@ class FavoritesScreen extends ConsumerWidget {
                     try {
                       await ref.read(restaurantRepositoryProvider).setFavorite(restaurant.id, false);
                       ref.invalidate(favoritesProvider);
+                      // Home's card keeps its own copy of the heart.
+                      ref.read(restaurantListProvider.notifier).markFavorite(restaurant.id, false);
+                      ref.read(restaurantSearchProvider.notifier).markFavorite(restaurant.id, false);
                     } catch (e) {
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context)

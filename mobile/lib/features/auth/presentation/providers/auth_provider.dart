@@ -85,36 +85,42 @@ class AuthNotifier extends Notifier<AuthState> {
   /// plays in full: a saved session restores in milliseconds, which would only flash it.
   Future<void> _restoreSession() async {
     final minSplash = Future<void>.delayed(AppConstants.splashMinDuration);
+    AuthState next;
+    try {
+      // One limit over everything, the phone's secure storage included: it can hang or
+      // throw (keys lost after a reinstall or restore), and the splash must always end.
+      next = await _savedSession().timeout(AppConstants.startupTimeout * 2);
+    } catch (_) {
+      next = const AuthState.unauthenticated();
+    }
+    await minSplash;
+    state = next;
+  }
+
+  /// Where the saved session leads; [_restoreSession] guards it.
+  Future<AuthState> _savedSession() async {
     final storage = ref.read(secureStorageServiceProvider);
     final token = await storage.accessToken;
-    if (token == null) {
-      await minSplash;
-      state = const AuthState.unauthenticated();
-      return;
-    }
+    if (token == null) return const AuthState.unauthenticated();
     try {
       final user = await ref
           .read(authRepositoryProvider)
           .getCurrentUser()
           .timeout(AppConstants.startupTimeout);
-      await minSplash;
-      state = AuthState.authenticated(user);
+      return AuthState.authenticated(user);
     } catch (e) {
       if (_isOffline(e)) {
         // No signal or no answer in time: stay signed in with the saved account; screens
         // show their saved data until the server is back. With nothing saved yet, go to
         // the login screen but keep the tokens, so the next launch can restore them.
         final saved = ref.read(authRepositoryProvider).cachedCurrentUser();
-        await minSplash;
-        state = saved != null
+        return saved != null
             ? AuthState.authenticated(saved)
             : const AuthState.unauthenticated();
-        return;
       }
       // The server turned the session down (expired, revoked, account off): log out.
       await storage.clear();
-      await minSplash;
-      state = const AuthState.unauthenticated();
+      return const AuthState.unauthenticated();
     }
   }
 
@@ -187,7 +193,7 @@ class AuthNotifier extends Notifier<AuthState> {
       ..invalidate(orderListProvider)
       ..invalidate(orderDetailProvider)
       ..invalidate(favoritesProvider)
-      ..invalidate(restaurantListProvider)
+      ..invalidate(restaurantListProvider)      ..invalidate(restaurantSearchProvider)
       ..invalidate(restaurantDetailProvider)
       ..invalidate(deliveryLocationProvider);
   }

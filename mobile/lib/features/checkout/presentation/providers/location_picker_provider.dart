@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
+import '../../../../core/network/dio_client.dart';
 import '../../../../core/utils/debouncer.dart';
 import '../../data/datasources/device_location_datasource.dart';
 import '../../data/datasources/geocoding_remote_datasource.dart';
@@ -13,7 +14,10 @@ final deviceLocationDataSourceProvider = Provider<DeviceLocationDataSource>(
 );
 
 final geocodingRemoteDataSourceProvider = Provider<GeocodingRemoteDataSource>(
-  (ref) => GeocodingRemoteDataSource(GeocodingRemoteDataSource.createDio()),
+  (ref) => GeocodingRemoteDataSource(
+    GeocodingRemoteDataSource.createDio(),
+    api: ref.watch(dioProvider),
+  ),
 );
 
 class LocationPickerState extends Equatable {

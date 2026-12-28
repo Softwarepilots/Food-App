@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
-/// Address text for a map point, from OpenStreetMap Nominatim's reverse lookup. Only
+/// Address text for a map point, from the Garuda API (#122, Google) or OpenStreetMap
+/// Nominatim's reverse lookup. Only
 /// used to show the pin's area and pre-fill the Add Address details: every field stays
 /// editable, and the Garuda API stores whatever the customer finally saves.
 class PlaceAddressModel extends Equatable {
@@ -30,6 +31,16 @@ class PlaceAddressModel extends Equatable {
     city,
     [state, pincode].where((s) => s.isNotEmpty).join(' '),
   ].where((s) => s.isNotEmpty).join(', ');
+
+  /// #122's reply: the server already picked each part from Google's answer.
+  factory PlaceAddressModel.fromApi(Map<String, dynamic> json) => PlaceAddressModel(
+    title: json['title'] as String? ?? '',
+    houseNumber: json['house_number'] as String?,
+    area: json['area'] as String? ?? '',
+    city: json['city'] as String? ?? '',
+    state: json['state'] as String? ?? '',
+    pincode: json['pincode'] as String? ?? '',
+  );
 
   /// Parses Nominatim's `format=jsonv2` reply. Indian addresses rarely have every
   /// part, so each field falls back through the nearest coarser OSM key.

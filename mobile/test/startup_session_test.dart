@@ -18,6 +18,12 @@ class _SavedSession extends SecureStorageService {
   Future<void> clear() async => cleared = true;
 }
 
+/// Phone storage that can't be read (keys lost after a reinstall or restore).
+class _BrokenStorage extends SecureStorageService {
+  @override
+  Future<String?> get accessToken async => throw Exception('BAD_DECRYPT');
+}
+
 /// #7 fails with [error]; [saved] is the account kept on the phone.
 class _Repo implements AuthRepository {
   _Repo(this.error, this.saved);
@@ -100,5 +106,17 @@ void main() {
     final (state, storage) = await _start(const UnauthorizedException(), _user);
     expect(state.status, AuthStatus.unauthenticated);
     expect(storage.cleared, isTrue);
+  });
+
+  test('unreadable phone storage at startup goes to login, not an endless splash', () async {
+    final container = ProviderContainer(
+      overrides: [secureStorageServiceProvider.overrideWithValue(_BrokenStorage())],
+    );
+    addTearDown(container.dispose);
+    container.read(authProvider);
+    for (var i = 0; i < 100 && container.read(authProvider).status == AuthStatus.unknown; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(container.read(authProvider).status, AuthStatus.unauthenticated);
   });
 }

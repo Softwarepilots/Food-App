@@ -11,6 +11,7 @@ import '../../../../core/widgets/loading_indicator.dart';
 import '../providers/restaurant_list_provider.dart';
 import '../providers/restaurant_repository_provider.dart';
 import '../widgets/restaurant_card.dart';
+import '../widgets/restaurant_filters_sheet.dart';
 import '../widgets/restaurant_sort_sheet.dart';
 import '../widgets/veg_toggle.dart';
 
@@ -18,7 +19,10 @@ class RestaurantListScreen extends ConsumerStatefulWidget {
   final String? initialSearch;
   final String? initialCategory;
 
-  const RestaurantListScreen({super.key, this.initialSearch, this.initialCategory});
+  /// Opened from Home's filter icon: show the Filters sheet straight away.
+  final bool openFilters;
+
+  const RestaurantListScreen({super.key, this.initialSearch, this.initialCategory, this.openFilters = false});
 
   @override
   ConsumerState<RestaurantListScreen> createState() => _RestaurantListScreenState();
@@ -35,22 +39,54 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
     super.initState();
     _searchController.text = widget.initialSearch ?? '';
     _scrollController.addListener(_onScroll);
+    if (widget.openFilters) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openFilters();
+      });
+    }
     if (widget.initialCategory != null) {
       Future.microtask(() {
-        ref.read(restaurantListProvider.notifier).updateFilters(
+        ref.read(restaurantSearchProvider.notifier).updateFilters(
               RestaurantListFilters(category: widget.initialCategory, search: widget.initialSearch),
             );
       });
     } else if (widget.initialSearch != null) {
       Future.microtask(() {
-        ref.read(restaurantListProvider.notifier).updateFilters(RestaurantListFilters(search: widget.initialSearch));
+        ref.read(restaurantSearchProvider.notifier).updateFilters(RestaurantListFilters(search: widget.initialSearch));
+      });
+    } else if (ref.read(restaurantSearchProvider).filters != const RestaurantListFilters()) {
+      // A fresh search each visit, not the chips and filters left from the last one.
+      Future.microtask(() {
+        ref.read(restaurantSearchProvider.notifier).updateFilters(const RestaurantListFilters());
       });
     }
   }
 
+  /// Veg, Open now and Sort in one sheet; Apply sets the same filters the buttons do.
+  Future<void> _openFilters() async {
+    final filters = ref.read(restaurantSearchProvider).filters;
+    final vegFilter = filters.vegFilter;
+    final choice = await showRestaurantFiltersSheet(
+      context,
+      RestaurantFilterChoice(
+        vegFilter: vegFilter == null || vegFilter.isEmpty ? null : vegFilter,
+        onlyOpen: filters.onlyOpen,
+        sort: _sort,
+      ),
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _sort = choice.sort);
+    ref.read(restaurantSearchProvider.notifier).updateFilters(
+          ref.read(restaurantSearchProvider).filters.copyWith(
+                vegFilter: choice.vegFilter ?? '',
+                onlyOpen: choice.onlyOpen,
+              ),
+        );
+  }
+
   void _onScroll() {
     if (_scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 200) {
-      ref.read(restaurantListProvider.notifier).loadNextPage();
+      ref.read(restaurantSearchProvider.notifier).loadNextPage();
     }
   }
 
@@ -64,7 +100,7 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(restaurantListProvider);
+    final state = ref.watch(restaurantSearchProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Restaurants')),
@@ -85,7 +121,7 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
                               icon: const Icon(Icons.close, size: 18),
                               onPressed: () {
                                 _searchController.clear();
-                                ref.read(restaurantListProvider.notifier).updateFilters(
+                                ref.read(restaurantSearchProvider.notifier).updateFilters(
                                       state.filters.copyWith(search: ''),
                                     );
                                 setState(() {});
@@ -96,7 +132,7 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
                     onChanged: (value) {
                       setState(() {});
                       _debouncer.call(() {
-                        ref.read(restaurantListProvider.notifier).updateFilters(state.filters.copyWith(search: value));
+                        ref.read(restaurantSearchProvider.notifier).updateFilters(state.filters.copyWith(search: value));
                       });
                     },
                   ),
@@ -105,7 +141,7 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
                 VegToggle(
                   value: state.filters.vegFilter,
                   onChanged: (value) {
-                    ref.read(restaurantListProvider.notifier).updateFilters(state.filters.copyWith(vegFilter: value ?? ''));
+                    ref.read(restaurantSearchProvider.notifier).updateFilters(state.filters.copyWith(vegFilter: value ?? ''));
                   },
                 ),
               ],
@@ -115,11 +151,17 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
+                ActionChip(
+                  avatar: const Icon(Icons.tune_rounded, size: 16, color: AppColors.primary),
+                  label: const Text('Filters'),
+                  onPressed: _openFilters,
+                ),
+                const SizedBox(width: 8),
                 FilterChip(
                   label: const Text('Open now'),
                   selected: state.filters.onlyOpen,
                   onSelected: (selected) {
-                    ref.read(restaurantListProvider.notifier).updateFilters(state.filters.copyWith(onlyOpen: selected));
+                    ref.read(restaurantSearchProvider.notifier).updateFilters(state.filters.copyWith(onlyOpen: selected));
                   },
                 ),
                 const SizedBox(width: 8),
@@ -164,7 +206,7 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
                 label: Text(category.name),
                 selected: selected,
                 onSelected: (isSelected) {
-                  ref.read(restaurantListProvider.notifier).updateFilters(
+                  ref.read(restaurantSearchProvider.notifier).updateFilters(
                         state.filters.copyWith(category: isSelected ? category.slug : ''),
                       );
                 },
@@ -188,7 +230,7 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
       return const LoadingIndicator();
     }
     if (state.failure != null && state.restaurants.isEmpty) {
-      return ErrorView(failure: state.failure!, onRetry: () => ref.read(restaurantListProvider.notifier).refresh());
+      return ErrorView(failure: state.failure!, onRetry: () => ref.read(restaurantSearchProvider.notifier).refresh());
     }
     if (state.restaurants.isEmpty) {
       return const EmptyView(
@@ -201,7 +243,7 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
     final sorted = _sort.apply(state.restaurants);
 
     return RefreshIndicator(
-      onRefresh: () => ref.read(restaurantListProvider.notifier).refresh(),
+      onRefresh: () => ref.read(restaurantSearchProvider.notifier).refresh(),
       // A list, not a 1-column grid: a fixed aspect ratio cut cards off below the photo
       // (the card's height comes from its photo plus the name/rating rows).
       child: ListView.separated(
@@ -217,7 +259,7 @@ class _RestaurantListScreenState extends ConsumerState<RestaurantListScreen> {
           return RestaurantCard(
             restaurant: restaurant,
             onTap: () => context.push('/restaurants/${restaurant.id}'),
-            onFavoriteToggle: () => ref.read(restaurantListProvider.notifier).toggleFavorite(restaurant.id),
+            onFavoriteToggle: () => ref.read(restaurantSearchProvider.notifier).toggleFavorite(restaurant.id),
           );
         },
       ),

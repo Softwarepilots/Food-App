@@ -26,6 +26,7 @@ class RoutePaths {
   static const String editProfile = '/profile/edit';
   static const String addressList = '/profile/addresses';
   static const String favorites = '/favorites';
+  static const String offers = '/offers'; // Home → Offers (#121)
 
   /// Account → Terms & policies, and one policy by its id (`terms`, `privacy`, …). Open
   /// while signed out too: the login screen links to them.

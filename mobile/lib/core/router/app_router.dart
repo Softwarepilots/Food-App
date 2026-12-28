@@ -12,6 +12,7 @@ import '../../features/profile/presentation/screens/legal_page_screen.dart';
 import '../../features/cart/presentation/screens/cart_screen.dart';
 import '../../features/checkout/presentation/screens/add_address_screen.dart';
 import '../../features/checkout/presentation/screens/checkout_screen.dart';
+import '../../features/home/presentation/screens/offers_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/menu/data/models/food_model.dart';
 import '../../features/menu/presentation/screens/food_details_screen.dart';
@@ -158,6 +159,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           return RestaurantListScreen(
             initialSearch: extra?['initialSearch'] as String?,
             initialCategory: extra?['initialCategory'] as String?,
+            openFilters: extra?['openFilters'] as bool? ?? false,
           );
         },
       ),
@@ -208,6 +210,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: RoutePaths.favorites,
         builder: (context, state) => const FavoritesScreen(),
+      ),
+      GoRoute(
+        path: RoutePaths.offers,
+        builder: (context, state) => const OffersScreen(),
       ),
     ],
   );

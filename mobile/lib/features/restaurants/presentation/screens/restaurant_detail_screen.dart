@@ -18,6 +18,7 @@ import '../../../menu/presentation/widgets/food_grid_tile.dart';
 import '../../../menu/presentation/widgets/veg_indicator.dart';
 import '../../data/models/restaurant_model.dart';
 import '../providers/restaurant_detail_provider.dart';
+import '../providers/restaurant_list_provider.dart';
 import '../providers/restaurant_repository_provider.dart';
 import '../widgets/rating_badge.dart';
 
@@ -165,6 +166,9 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
           .setFavorite(widget.restaurant.id, next);
       // Favourites refetches, so the tab shows this change (not its last saved list).
       ref.invalidate(favoritesProvider);
+      // Home's card keeps its own copy of the heart.
+      ref.read(restaurantListProvider.notifier).markFavorite(widget.restaurant.id, next);
+      ref.read(restaurantSearchProvider.notifier).markFavorite(widget.restaurant.id, next);
     } catch (_) {
       if (mounted) setState(() => _isFavorite = !next);
     }

@@ -182,6 +182,49 @@ void main() {
       expect(await ds.reverse(latitude: 10, longitude: 80), isNull);
     });
 
+    test('#122 (Google via the Garuda API) comes first', () async {
+      final osm = _FakeAdapter(200, _karaikal);
+      final api = _FakeAdapter(200, {
+        'success': true,
+        'data': {
+          'title': 'Keezhakasakudy',
+          'house_number': null,
+          'area': 'Kovil Street, Keezhakasakudy',
+          'city': 'Karaikal',
+          'state': 'Puducherry',
+          'pincode': '609604',
+        },
+      });
+      final ds = GeocodingRemoteDataSource(
+        Dio()..httpClientAdapter = osm,
+        api: Dio(BaseOptions(baseUrl: 'https://api.test/api/v1'))..httpClientAdapter = api,
+      );
+
+      final p = await ds.reverse(latitude: 10.9, longitude: 79.8);
+
+      expect(p?.title, 'Keezhakasakudy');
+      expect(p?.pincode, '609604');
+      expect(api.requests.single.uri.path, '/api/v1/auth/addresses/geocode/');
+      expect(osm.requests, isEmpty);
+    });
+
+    test('falls back to OpenStreetMap when #122 is not set up', () async {
+      final osm = _FakeAdapter(200, _karaikal);
+      final ds = GeocodingRemoteDataSource(
+        Dio()..httpClientAdapter = osm,
+        api: Dio()
+          ..httpClientAdapter = _FakeAdapter(503, {
+            'success': false,
+            'error': {'code': 'not_configured', 'message': 'x', 'details': {}},
+          }),
+      );
+
+      final p = await ds.reverse(latitude: 10.9, longitude: 79.8);
+
+      expect(p?.city, 'Karaikal');
+      expect(osm.requests, hasLength(1));
+    });
+
     test('maps HTTP failures to AppExceptions', () async {
       final ds = GeocodingRemoteDataSource(
         Dio()..httpClientAdapter = _FakeAdapter(429, {}),

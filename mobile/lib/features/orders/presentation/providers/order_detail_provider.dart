@@ -74,7 +74,10 @@ class OrderDetailNotifier
     _pollTimer?.cancel();
     state = AsyncValue.data(cancelled);
     unawaited(
-      ref.read(orderSoundsProvider).play(cancelled.id, OrderSound.cancelled),
+      // The customer's own cancel: once, not the 30 s ring.
+      ref
+          .read(orderSoundsProvider)
+          .play(cancelled.id, OrderSound.cancelled, ring: false),
     );
     ref.invalidate(
       orderListProvider,

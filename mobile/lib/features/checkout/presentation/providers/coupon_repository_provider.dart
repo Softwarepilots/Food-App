@@ -23,3 +23,8 @@ final availableCouponsProvider = FutureProvider.autoDispose
           .watch(couponRepositoryProvider)
           .getCoupons(restaurantId: restaurantId);
     });
+
+/// Home → Offers (#121): every live coupon. Auto-disposed so each visit is fresh.
+final liveOffersProvider = FutureProvider.autoDispose<List<CouponModel>>((ref) {
+  return ref.watch(couponRepositoryProvider).getOffers();
+});
