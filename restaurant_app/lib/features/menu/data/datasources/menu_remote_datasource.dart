@@ -54,6 +54,30 @@ class MenuRemoteDataSource {
     return FoodModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
+  /// #126 PATCH /menu/restaurants/{id}/foods/{foodId}/ `{ name, base_price, food_type, description }`
+  /// → the edited dish. An empty description clears it. Same field errors as #22 (plus
+  /// `base_price` when it isn't above an admin-set discount); a dish not in this restaurant
+  /// gives 404.
+  Future<FoodModel> updateFood({
+    required String restaurantId,
+    required String foodId,
+    required String name,
+    required double basePrice,
+    required String foodType,
+    String description = '',
+  }) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.ownerFood(restaurantId, foodId),
+      data: {
+        'name': name.trim(),
+        'base_price': basePrice,
+        'food_type': foodType,
+        'description': description.trim(),
+      },
+    );
+    return FoodModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
   /// #23 PATCH /menu/restaurants/{id}/foods/{foodId}/availability/ `{ is_available }` → the dish.
   /// Updates `foods.is_available`; a dish not in this restaurant gives 404.
   Future<FoodModel> setAvailability({

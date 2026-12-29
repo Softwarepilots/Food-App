@@ -14,7 +14,8 @@ import '../providers/menu_provider.dart';
 import '../widgets/menu_item_row.dart';
 import 'add_food_screen.dart';
 
-/// Menu Management (#21 list, #23 availability, #85 photos, #22 via Add Dish). The mock's
+/// Menu Management (#21 list, #23 availability, #85 photos, #22 via Add Dish, #126 via
+/// the pencil on each row). The mock's
 /// "Update Menu" button is "Add Dish" here: availability and photos already save on tap,
 /// so there is nothing left for an "update" to send.
 class MenuListScreen extends ConsumerStatefulWidget {
@@ -159,7 +160,8 @@ class _MenuListScreenState extends ConsumerState<MenuListScreen> {
             icon: Icons.add_rounded,
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => AddFoodScreen(restaurantId: restaurant.id),
+                builder: (_) =>
+                    AddFoodScreen(restaurantId: restaurant.id, veg: _veg),
               ),
             ),
           ),

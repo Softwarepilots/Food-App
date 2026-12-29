@@ -162,4 +162,30 @@ void main() {
       ),
     );
   });
+
+  test('updateFood sends a PATCH to #126 and parses the dish', () async {
+    final adapter = _FakeAdapter(200, {
+      'success': true,
+      'data': {..._dosa, 'name': 'Ghee Dosa', 'description': 'Crispy'},
+    });
+    final food = await _datasource(adapter).updateFood(
+      restaurantId: 'r-1',
+      foodId: 'f-1',
+      name: ' Ghee Dosa ',
+      basePrice: 140,
+      foodType: 'vegan',
+      description: ' Crispy ',
+    );
+    final sent = adapter.requests.single;
+    expect(sent.method, 'PATCH');
+    expect(sent.path, '/menu/restaurants/r-1/foods/f-1/');
+    expect(sent.data, {
+      'name': 'Ghee Dosa',
+      'base_price': 140,
+      'food_type': 'vegan',
+      'description': 'Crispy',
+    });
+    expect(food.name, 'Ghee Dosa');
+    expect(food.description, 'Crispy');
+  });
 }

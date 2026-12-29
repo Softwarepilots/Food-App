@@ -98,6 +98,10 @@ class ApiEndpoints {
   static String ownerFoods(String restaurantId) =>
       '/menu/restaurants/$restaurantId/foods/';
 
+  /// #126 PATCH - edit a dish (name, price, type, description).
+  static String ownerFood(String restaurantId, String foodId) =>
+      '/menu/restaurants/$restaurantId/foods/$foodId/';
+
   /// #23 PATCH - dish on/off switch.
   static String foodAvailability(String restaurantId, String foodId) =>
       '/menu/restaurants/$restaurantId/foods/$foodId/availability/';

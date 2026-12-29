@@ -78,6 +78,7 @@ class MenuNotifier extends FamilyAsyncNotifier<List<FoodModel>, String> {
     required String name,
     required double basePrice,
     required String foodType,
+    String description = '',
   }) async {
     final created = await ref
         .read(menuRemoteDataSourceProvider)
@@ -86,9 +87,34 @@ class MenuNotifier extends FamilyAsyncNotifier<List<FoodModel>, String> {
           name: name,
           basePrice: basePrice,
           foodType: foodType,
+          description: description,
         );
     final current = state.value ?? [];
     state = AsyncValue.data([...current, created]);
+  }
+
+  /// #126: saves an edited dish and swaps the returned dish into the list.
+  Future<void> updateFood({
+    required String foodId,
+    required String name,
+    required double basePrice,
+    required String foodType,
+    String description = '',
+  }) async {
+    final updated = await ref
+        .read(menuRemoteDataSourceProvider)
+        .updateFood(
+          restaurantId: arg,
+          foodId: foodId,
+          name: name,
+          basePrice: basePrice,
+          foodType: foodType,
+          description: description,
+        );
+    final current = state.value ?? [];
+    state = AsyncValue.data([
+      for (final food in current) food.id == updated.id ? updated : food,
+    ]);
   }
 
   /// #85: uploads a dish photo and swaps the returned dish into the list.
@@ -132,4 +158,20 @@ List<FoodModel> filterMenu(
           (q.isEmpty || food.name.toLowerCase().contains(q)))
         food,
   ];
+}
+
+/// The Type choices on Add / Edit Dish for the tab it was opened from: the Veg tab only
+/// offers veg and vegan, the Non-Veg tab non-veg and egg (the same split as [filterMenu]).
+List<String> foodTypesFor({required bool veg}) =>
+    veg ? const ['veg', 'vegan'] : const ['non_veg', 'egg'];
+
+/// Dish price on Add / Edit Dish: whole rupees, 1 to 9999 (digits only, so no letters,
+/// symbols or decimals). Returns the error text, or null when the price is fine.
+String? validateDishPrice(String? value) {
+  final text = value?.trim() ?? '';
+  if (text.isEmpty) return 'Required';
+  if (!RegExp(r'^[0-9]{1,4}$').hasMatch(text)) {
+    return 'Whole rupees only, up to 4 digits';
+  }
+  return int.parse(text) < 1 ? 'Price must be more than 0' : null;
 }

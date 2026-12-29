@@ -9,9 +9,10 @@ import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../data/models/food_model.dart';
 import '../providers/menu_provider.dart';
+import '../screens/add_food_screen.dart';
 
-/// One Menu Management row: photo (tap to upload, #85), name, veg mark, price and the
-/// availability switch (#23).
+/// One Menu Management row: photo (tap to upload, #85), name, veg mark, price, the edit
+/// pencil (#126) and the availability switch (#23).
 class MenuItemRow extends ConsumerWidget {
   final String restaurantId;
   final FoodModel food;
@@ -96,6 +97,19 @@ class MenuItemRow extends ConsumerWidget {
                     ),
                   ),
               ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Edit dish',
+            icon: const Icon(
+              Icons.edit_outlined,
+              color: AppColors.textSecondary,
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) =>
+                    AddFoodScreen(restaurantId: restaurantId, food: food),
+              ),
             ),
           ),
           Switch(

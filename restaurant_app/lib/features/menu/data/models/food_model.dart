@@ -9,6 +9,7 @@ double _parseDecimal(dynamic value, {double fallback = 0}) {
 class FoodModel extends Equatable {
   final String id;
   final String name;
+  final String description;
   final String imageUrl;
   final double basePrice;
   final String foodType;
@@ -20,6 +21,7 @@ class FoodModel extends Equatable {
   const FoodModel({
     required this.id,
     required this.name,
+    this.description = '',
     required this.imageUrl,
     required this.basePrice,
     required this.foodType,
@@ -32,6 +34,7 @@ class FoodModel extends Equatable {
   factory FoodModel.fromJson(Map<String, dynamic> json) => FoodModel(
     id: json['id'] as String,
     name: json['name'] as String,
+    description: json['description'] as String? ?? '',
     imageUrl:
         (json['primary_image_url'] as String?) ??
         (json['image_url'] as String? ?? ''),
@@ -48,6 +51,7 @@ class FoodModel extends Equatable {
   FoodModel copyWith({bool? isAvailable}) => FoodModel(
     id: id,
     name: name,
+    description: description,
     imageUrl: imageUrl,
     basePrice: basePrice,
     foodType: foodType,
@@ -61,6 +65,7 @@ class FoodModel extends Equatable {
   List<Object?> get props => [
     id,
     name,
+    description,
     imageUrl,
     basePrice,
     foodType,
