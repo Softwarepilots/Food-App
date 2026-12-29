@@ -76,6 +76,9 @@ async def test_rider_notifications_flow(client, sent_otps):
     )
 
     await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)
+    from tests.test_riders import _pick_up
+
+    await _pick_up(client, oid, r1)
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)).status_code == 200
     items = (await client.get(lst, headers=r1)).json()["data"]
     assert items[0]["notification_type"] == "delivery_completed" and items[0]["body"].endswith(" credited")

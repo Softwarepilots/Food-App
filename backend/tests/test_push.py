@@ -175,7 +175,16 @@ async def test_order_flow_pushes_after_commit(client, sent_otps, sent_pushes):
     sent_pushes.clear()
     await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)
     await _settle()
-    assert {p.notification_type for p in sent_pushes} == {"rider_picked_up", "order_out_for_delivery"}
+    assert {p.notification_type for p in sent_pushes} == {"rider_assigned", "order_rider_assigned"}
+
+    from tests.test_riders import _pick_up
+
+    sent_pushes.clear()
+    await _pick_up(client, oid, r1)
+    await _settle()
+    kinds = {p.notification_type for p in sent_pushes}
+    assert kinds == {"rider_arrived", "rider_picked_up", "order_out_for_delivery"}
+    assert push.channel_for("rider_arrived") == push.ALERT
 
 
 @pytest.mark.usefixtures("db_clean")

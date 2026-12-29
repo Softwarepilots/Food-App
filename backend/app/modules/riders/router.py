@@ -16,6 +16,7 @@ from app.modules.riders.schemas import (
     PartnerCreateIn,
     PartnerStatusPatch,
     PartnerVerifyIn,
+    PickupIn,
     RiderDocumentType,
 )
 
@@ -114,6 +115,25 @@ async def job_board(
 async def accept_order(order_id: UUID, rider: User = Depends(rider_only), db: AsyncSession = Depends(get_db)):
     """#41: claim a ready order. Someone else got it first -> 409."""
     return ok(await service.accept_order(db, rider, order_id))
+
+
+@router.post("/delivery/orders/{order_id}/arrived/")
+async def arrived(order_id: UUID, rider: User = Depends(rider_only), db: AsyncSession = Depends(get_db)):
+    """#124: the assigned rider is at the restaurant; the owner sees "<name> has arrived"."""
+    return ok(await service.arrived(db, rider, order_id))
+
+
+@router.post("/delivery/orders/{order_id}/pickup/")
+async def pick_up(
+    order_id: UUID,
+    body: PickupIn,
+    rider: User = Depends(rider_only),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+):
+    """#125: the pickup code from the restaurant -> out_for_delivery. Wrong code -> 400 `details.code`;
+    5 wrong codes -> 429 for 15 minutes."""
+    return ok(await service.pick_up(db, redis, rider, order_id, body.code))
 
 
 @router.get("/delivery/orders/mine/")

@@ -14,6 +14,16 @@ async def test_partner_routes_need_a_token(client):
     assert (await client.get("/api/v1/delivery/partners/me/")).status_code == 401
 
 
+async def _pick_up(client, oid: str, rider: dict) -> dict:
+    """#124 Arrived + #125 Pickup with the code the restaurant's app shows (read from the DB here)."""
+    async with engine.connect() as conn:
+        code = await conn.scalar(text("SELECT pickup_code FROM orders WHERE id = :o"), {"o": oid})
+    assert (await client.post(f"/api/v1/delivery/orders/{oid}/arrived/", headers=rider)).status_code == 200
+    r = await client.post(f"/api/v1/delivery/orders/{oid}/pickup/", json={"code": code}, headers=rider)
+    assert r.status_code == 200, r.text
+    return r.json()["data"]
+
+
 async def _rider_headers(client, n: int = 1, *, ready: bool = True) -> tuple[dict, str]:
     """`ready`: documents and bank account are in, so #38 (create profile) is accepted."""
     r = await client.post(
@@ -297,9 +307,11 @@ async def test_job_board_and_accept(client, sent_otps):
     got = await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)
     assert got.status_code == 200, got.text
     o = got.json()["data"]
+    # Assigned, still at the restaurant (0015): the rider never sees the pickup code.
     assert (
-        o["status"] == "out_for_delivery" and o["delivery_partner_name"] == "Karthik" and o["customer_name"]
+        o["status"] == "ready_for_pickup" and o["delivery_partner_name"] == "Karthik" and o["customer_name"]
     )
+    assert o["pickup_code"] is None and o["rider_arrived_at"] is None
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r2)).status_code == 409
     assert (await client.post(f"/api/v1/delivery/orders/{uuid4()}/accept/", headers=r2)).status_code == 404
     assert (await client.get(board, headers=r1)).status_code == 409  # finish the delivery first
@@ -316,7 +328,7 @@ async def test_job_board_and_accept(client, sent_otps):
                 {"o": oid},
             )
         ).one()
-    assert last[0] == "out_for_delivery" and str(last[1]) == uid1
+    assert last[0] == "ready_for_pickup"  # accepting no longer changes the status
     assert (await client.get(board, headers=owner)).status_code == 403  # riders only
 
 
@@ -354,6 +366,7 @@ async def test_my_deliveries_and_deliver(client, sent_otps):
     ):
         await client.patch(f"/api/v1/orders/{oid}/status/", json=step, headers=owner)
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)).status_code == 200
+    await _pick_up(client, oid, r1)
 
     # #42: only the rider's own orders; the phone is there while delivering.
     mine = "/api/v1/delivery/orders/mine/"
@@ -381,3 +394,76 @@ async def test_my_deliveries_and_deliver(client, sent_otps):
             await conn.execute(text("SELECT delivered_at FROM orders WHERE id = :o"), {"o": oid})
         ).scalar()
     assert delivered_at is not None
+
+
+# ---------- pickup handover: #124 arrived, #125 pickup code (migration 0015) ----------
+@pytest.mark.usefixtures("db_clean")
+async def test_pickup_needs_the_restaurants_code(client, sent_otps):
+    from app.modules.riders.schemas import PickupIn
+    from tests.test_tracking import _out_for_delivery  # leaves the order ready, riders online
+
+    oid, customer, owner, r1, r2 = await _out_for_delivery(client, sent_otps)
+    base = f"/api/v1/delivery/orders/{oid}"
+    # Not assigned yet: neither step is open to anyone.
+    assert (await client.post(f"{base}/arrived/", headers=r1)).status_code == 404
+    assert (await client.post(f"{base}/accept/", headers=r1)).status_code == 200
+
+    # The restaurant sees the code; the customer and the rider never do.
+    async def seen_by_owner():
+        rows = (await client.get("/api/v1/orders/restaurant-orders/", headers=owner)).json()["data"]
+        return next(o for o in rows if o["id"] == oid)
+
+    owner_view = await seen_by_owner()
+    code = owner_view["pickup_code"]
+    assert code and len(code) == 4 and code.isdigit()
+    assert owner_view["delivery_partner_name"] and owner_view["rider_arrived_at"] is None
+    assert (await client.get(f"/api/v1/orders/{oid}/", headers=customer)).json()["data"][
+        "pickup_code"
+    ] is None
+    mine = (await client.get("/api/v1/delivery/orders/mine/", headers=r1)).json()["data"][0]
+    assert mine["status"] == "ready_for_pickup" and mine["pickup_code"] is None
+
+    # Another rider: 404. Arrived twice: one notification, same time.
+    assert (await client.post(f"{base}/arrived/", headers=r2)).status_code == 404
+    first = (await client.post(f"{base}/arrived/", headers=r1)).json()["data"]["rider_arrived_at"]
+    again = (await client.post(f"{base}/arrived/", headers=r1)).json()["data"]["rider_arrived_at"]
+    assert first and first == again
+    assert (await seen_by_owner())["rider_arrived_at"] == first
+    kinds = [
+        n["notification_type"]
+        for n in (await client.get("/api/v1/notifications/", headers=owner)).json()["data"]
+    ]
+    assert kinds.count("rider_arrived") == 1
+
+    # Can't deliver before pickup; bad format is a field error; a wrong code too.
+    assert (await client.post(f"{base}/deliver/", headers=r1)).status_code == 409
+    bad = await client.post(f"{base}/pickup/", json={"code": "12a4"}, headers=r1)
+    assert bad.status_code == 400 and "code" in bad.json()["error"]["details"]
+    wrong = "0000" if code != "0000" else "1111"
+    w = await client.post(f"{base}/pickup/", json={"code": wrong}, headers=r1)
+    assert w.status_code == 400 and "code" in w.json()["error"]["details"]
+
+    ok = await client.post(f"{base}/pickup/", json={"code": f" {code} "}, headers=r1)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["data"]["status"] == "out_for_delivery" and ok.json()["data"]["picked_up_at"]
+    assert (await seen_by_owner())["pickup_code"] is None  # done: the code is no longer shown
+    assert (await client.post(f"{base}/pickup/", json={"code": code}, headers=r1)).status_code == 409
+    assert (await client.post(f"{base}/arrived/", headers=r1)).status_code == 409
+    assert (await client.post(f"{base}/deliver/", headers=r1)).status_code == 200
+    assert PickupIn(code=" 0420 ").code == "0420"
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_five_wrong_pickup_codes_lock_pickup(client, sent_otps):
+    from tests.test_tracking import _out_for_delivery
+
+    oid, _customer, _owner, r1, _r2 = await _out_for_delivery(client, sent_otps)
+    base = f"/api/v1/delivery/orders/{oid}"
+    await client.post(f"{base}/accept/", headers=r1)
+    async with engine.connect() as conn:
+        code = await conn.scalar(text("SELECT pickup_code FROM orders WHERE id = :o"), {"o": oid})
+    wrong = "0000" if code != "0000" else "1111"
+    for _ in range(5):
+        assert (await client.post(f"{base}/pickup/", json={"code": wrong}, headers=r1)).status_code == 400
+    # Locked for 15 minutes, even with the right code.
+    assert (await client.post(f"{base}/pickup/", json={"code": code}, headers=r1)).status_code == 429

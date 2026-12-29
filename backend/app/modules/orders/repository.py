@@ -94,7 +94,9 @@ _ORDER_SELECT = (
     " rv.comment AS review_comment, rv.updated_at AS review_updated_at,"
     # Billing (0011). The service blanks what the viewer's role may not see (OrderOut).
     " o.bill, o.packing_charge, o.round_off, o.restaurant_payout, o.commission_amount,"
-    " o.commission_gst, coalesce(o.rider_pay, o.delivery_fee) AS rider_pay"
+    " o.commission_gst, coalesce(o.rider_pay, o.delivery_fee) AS rider_pay,"
+    # Pickup handover (0015). The service shows pickup_code to the restaurant and admin only.
+    " o.rider_arrived_at, o.picked_up_at, o.pickup_code"
     " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
     " JOIN users c ON c.id = o.customer_id"
     " LEFT JOIN users dp ON dp.id = o.delivery_partner_id"
@@ -158,12 +160,49 @@ async def claim_for_update(db: AsyncSession, order_id: UUID) -> dict | None:
     return dict(m) if m else None
 
 
-async def assign_rider(db: AsyncSession, order_id: UUID, rider_id: UUID) -> None:
-    # The status trigger checks ready_for_pickup -> out_for_delivery, stamps picked_up_at and
-    # logs history; orders_rider_locked stops a second rider overwriting the first.
+async def assign_rider(db: AsyncSession, order_id: UUID, rider_id: UUID, pickup_code: str) -> None:
+    # Status stays ready_for_pickup until the rider enters the code at the restaurant (#125);
+    # orders_rider_locked stops a second rider overwriting the first.
     await db.execute(
-        text("UPDATE orders SET delivery_partner_id = :r, status = 'out_for_delivery' WHERE id = :o"),
-        {"r": rider_id, "o": order_id},
+        text("UPDATE orders SET delivery_partner_id = :r, pickup_code = :c WHERE id = :o"),
+        {"r": rider_id, "c": pickup_code, "o": order_id},
+    )
+
+
+async def pickup_row_for_update(db: AsyncSession, rider_id: UUID, order_id: UUID) -> dict | None:
+    """#124 / #125: lock + ownership in one (only the assigned rider)."""
+    m = (
+        (
+            await db.execute(
+                text(
+                    "SELECT status::text AS status, pickup_code, rider_arrived_at FROM orders"
+                    " WHERE id = :o AND delivery_partner_id = :r FOR UPDATE"
+                ),
+                {"o": order_id, "r": rider_id},
+            )
+        )
+        .mappings()
+        .first()
+    )
+    return dict(m) if m else None
+
+
+async def mark_arrived(db: AsyncSession, order_id: UUID) -> None:
+    await db.execute(
+        text("UPDATE orders SET rider_arrived_at = coalesce(rider_arrived_at, now()) WHERE id = :o"),
+        {"o": order_id},
+    )
+
+
+async def mark_picked_up(db: AsyncSession, order_id: UUID) -> None:
+    # The status trigger checks ready_for_pickup -> out_for_delivery, stamps picked_up_at and logs
+    # history. Entering the code means the rider was there, so arrival is stamped too.
+    await db.execute(
+        text(
+            "UPDATE orders SET status = 'out_for_delivery',"
+            " rider_arrived_at = coalesce(rider_arrived_at, now()) WHERE id = :o"
+        ),
+        {"o": order_id},
     )
 
 

@@ -161,6 +161,9 @@ async def _deliver(client, s: dict, payment_method: str = "cod") -> str:
             await conn.execute(text("UPDATE orders SET payment_status = 'paid' WHERE id = :o"), {"o": oid})
     got = await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=s["rider"])
     assert got.status_code == 200, got.text
+    from tests.test_riders import _pick_up
+
+    await _pick_up(client, oid, s["rider"])
     d = await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=s["rider"])
     assert d.status_code == 200, d.text
     return oid

@@ -34,6 +34,7 @@ _CHANNEL = {
     "order_received": ALERT,
     "order_available": ALERT,
     "order_accepted": ALERT,
+    "rider_arrived": ALERT,  # Partner: someone is at the counter waiting
     "order_cancelled": CANCEL,
 }
 # res/raw names in each app, for Android 7 and older (no channels there).
@@ -135,6 +136,8 @@ async def send(p: Push) -> None:
 # ---------- customer order updates (no in-app list in the customer app: push only) ----------
 _CUSTOMER_TEXT = {
     "accepted": ("Order accepted", "{r} accepted order #{n} and is preparing it."),
+    # Not a status: #41 assigns a rider while the order stays ready_for_pickup (migration 0015).
+    "rider_assigned": ("Rider assigned", "A rider is on the way to {r} to pick up order #{n}."),
     "ready_for_pickup": ("Order packed", "Order #{n} is ready and waiting for a rider."),
     "out_for_delivery": ("On the way", "Your order #{n} from {r} is on its way."),
     "delivered": ("Order delivered", "Order #{n} was delivered. Enjoy your meal!"),

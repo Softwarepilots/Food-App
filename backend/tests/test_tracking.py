@@ -81,6 +81,11 @@ async def test_rider_location_reaches_the_customers_map(client, sent_otps):
     assert before["restaurant"]["latitude"] is not None
 
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)).status_code == 200
+    # Riding to the restaurant: not carrying the food yet, so nothing is shared.
+    assert (await client.put(loc, json=point, headers=r1)).status_code == 409
+    from tests.test_riders import _pick_up
+
+    await _pick_up(client, oid, r1)
     r = await client.put(loc, json=point, headers=r1)
     assert r.status_code == 200, r.text
     assert r.json()["data"]["order_id"] == oid

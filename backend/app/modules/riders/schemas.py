@@ -67,6 +67,12 @@ class PartnerStatusPatch(BaseModel):
     status: Literal["online", "offline"]
 
 
+class PickupIn(BaseModel):
+    """#125. Matches the orders_pickup_code_format CHECK (4 digits)."""
+
+    code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{4}$")]
+
+
 class LocationIn(BaseModel):
     """#70. Bounds match the delivery_partner_locations CHECKs, so a bad point is a field error."""
 

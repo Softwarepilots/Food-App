@@ -239,6 +239,9 @@ async def test_analytics_and_payouts(client, sent_otps):
     assert (await client.get(payouts, headers=owner)).json()["data"] == []
 
     await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)
+    from tests.test_riders import _pick_up
+
+    await _pick_up(client, oid, r1)
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)).status_code == 200
     today = datetime.now(UTC).astimezone(IST).date()
 

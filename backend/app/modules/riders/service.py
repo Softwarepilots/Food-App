@@ -1,16 +1,19 @@
 import asyncio
+import hmac
 import logging
+import secrets
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 from fastapi import UploadFile
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import set_actor
-from app.core.exceptions import Conflict, NotFound, PermissionDenied, ValidationFailed
+from app.core.exceptions import Conflict, NotFound, PermissionDenied, Throttled, ValidationFailed
 from app.core.periods import (
     IST,  # noqa: F401  re-exported: tests and older imports use riders.service.IST
     ZERO,
@@ -24,6 +27,7 @@ from app.core.rate_limit import hit
 from app.core.responses import Page
 from app.modules.admin.models import AdminAuditLog
 from app.modules.auth.models import User
+from app.modules.notifications import push
 from app.modules.notifications import service as notifications
 from app.modules.orders import repository as orders_repo
 from app.modules.orders import service as orders_service
@@ -202,15 +206,76 @@ async def accept_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderOu
     if order["delivery_partner_id"] is not None or order["status"] != "ready_for_pickup":
         raise Conflict("Another rider already took this order.")
     await wallet.check_cash_limit(db, rider.id, order_id)  # 409 cash_limit; online orders pass
-    await set_actor(db, rider.id)  # history records the rider as the one who picked it up
-    await orders_repo.assign_rider(db, order_id, rider.id)
+    # The order stays ready_for_pickup: the rider rides to the restaurant, taps Arrived (#124)
+    # and picks up with the code the restaurant shows (#125).
+    await orders_repo.assign_rider(db, order_id, rider.id, f"{secrets.randbelow(10_000):04d}")
     await repo.set_on_delivery(db, rider.id)
+    await notifications.notify_rider_assigned(db, order_id, rider.full_name)
+    await db.commit()
+    push.order_status_to_customer(order_id, "rider_assigned")
+    await _publish_rider_step(order_id, "assigned")
+    return await orders_service.order_out(db, order_id, "delivery_partner")
+
+
+async def _publish_rider_step(order_id: UUID, step: str) -> None:
+    # After commit, like every order event; Redis down only delays the change until the next poll.
+    try:
+        await publish_order_event(order_id, {"type": "rider", "step": step})
+    except Exception:
+        log.warning("rider step publish failed", exc_info=True)
+
+
+async def _pickup_row(db: AsyncSession, rider: User, order_id: UUID) -> dict:
+    row = await orders_repo.pickup_row_for_update(db, rider.id, order_id)
+    if row is None:
+        raise NotFound("Order not found.")  # not assigned to this rider
+    if row["status"] != "ready_for_pickup":
+        raise Conflict(f"This order is {row['status'].replace('_', ' ')}, not waiting for pickup.")
+    return row
+
+
+async def arrived(db: AsyncSession, rider: User, order_id: UUID) -> OrderOut:
+    """#124: the rider is at the restaurant. The owner is told once (repeat taps are no-ops)."""
+    row = await _pickup_row(db, rider, order_id)
+    if row["rider_arrived_at"] is None:
+        await orders_repo.mark_arrived(db, order_id)
+        await notifications.notify_rider_arrived(db, order_id, rider.full_name)
+        await db.commit()
+        await _publish_rider_step(order_id, "arrived")
+    else:
+        await db.rollback()  # release the row lock
+    return await orders_service.order_out(db, order_id, "delivery_partner")
+
+
+_PICKUP_TRIES = 5
+_PICKUP_LOCK_S = 15 * 60
+
+
+async def pick_up(db: AsyncSession, redis: Redis, rider: User, order_id: UUID, code: str) -> OrderOut:
+    """#125: the code the restaurant shows proves the rider was handed the food. Five wrong codes
+    lock pickup for 15 minutes (4 digits are guessable otherwise)."""
+    row = await _pickup_row(db, rider, order_id)
+    tries_key = f"pickup:{order_id}"
+    try:
+        tries = int(await redis.get(f"rl:{tries_key}") or 0)
+        wait = await redis.ttl(f"rl:{tries_key}")
+    except RedisError:
+        tries, wait = 0, 0  # fail open: the code is still checked
+    if tries >= _PICKUP_TRIES:
+        raise Throttled(
+            "Too many wrong codes. Ask the restaurant, or try again in 15 minutes.",
+            retry_after=max(wait, 1),
+        )
+    if row["pickup_code"] is None or not hmac.compare_digest(row["pickup_code"], code):
+        await hit(redis, tries_key, _PICKUP_TRIES, _PICKUP_LOCK_S)
+        msg = "That code doesn't match. Ask the restaurant for the pickup code."
+        raise ValidationFailed(msg, {"code": [msg]})
+    await set_actor(db, rider.id)  # history records the rider as the one who picked it up
+    await orders_repo.mark_picked_up(db, order_id)
     await notifications.notify_rider_picked_up(db, order_id, rider.full_name)
     await db.commit()
     await orders_service.publish_status(order_id, "out_for_delivery")
-    return await orders_service.order_out(
-        db, order_id, "delivery_partner"
-    )  # now the rider may see who to deliver to
+    return await orders_service.order_out(db, order_id, "delivery_partner")
 
 
 # ---------- my deliveries (D8) ----------

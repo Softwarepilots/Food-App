@@ -148,8 +148,32 @@ async def notify_order_cancelled(db: AsyncSession, order_id: UUID) -> None:
     )
 
 
+async def notify_rider_assigned(db: AsyncSession, order_id: UUID, rider_name: str) -> None:
+    """A rider accepted the ready order (#41) and is riding to the restaurant."""
+    who = rider_name or "A rider"
+    await _notify_owner(
+        db,
+        order_id,
+        "Rider assigned",
+        lambda n, _o: f"{who} is coming to pick up order #{n}.",
+        "rider_assigned",
+    )
+
+
+async def notify_rider_arrived(db: AsyncSession, order_id: UUID, rider_name: str) -> None:
+    """The rider tapped Arrived (#124): hand over the food once they say the pickup code."""
+    who = rider_name or "Your rider"
+    await _notify_owner(
+        db,
+        order_id,
+        "Rider has arrived",
+        lambda n, _o: f"{who} has arrived for order #{n}. Give the pickup code with the food.",
+        "rider_arrived",
+    )
+
+
 async def notify_rider_picked_up(db: AsyncSession, order_id: UUID, rider_name: str) -> None:
-    """A rider accepted the ready order (#41, out_for_delivery)."""
+    """The rider entered the pickup code (#125, out_for_delivery)."""
     who = rider_name or "A rider"
     await _notify_owner(
         db, order_id, "Rider on the way", lambda n, _o: f"{who} picked up order #{n}.", "rider_picked_up"

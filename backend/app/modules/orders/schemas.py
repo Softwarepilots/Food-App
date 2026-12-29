@@ -174,6 +174,12 @@ class OrderOut(BaseModel):
     commission_gst: Decimal | None = None
     # Rider and admin only; falls back to delivery_fee on older orders.
     rider_pay: Decimal | None = None
+    # Pickup handover (migration 0015): when the rider reached the restaurant and took the food.
+    rider_arrived_at: datetime | None = None
+    picked_up_at: datetime | None = None
+    # The 4-digit code the rider types at pickup (#125): restaurant owner and admin only, and
+    # only while the order waits at the restaurant with a rider assigned.
+    pickup_code: str | None = None
     # Filled by #26 only (the C14 timeline); lists leave it empty.
     status_history: list[StatusStepOut] = []
 

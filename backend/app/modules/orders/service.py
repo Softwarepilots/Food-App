@@ -59,6 +59,9 @@ def _for_viewer(row: dict, viewer: Viewer) -> dict:
         row = {**row, **dict.fromkeys(_PAYOUT_FIELDS)}
     if viewer not in ("delivery_partner", "admin"):
         row = {**row, "rider_pay": None}
+    if viewer not in ("restaurant_owner", "admin") or row.get("status") != "ready_for_pickup":
+        # The rider must hear the code from the restaurant, never read it in their own app.
+        row = {**row, "pickup_code": None}
     return row
 
 

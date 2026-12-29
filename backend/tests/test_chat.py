@@ -68,6 +68,9 @@ async def test_customer_and_rider_chat_while_out_for_delivery(client, sent_otps)
     assert (await client.post(url, json={"body": "   "}, headers=customer)).status_code == 400
 
     # Delivered: history stays, sending is closed.
+    from tests.test_riders import _pick_up
+
+    await _pick_up(client, oid, r1)
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)).status_code == 200
     done = (await client.get(url, headers=customer)).json()["data"]
     assert (done["status"], done["can_send"], len(done["messages"])) == ("delivered", False, 2)
