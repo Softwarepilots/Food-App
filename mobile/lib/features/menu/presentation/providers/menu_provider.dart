@@ -15,8 +15,10 @@ final menuRepositoryProvider = Provider<MenuRepository>((ref) {
   return MenuRepositoryImpl(ref.watch(menuRemoteDataSourceProvider));
 });
 
-/// The last saved menu shows first, then the fresh one.
-final restaurantMenuProvider = StreamProvider.family<RestaurantMenuModel, String>((ref, restaurantId) {
+/// The last saved menu shows first, then the fresh one. autoDispose: leaving the restaurant
+/// drops it, so every visit fetches #19 again and a dish the owner just added or edited
+/// shows up without a pull-to-refresh or an app restart.
+final restaurantMenuProvider = StreamProvider.autoDispose.family<RestaurantMenuModel, String>((ref, restaurantId) {
   final repository = ref.watch(menuRepositoryProvider);
   return cachedStream(
     repository.cachedRestaurantMenu(restaurantId),
