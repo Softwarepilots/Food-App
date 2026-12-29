@@ -314,6 +314,9 @@ class _MenuEditorState extends ConsumerState<_MenuEditor> {
                         );
                         if (saved == true) _show('Home categories saved.');
                       },
+                      // The theme's outlined buttons are full-width (Size.fromHeight); in this
+                      // header row that squeezed the title to one letter per line.
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
                       icon: const Icon(Icons.category_outlined, size: 18),
                       label: const Text('Home categories'),
                     ),
