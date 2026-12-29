@@ -6,6 +6,7 @@ import '../../../../core/utils/formatters.dart';
 import '../../data/models/order_model.dart';
 import 'accept_countdown.dart';
 import 'order_status_badge.dart';
+import 'rider_pickup_card.dart';
 
 /// One Order History row: order no., status, total and time; taps through to Order
 /// Details. Orders carry no dish photos, so the thumbnail is a status-tinted icon tile.
@@ -66,6 +67,10 @@ class OrderHistoryCard extends StatelessWidget {
                     Formatters.dateTime(order.createdAt),
                     style: AppTextStyles.caption,
                   ),
+                  if (order.awaitingRiderPickup) ...[
+                    const SizedBox(height: 4),
+                    RiderPickupLine(order: order),
+                  ],
                   if (order.status == OrderStatus.placed &&
                       order.acceptDeadline != null) ...[
                     const SizedBox(height: 4),

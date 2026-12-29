@@ -11,6 +11,7 @@ import '../widgets/order_actions.dart';
 import '../widgets/order_details_sections.dart';
 import '../widgets/order_payout_card.dart';
 import '../widgets/order_status_badge.dart';
+import '../widgets/rider_pickup_card.dart';
 
 /// Order Details. [order] is the copy the list or the New Order popup pushed; the screen
 /// prefers the polled copy (#29) with the same id so a status change made elsewhere (the
@@ -52,6 +53,10 @@ class _OrderDetailsScreenState extends ConsumerState<OrderDetailsScreen> {
           children: [
             OrderStatusHeader(order: order),
             const SizedBox(height: 14),
+            if (order.awaitingRiderPickup) ...[
+              RiderPickupCard(order: order),
+              const SizedBox(height: 14),
+            ],
             OrderSectionCard(
               title: 'Customer Details',
               icon: Icons.person_rounded,
@@ -123,9 +128,16 @@ class _ActionBar extends StatelessWidget {
   String? get _waitingNote {
     switch (order.status) {
       case OrderStatus.readyForPickup:
+        if (order.awaitingRiderPickup) {
+          return order.riderArrivedAt == null
+              ? '${order.riderLabel} is coming for it. Keep the pickup code ready.'
+              : 'Give the food and the pickup code to ${order.riderLabel}.';
+        }
         return 'Packed. Waiting for a Garuda Pilot to pick it up.';
       case OrderStatus.outForDelivery:
-        return 'On the way to the customer.';
+        return order.riderName == null
+            ? 'On the way to the customer.'
+            : 'Picked up by ${order.riderLabel}. On the way to the customer.';
       case OrderStatus.delivered:
       case OrderStatus.cancelled:
       case OrderStatus.placed:

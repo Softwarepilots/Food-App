@@ -267,6 +267,17 @@ class OrderModel extends Equatable {
   final int? estimatedPrepMinutes;
   final DateTime? acceptDeadline;
 
+  /// The Garuda Pilot who accepted the order (#41), and their phone for the call button.
+  final String? riderName;
+  final String? riderPhone;
+
+  /// When the Pilot tapped Arrived (#124): the screen then says "<name> has arrived".
+  final DateTime? riderArrivedAt;
+
+  /// The 4-digit code the owner tells the Pilot at handover; the Pilot types it to pick up
+  /// (#125). Only sent while the order waits at the restaurant with a Pilot assigned.
+  final String? pickupCode;
+
   const OrderModel({
     required this.id,
     required this.orderNumber,
@@ -292,7 +303,17 @@ class OrderModel extends Equatable {
     required this.createdAt,
     this.estimatedPrepMinutes,
     this.acceptDeadline,
+    this.riderName,
+    this.riderPhone,
+    this.riderArrivedAt,
+    this.pickupCode,
   });
+
+  /// A Pilot has taken the packed order and is coming for it, or is at the counter.
+  bool get awaitingRiderPickup => status == OrderStatus.readyForPickup && riderName != null;
+
+  /// The Pilot's name for the screen; a Pilot always has one, this is only a safety net.
+  String get riderLabel => (riderName == null || riderName!.trim().isEmpty) ? 'Your Garuda Pilot' : riderName!;
 
   factory OrderModel.fromJson(Map<String, dynamic> json) => OrderModel(
     id: json['id'] as String,
@@ -325,6 +346,12 @@ class OrderModel extends Equatable {
     acceptDeadline: json['accept_deadline'] != null
         ? DateTime.tryParse(json['accept_deadline'].toString())
         : null,
+    riderName: json['delivery_partner_name'] as String?,
+    riderPhone: json['delivery_partner_phone'] as String?,
+    riderArrivedAt: json['rider_arrived_at'] != null
+        ? DateTime.tryParse(json['rider_arrived_at'].toString())
+        : null,
+    pickupCode: json['pickup_code'] as String?,
   );
 
   @override
@@ -353,6 +380,10 @@ class OrderModel extends Equatable {
     createdAt,
     estimatedPrepMinutes,
     acceptDeadline,
+    riderName,
+    riderPhone,
+    riderArrivedAt,
+    pickupCode,
   ];
 
   /// Garuda's commission rate as a label ("10", "12.5"), read back from the frozen
