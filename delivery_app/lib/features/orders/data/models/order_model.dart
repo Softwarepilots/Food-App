@@ -139,6 +139,12 @@ class OrderModel extends Equatable {
   final String? deliveryPartnerName;
   final String? deliveryPartnerPhone;
 
+  /// When the Pilot tapped Arrived at the restaurant (#124); null until then.
+  final DateTime? riderArrivedAt;
+
+  /// When the Pilot entered the pickup code (#125) and the order left with them.
+  final DateTime? pickedUpAt;
+
   const OrderModel({
     required this.id,
     required this.orderNumber,
@@ -163,7 +169,14 @@ class OrderModel extends Equatable {
     this.estimatedDeliveryAt,
     this.deliveryPartnerName,
     this.deliveryPartnerPhone,
+    this.riderArrivedAt,
+    this.pickedUpAt,
   });
+
+  /// Accepted (#41) and not picked up yet: the Pilot rides to the restaurant, taps Arrived
+  /// and types the code the restaurant shows (migration 0015). Only the Pilot's own orders
+  /// come back from #42, so ready_for_pickup here always means "mine, still at the restaurant".
+  bool get awaitingPickup => status == OrderStatus.readyForPickup;
 
   factory OrderModel.fromJson(Map<String, dynamic> json) => OrderModel(
         id: json['id'] as String,
@@ -189,6 +202,8 @@ class OrderModel extends Equatable {
         estimatedDeliveryAt: json['estimated_delivery_at'] == null ? null : _parseDate(json['estimated_delivery_at']),
         deliveryPartnerName: json['delivery_partner_name'] as String?,
         deliveryPartnerPhone: json['delivery_partner_phone'] as String?,
+        riderArrivedAt: json['rider_arrived_at'] == null ? null : _parseDate(json['rider_arrived_at']),
+        pickedUpAt: json['picked_up_at'] == null ? null : _parseDate(json['picked_up_at']),
       );
 
   @override
@@ -216,6 +231,8 @@ class OrderModel extends Equatable {
         estimatedDeliveryAt,
         deliveryPartnerName,
         deliveryPartnerPhone,
+        riderArrivedAt,
+        pickedUpAt,
       ];
 }
 

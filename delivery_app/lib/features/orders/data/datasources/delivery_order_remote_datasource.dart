@@ -43,11 +43,30 @@ class DeliveryOrderRemoteDataSource {
         return _page(res.data!);
       });
 
-  /// #41 POST /delivery/orders/{id}/accept/ → the claimed order (now `out_for_delivery`,
-  /// with the customer's name and phone). Someone else took it first → 409.
+  /// #41 POST /delivery/orders/{id}/accept/ → the claimed order, still `ready_for_pickup`
+  /// until the pickup code (#125), with the customer's name. Someone else took it first → 409.
   Future<OrderModel> acceptOrder(String orderId) => apiCall(() async {
     final res = await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.acceptOrder(orderId),
+    );
+    return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #124 POST /delivery/orders/{id}/arrived/ → the order with `rider_arrived_at` set (repeat
+  /// taps are harmless). Already picked up or cancelled → 409.
+  Future<OrderModel> markArrived(String orderId) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.arrivedAtRestaurant(orderId),
+    );
+    return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #125 POST /delivery/orders/{id}/pickup/ `{code}` → the order, now `out_for_delivery`.
+  /// Wrong code → 400 with `details.code`; five wrong codes → 429 for 15 minutes.
+  Future<OrderModel> pickUp(String orderId, String code) => apiCall(() async {
+    final res = await _dio.post<Map<String, dynamic>>(
+      ApiEndpoints.pickUpOrder(orderId),
+      data: {'code': code},
     );
     return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });

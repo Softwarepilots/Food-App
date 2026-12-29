@@ -17,6 +17,7 @@ import '../../data/models/tracking_model.dart';
 import '../providers/delivery_tracking_provider.dart';
 import '../providers/my_deliveries_provider.dart';
 import '../widgets/order_details_widgets.dart';
+import '../widgets/pickup_actions.dart';
 import '../widgets/tracking_map.dart';
 
 /// Order Details for one of the Pilot's deliveries (#42). Prefers the copy in
@@ -151,6 +152,8 @@ class _Details extends ConsumerWidget {
             child: switch (order.status) {
               OrderStatus.delivered ||
               OrderStatus.cancelled => OrderFinishedBanner(order: order),
+              // Accepted, food still at the restaurant: Arrived, then the pickup code.
+              OrderStatus.readyForPickup => PickupActions(order: order),
               OrderStatus.outForDelivery => AppButton(
                 label: 'Start Delivery',
                 icon: Icons.navigation_rounded,

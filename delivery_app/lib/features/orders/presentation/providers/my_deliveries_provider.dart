@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/error/app_exception.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/providers/order_sounds.dart';
 import '../../data/models/order_model.dart';
@@ -103,6 +104,37 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
         playOrderSound(ref, order.id, OrderSound.cancelled);
       }
     }
+  }
+
+  /// #124: at the restaurant. The restaurant's app now shows "<name> has arrived".
+  Future<void> markArrived(String orderId) => _step(
+    orderId,
+    () => ref.read(deliveryOrderRemoteDataSourceProvider).markArrived(orderId),
+  );
+
+  /// #125: the code from the restaurant. Out for delivery from here, so location sharing
+  /// (it follows out-for-delivery orders) starts with the new state.
+  Future<void> pickUp(String orderId, String code) => _step(
+    orderId,
+    () => ref.read(deliveryOrderRemoteDataSourceProvider).pickUp(orderId, code),
+  );
+
+  /// One server step on an order: swap in the server's copy; on any error reload (e.g. an
+  /// admin cancelled it) and rethrow so the screen shows the message.
+  Future<void> _step(String orderId, Future<OrderModel> Function() call) async {
+    final OrderModel updated;
+    try {
+      updated = await call();
+    } catch (e) {
+      if (e is! ValidationException) unawaited(refresh()); // a wrong code changes nothing
+      rethrow;
+    }
+    state = state.copyWith(
+      orders: [
+        for (final order in state.orders)
+          if (order.id == orderId) updated else order,
+      ],
+    );
   }
 
   Future<void> markDelivered(String orderId) async {

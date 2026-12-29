@@ -150,7 +150,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final active = ref
         .watch(myDeliveriesProvider)
         .orders
-        .where((o) => o.status == OrderStatus.outForDelivery)
+        // Riding to the restaurant (ready_for_pickup, mine) counts as active too.
+        .where((o) => o.awaitingPickup || o.status == OrderStatus.outForDelivery)
         .firstOrNull;
     final earnings = ref
         .watch(earningsProvider(EarningsPeriod.month))

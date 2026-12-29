@@ -63,6 +63,13 @@ class ApiEndpoints {
   static String acceptOrder(String orderId) =>
       '/delivery/orders/$orderId/accept/';
 
+  /// #124 POST - the Pilot is at the restaurant (the Partner app shows "has arrived").
+  static String arrivedAtRestaurant(String orderId) =>
+      '/delivery/orders/$orderId/arrived/';
+
+  /// #125 POST `{code}` - the restaurant's 4-digit pickup code → out_for_delivery.
+  static String pickUpOrder(String orderId) => '/delivery/orders/$orderId/pickup/';
+
   /// #70 PUT - the rider's latest GPS point while a delivery is in progress.
   static const String myLocation = '/delivery/partners/me/location/';
 
