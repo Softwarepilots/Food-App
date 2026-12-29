@@ -18,6 +18,7 @@ from app.modules.riders.schemas import (
     PartnerVerifyIn,
     PickupIn,
     RiderDocumentType,
+    RiderHereIn,
 )
 
 router = APIRouter(tags=["riders"])
@@ -118,9 +119,15 @@ async def accept_order(order_id: UUID, rider: User = Depends(rider_only), db: As
 
 
 @router.post("/delivery/orders/{order_id}/arrived/")
-async def arrived(order_id: UUID, rider: User = Depends(rider_only), db: AsyncSession = Depends(get_db)):
-    """#124: the assigned rider is at the restaurant; the owner sees "<name> has arrived"."""
-    return ok(await service.arrived(db, rider, order_id))
+async def arrived(
+    order_id: UUID,
+    body: RiderHereIn,
+    rider: User = Depends(rider_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#124: the assigned rider is at the restaurant (GPS within RIDER_GEOFENCE_M of its pin, else
+    409 `too_far`); the owner sees "<name> has arrived"."""
+    return ok(await service.arrived(db, rider, order_id, body))
 
 
 @router.post("/delivery/orders/{order_id}/pickup/")
@@ -150,10 +157,14 @@ async def my_deliveries(
 
 @router.post("/delivery/orders/{order_id}/deliver/")
 async def deliver_order(
-    order_id: UUID, rider: User = Depends(rider_only), db: AsyncSession = Depends(get_db)
+    order_id: UUID,
+    body: RiderHereIn,
+    rider: User = Depends(rider_only),
+    db: AsyncSession = Depends(get_db),
 ):
-    """#43: mark delivered. Only the assigned rider (else 404); not out for delivery -> 409."""
-    return ok(await service.deliver_order(db, rider, order_id))
+    """#43: mark delivered. Only the assigned rider (else 404); not out for delivery -> 409; GPS
+    more than RIDER_GEOFENCE_M from the customer's pin -> 409 `too_far`."""
+    return ok(await service.deliver_order(db, rider, order_id, body))
 
 
 @router.get("/delivery/admin/partners/")

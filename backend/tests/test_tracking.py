@@ -83,7 +83,7 @@ async def test_rider_location_reaches_the_customers_map(client, sent_otps):
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)).status_code == 200
     # Riding to the restaurant: not carrying the food yet, so nothing is shared.
     assert (await client.put(loc, json=point, headers=r1)).status_code == 409
-    from tests.test_riders import _pick_up
+    from tests.test_riders import _at, _pick_up
 
     await _pick_up(client, oid, r1)
     r = await client.put(loc, json=point, headers=r1)
@@ -105,7 +105,11 @@ async def test_rider_location_reaches_the_customers_map(client, sent_otps):
     assert (await client.get(f"/api/v1/orders/{uuid4()}/tracking/", headers=customer)).status_code == 404
 
     # Delivered: the rider's pin is gone and sharing stops.
-    assert (await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)).status_code == 200
+    assert (
+        await client.post(
+            f"/api/v1/delivery/orders/{oid}/deliver/", json=await _at(oid, "customer"), headers=r1
+        )
+    ).status_code == 200
     done = (await client.get(track, headers=customer)).json()["data"]
     assert (done["status"], done["rider"]) == ("delivered", None)
     assert (await client.put(loc, json=point, headers=r1)).status_code == 409

@@ -13,7 +13,7 @@ from app.core.database import SessionLocal, engine
 from app.modules.wallet import service as wallet
 from app.modules.wallet.schemas import EntryIn, UpiIn
 from tests.test_orders import ADDRESS
-from tests.test_riders import _rider_headers
+from tests.test_riders import _at, _rider_headers
 
 NEXT_WEEK = datetime.now(UTC) + timedelta(days=7)
 
@@ -164,7 +164,9 @@ async def _deliver(client, s: dict, payment_method: str = "cod") -> str:
     from tests.test_riders import _pick_up
 
     await _pick_up(client, oid, s["rider"])
-    d = await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=s["rider"])
+    d = await client.post(
+        f"/api/v1/delivery/orders/{oid}/deliver/", json=await _at(oid, "customer"), headers=s["rider"]
+    )
     assert d.status_code == 200, d.text
     return oid
 
@@ -263,13 +265,15 @@ async def test_online_order_unpaid_is_blocked(client, sent_otps):
             {"u": s["rider_id"], "o": oid},
         )
     deliver = f"/api/v1/delivery/orders/{oid}/deliver/"
-    r = await client.post(deliver, headers=s["rider"])
+    r = await client.post(deliver, json=await _at(oid, "customer"), headers=s["rider"])
     assert r.status_code == 409 and "online payment" in r.json()["error"]["message"]
     assert await _entries() == []
 
     async with engine.begin() as conn:
         await conn.execute(text("UPDATE orders SET payment_status = 'paid' WHERE id = :o"), {"o": oid})
-    assert (await client.post(deliver, headers=s["rider"])).status_code == 200
+    assert (
+        await client.post(deliver, json=await _at(oid, "customer"), headers=s["rider"])
+    ).status_code == 200
     m = await _money(oid)
     me = (await client.get("/api/v1/delivery/partners/me/wallet/", headers=s["rider"])).json()["data"]
     assert Decimal(me["balance"]) == m["rider_pay"]  # no cash collected on an online order
@@ -287,7 +291,9 @@ async def test_posted_once_and_cancelled_pays_nobody(client, sent_otps):
     oid = await _deliver(client, s)
     assert len(await _entries()) == 3
     assert (
-        await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=s["rider"])
+        await client.post(
+            f"/api/v1/delivery/orders/{oid}/deliver/", json=await _at(oid, "customer"), headers=s["rider"]
+        )
     ).status_code == 409
     # Posting again (a retried hook) is a no-op thanks to the unique (order, kind) index.
     async with SessionLocal() as db:

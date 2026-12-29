@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     # unset = #122 says `not_configured` and the apps use OpenStreetMap as before.
     google_maps_api_key: SecretStr | None = None
 
+    # How close (straight-line metres) a rider must be to the restaurant pin for #124 Arrived and
+    # to the customer's pin for #43 Delivered. Wide enough for phone GPS and a slightly-off pin.
+    rider_geofence_m: int = 200
+
     # Flat delivery fee (INR) added to every order by POST /orders/ (#24).
     delivery_fee: Decimal = Decimal("30.00")
 

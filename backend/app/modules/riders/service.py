@@ -31,6 +31,7 @@ from app.modules.notifications import push
 from app.modules.notifications import service as notifications
 from app.modules.orders import repository as orders_repo
 from app.modules.orders import service as orders_service
+from app.modules.orders.billing import straight_distance_m
 from app.modules.orders.schemas import OrderOut
 from app.modules.restaurants import storage
 from app.modules.restaurants.service import read_document
@@ -50,6 +51,7 @@ from app.modules.riders.schemas import (
     PartnerOut,
     PartnerStatusPatch,
     RiderDocumentOut,
+    RiderHereIn,
 )
 from app.modules.wallet import service as wallet
 from app.realtime.ws import publish_order_event
@@ -234,10 +236,40 @@ async def _pickup_row(db: AsyncSession, rider: User, order_id: UUID) -> dict:
     return row
 
 
-async def arrived(db: AsyncSession, rider: User, order_id: UUID) -> OrderOut:
-    """#124: the rider is at the restaurant. The owner is told once (repeat taps are no-ops)."""
+class TooFar(Conflict):
+    code = "too_far"
+
+
+def _how_far(metres: int) -> str:
+    return f"{metres} m" if metres < 1000 else f"{metres / 1000:.1f} km"
+
+
+async def _require_near(db: AsyncSession, order_id: UUID, here: RiderHereIn, place: str) -> None:
+    """Geofence for #124 (place="restaurant") and #43 (place="customer"): the rider's GPS fix
+    must be within settings.rider_geofence_m of that pin. A missing pin (old rows) isn't checked.
+    ponytail: the fix comes from the phone, so a fake-GPS app can still pass; the Pilot app
+    refuses mocked locations, and a server-side check against #70's track would be stronger."""
+    places = await orders_repo.rider_places(db, order_id)
+    lat, lng = places[f"{place}_lat"], places[f"{place}_lng"]
+    if lat is None or lng is None:
+        return
+    metres = straight_distance_m(float(here.latitude), float(here.longitude), float(lat), float(lng))
+    if metres > settings.rider_geofence_m:
+        await db.rollback()  # release the row lock
+        where = "the restaurant" if place == "restaurant" else "the customer's location"
+        action = "tap Arrived" if place == "restaurant" else "mark it delivered"
+        raise TooFar(
+            f"You're {_how_far(metres)} from {where}. Reach it first, then {action}.",
+            {"distance_m": [str(metres)]},
+        )
+
+
+async def arrived(db: AsyncSession, rider: User, order_id: UUID, here: RiderHereIn) -> OrderOut:
+    """#124: the rider is at the restaurant (GPS within the geofence). The owner is told once
+    (repeat taps are no-ops)."""
     row = await _pickup_row(db, rider, order_id)
     if row["rider_arrived_at"] is None:
+        await _require_near(db, order_id, here, "restaurant")
         await orders_repo.mark_arrived(db, order_id)
         await notifications.notify_rider_arrived(db, order_id, rider.full_name)
         await db.commit()
@@ -289,8 +321,9 @@ async def my_deliveries(db: AsyncSession, rider: User, page: Page) -> tuple[list
     return await orders_service.with_items(db, rows, "delivery_partner"), total
 
 
-async def deliver_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderOut:
-    """#43 in one transaction: mark delivered (COD -> paid), count it, put the rider back online,
+async def deliver_order(db: AsyncSession, rider: User, order_id: UUID, here: RiderHereIn) -> OrderOut:
+    """#43 (only at the customer's pin, see _require_near) in one transaction: mark delivered
+    (COD -> paid), count it, put the rider back online,
     post the wallet entries, commit, then tell the customer's and restaurant's apps."""
     await repo.lock_for_verify(db, rider.id)  # same lock order as #41: rider, then order
     current = await orders_repo.rider_order_for_update(db, rider.id, order_id)
@@ -298,6 +331,7 @@ async def deliver_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderO
         raise NotFound("Order not found.")  # not assigned to this rider
     if current != "out_for_delivery":
         raise Conflict(f"This order is {current.replace('_', ' ')} and can't be marked delivered.")
+    await _require_near(db, order_id, here, "customer")
     await wallet.ensure_deliverable(db, order_id)  # online and unpaid: 409
     await set_actor(db, rider.id)
     await orders_repo.mark_delivered(db, order_id)

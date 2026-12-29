@@ -239,10 +239,14 @@ async def test_analytics_and_payouts(client, sent_otps):
     assert (await client.get(payouts, headers=owner)).json()["data"] == []
 
     await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)
-    from tests.test_riders import _pick_up
+    from tests.test_riders import _at, _pick_up
 
     await _pick_up(client, oid, r1)
-    assert (await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)).status_code == 200
+    assert (
+        await client.post(
+            f"/api/v1/delivery/orders/{oid}/deliver/", json=await _at(oid, "customer"), headers=r1
+        )
+    ).status_code == 200
     today = datetime.now(UTC).astimezone(IST).date()
 
     # Same payout as #98: 100 subtotal - 15% commission - 18% GST on it = 82.30.

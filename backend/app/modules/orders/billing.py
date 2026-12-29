@@ -82,13 +82,17 @@ def percent_to_bps(percent: Decimal) -> int:
     return int((percent * 100).quantize(Decimal(1), ROUND_HALF_UP))
 
 
+def straight_distance_m(lat1: float, lng1: float, lat2: float, lng2: float) -> int:
+    """Haversine metres, rounded half up."""
+    p1, l1, p2, l2 = map(math.radians, (lat1, lng1, lat2, lng2))
+    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin((l2 - l1) / 2) ** 2
+    return math.floor(2 * _EARTH_M * math.asin(math.sqrt(min(h, 1))) + 0.5)
+
+
 def estimate_distance_m(lat1: float, lng1: float, lat2: float, lng2: float) -> int:
     """Estimated road distance: haversine metres (rounded) x ROAD_FACTOR, rounded half up.
     #13's SQL filter uses the same formula (restaurants/repository.py) so the lists agree."""
-    p1, l1, p2, l2 = map(math.radians, (lat1, lng1, lat2, lng2))
-    h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin((l2 - l1) / 2) ** 2
-    straight = math.floor(2 * _EARTH_M * math.asin(math.sqrt(min(h, 1))) + 0.5)
-    return math.floor(straight * ROAD_FACTOR + 0.5)
+    return math.floor(straight_distance_m(lat1, lng1, lat2, lng2) * ROAD_FACTOR + 0.5)
 
 
 def delivery_limit_m(rates: Rates, radius_km: Decimal | None) -> int | None:

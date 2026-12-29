@@ -287,10 +287,14 @@ async def test_earnings_endpoint(client, sent_otps):
     assert empty["change_percent"] is None and len(empty["daily"]) == 7
 
     await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)
-    from tests.test_riders import _pick_up
+    from tests.test_riders import _at, _pick_up
 
     await _pick_up(client, oid, r1)
-    assert (await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)).status_code == 200
+    assert (
+        await client.post(
+            f"/api/v1/delivery/orders/{oid}/deliver/", json=await _at(oid, "customer"), headers=r1
+        )
+    ).status_code == 200
     # Dosa 120 - 20 discount = 100 subtotal; default 15% commission = 15 + 18% GST on it 2.70
     # -> 82.30 payout (frozen by #24, migration 0011).
     for period in ("today", "week", "month"):
@@ -346,11 +350,11 @@ async def test_owner_order_notifications(client, sent_otps):
     async with engine.connect() as conn:
         rid = str(await conn.scalar(text("SELECT restaurant_id FROM orders WHERE id = :o"), {"o": oid}))
         number = await conn.scalar(text("SELECT order_number FROM orders WHERE id = :o"), {"o": oid})
-    from tests.test_riders import _pick_up
+    from tests.test_riders import _at, _pick_up
 
     await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)
     await _pick_up(client, oid, r1)
-    await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", headers=r1)
+    await client.post(f"/api/v1/delivery/orders/{oid}/deliver/", json=await _at(oid, "customer"), headers=r1)
 
     items = (await client.get("/api/v1/notifications/", headers=owner)).json()["data"]
     assert [(n["notification_type"], n["title"]) for n in reversed(items)] == [

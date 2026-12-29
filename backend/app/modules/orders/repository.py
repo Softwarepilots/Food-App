@@ -187,6 +187,26 @@ async def pickup_row_for_update(db: AsyncSession, rider_id: UUID, order_id: UUID
     return dict(m) if m else None
 
 
+async def rider_places(db: AsyncSession, order_id: UUID) -> dict:
+    """#124 / #43 geofence: the restaurant's pin and the customer's pin (either may be NULL on
+    old rows)."""
+    m = (
+        (
+            await db.execute(
+                text(
+                    "SELECT r.latitude AS restaurant_lat, r.longitude AS restaurant_lng,"
+                    " o.delivery_latitude AS customer_lat, o.delivery_longitude AS customer_lng"
+                    " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id = :o"
+                ),
+                {"o": order_id},
+            )
+        )
+        .mappings()
+        .one()
+    )
+    return dict(m)
+
+
 async def mark_arrived(db: AsyncSession, order_id: UUID) -> None:
     await db.execute(
         text("UPDATE orders SET rider_arrived_at = coalesce(rider_arrived_at, now()) WHERE id = :o"),

@@ -67,6 +67,13 @@ class PartnerStatusPatch(BaseModel):
     status: Literal["online", "offline"]
 
 
+class RiderHereIn(BaseModel):
+    """#124 / #43: the phone's GPS fix when the rider taps Arrived / Delivered."""
+
+    latitude: Annotated[Decimal, Field(ge=-90, le=90)]
+    longitude: Annotated[Decimal, Field(ge=-180, le=180)]
+
+
 class PickupIn(BaseModel):
     """#125. Matches the orders_pickup_code_format CHECK (4 digits)."""
 

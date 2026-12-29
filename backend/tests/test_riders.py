@@ -14,11 +14,34 @@ async def test_partner_routes_need_a_token(client):
     assert (await client.get("/api/v1/delivery/partners/me/")).status_code == 401
 
 
+async def _at(oid: str, place: str) -> dict:
+    """The rider's GPS fix for #124 (place="restaurant") / #43 (place="customer"): exactly on that
+    pin, so the geofence passes. Old rows without a pin aren't checked; any point does."""
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT r.latitude, r.longitude, o.delivery_latitude, o.delivery_longitude"
+                    " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id WHERE o.id = :o"
+                ),
+                {"o": oid},
+            )
+        ).one()
+    lat, lng = row[:2] if place == "restaurant" else row[2:]
+    if lat is None:
+        lat, lng = 10.92, 79.83
+    return {"latitude": str(lat), "longitude": str(lng)}
+
+
 async def _pick_up(client, oid: str, rider: dict) -> dict:
     """#124 Arrived + #125 Pickup with the code the restaurant's app shows (read from the DB here)."""
     async with engine.connect() as conn:
         code = await conn.scalar(text("SELECT pickup_code FROM orders WHERE id = :o"), {"o": oid})
-    assert (await client.post(f"/api/v1/delivery/orders/{oid}/arrived/", headers=rider)).status_code == 200
+    assert (
+        await client.post(
+            f"/api/v1/delivery/orders/{oid}/arrived/", json=await _at(oid, "restaurant"), headers=rider
+        )
+    ).status_code == 200
     r = await client.post(f"/api/v1/delivery/orders/{oid}/pickup/", json={"code": code}, headers=rider)
     assert r.status_code == 200, r.text
     return r.json()["data"]
@@ -378,12 +401,14 @@ async def test_my_deliveries_and_deliver(client, sent_otps):
 
     # #43: only the assigned rider; then delivered + COD paid; rider back online with +1.
     deliver = f"/api/v1/delivery/orders/{oid}/deliver/"
-    assert (await client.post(deliver, headers=r2)).status_code == 404
-    d = await client.post(deliver, headers=r1)
+    assert (await client.post(deliver, json=await _at(oid, "customer"), headers=r2)).status_code == 404
+    d = await client.post(deliver, json=await _at(oid, "customer"), headers=r1)
     assert d.status_code == 200, d.text
     o = d.json()["data"]
     assert (o["status"], o["payment_status"], o["customer_phone"]) == ("delivered", "paid", None)
-    assert (await client.post(deliver, headers=r1)).status_code == 409  # delivered is final
+    assert (
+        await client.post(deliver, json=await _at(oid, "customer"), headers=r1)
+    ).status_code == 409  # delivered is final
     me = (await client.get("/api/v1/delivery/partners/me/", headers=r1)).json()["data"]
     assert (me["status"], me["total_deliveries"]) == ("online", 1)
     history = (await client.get(mine, headers=r1)).json()["data"][0]
@@ -405,7 +430,9 @@ async def test_pickup_needs_the_restaurants_code(client, sent_otps):
     oid, customer, owner, r1, r2 = await _out_for_delivery(client, sent_otps)
     base = f"/api/v1/delivery/orders/{oid}"
     # Not assigned yet: neither step is open to anyone.
-    assert (await client.post(f"{base}/arrived/", headers=r1)).status_code == 404
+    assert (
+        await client.post(f"{base}/arrived/", json=await _at(oid, "restaurant"), headers=r1)
+    ).status_code == 404
     assert (await client.post(f"{base}/accept/", headers=r1)).status_code == 200
 
     # The restaurant sees the code; the customer and the rider never do.
@@ -424,9 +451,15 @@ async def test_pickup_needs_the_restaurants_code(client, sent_otps):
     assert mine["status"] == "ready_for_pickup" and mine["pickup_code"] is None
 
     # Another rider: 404. Arrived twice: one notification, same time.
-    assert (await client.post(f"{base}/arrived/", headers=r2)).status_code == 404
-    first = (await client.post(f"{base}/arrived/", headers=r1)).json()["data"]["rider_arrived_at"]
-    again = (await client.post(f"{base}/arrived/", headers=r1)).json()["data"]["rider_arrived_at"]
+    assert (
+        await client.post(f"{base}/arrived/", json=await _at(oid, "restaurant"), headers=r2)
+    ).status_code == 404
+    first = (await client.post(f"{base}/arrived/", json=await _at(oid, "restaurant"), headers=r1)).json()[
+        "data"
+    ]["rider_arrived_at"]
+    again = (await client.post(f"{base}/arrived/", json=await _at(oid, "restaurant"), headers=r1)).json()[
+        "data"
+    ]["rider_arrived_at"]
     assert first and first == again
     assert (await seen_by_owner())["rider_arrived_at"] == first
     kinds = [
@@ -436,7 +469,9 @@ async def test_pickup_needs_the_restaurants_code(client, sent_otps):
     assert kinds.count("rider_arrived") == 1
 
     # Can't deliver before pickup; bad format is a field error; a wrong code too.
-    assert (await client.post(f"{base}/deliver/", headers=r1)).status_code == 409
+    assert (
+        await client.post(f"{base}/deliver/", json=await _at(oid, "customer"), headers=r1)
+    ).status_code == 409
     bad = await client.post(f"{base}/pickup/", json={"code": "12a4"}, headers=r1)
     assert bad.status_code == 400 and "code" in bad.json()["error"]["details"]
     wrong = "0000" if code != "0000" else "1111"
@@ -448,9 +483,45 @@ async def test_pickup_needs_the_restaurants_code(client, sent_otps):
     assert ok.json()["data"]["status"] == "out_for_delivery" and ok.json()["data"]["picked_up_at"]
     assert (await seen_by_owner())["pickup_code"] is None  # done: the code is no longer shown
     assert (await client.post(f"{base}/pickup/", json={"code": code}, headers=r1)).status_code == 409
-    assert (await client.post(f"{base}/arrived/", headers=r1)).status_code == 409
-    assert (await client.post(f"{base}/deliver/", headers=r1)).status_code == 200
+    assert (
+        await client.post(f"{base}/arrived/", json=await _at(oid, "restaurant"), headers=r1)
+    ).status_code == 409
+    assert (
+        await client.post(f"{base}/deliver/", json=await _at(oid, "customer"), headers=r1)
+    ).status_code == 200
     assert PickupIn(code=" 0420 ").code == "0420"
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_arrived_and_delivered_need_the_rider_on_the_spot(client, sent_otps):
+    from tests.test_tracking import _out_for_delivery
+
+    oid, _customer, _owner, r1, _r2 = await _out_for_delivery(client, sent_otps)
+    base = f"/api/v1/delivery/orders/{oid}"
+    assert (await client.post(f"{base}/accept/", headers=r1)).status_code == 200
+
+    def moved(spot: dict, metres: float) -> dict:
+        # ~111 km per degree of latitude: shift the point north by `metres`.
+        return {**spot, "latitude": str(round(float(spot["latitude"]) + metres / 111_000, 6))}
+
+    restaurant = await _at(oid, "restaurant")
+    assert (await client.post(f"{base}/arrived/", headers=r1)).status_code == 400  # no GPS fix
+    far = await client.post(f"{base}/arrived/", json=moved(restaurant, 2000), headers=r1)
+    assert far.status_code == 409 and far.json()["error"]["code"] == "too_far", far.text
+    assert "km from the restaurant" in far.json()["error"]["message"]
+    near = await client.post(f"{base}/arrived/", json=moved(restaurant, 120), headers=r1)
+    assert near.status_code == 200 and near.json()["data"]["rider_arrived_at"]
+
+    await _pick_up(client, oid, r1)
+    customer = await _at(oid, "customer")
+    far = await client.post(f"{base}/deliver/", json=moved(customer, 600), headers=r1)
+    assert far.status_code == 409 and far.json()["error"]["code"] == "too_far"
+    assert "m from the customer" in far.json()["error"]["message"]
+    async with engine.connect() as conn:
+        status = await conn.scalar(text("SELECT status::text FROM orders WHERE id = :o"), {"o": oid})
+    assert status == "out_for_delivery"  # nothing changed
+    ok = await client.post(f"{base}/deliver/", json=moved(customer, 50), headers=r1)
+    assert ok.status_code == 200 and ok.json()["data"]["status"] == "delivered"
 
 
 @pytest.mark.usefixtures("db_clean")
