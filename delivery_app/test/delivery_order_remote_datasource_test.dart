@@ -152,10 +152,13 @@ void main() {
         },
       });
 
-      final order = await _datasource(adapter).markDelivered('o-1');
+      final order = await _datasource(
+        adapter,
+      ).markDelivered('o-1', latitude: 10.92, longitude: 79.83);
 
       final req = adapter.requests.single;
       expect([req.method, req.path], ['POST', '/delivery/orders/o-1/deliver/']);
+      expect(req.data, {'latitude': 10.92, 'longitude': 79.83});
       expect(order.status, OrderStatus.delivered);
       expect(order.paymentStatus, 'paid');
     },
@@ -173,7 +176,9 @@ void main() {
       });
 
       expect(
-        _datasource(adapter).markDelivered('o-1'),
+        _datasource(
+          adapter,
+        ).markDelivered('o-1', latitude: 10.92, longitude: 79.83),
         throwsA(
           isA<ServerException>().having(
             (e) => e.message,
@@ -185,30 +190,47 @@ void main() {
     },
   );
 
-  test('#70 sends the point as 6-decimal strings and drops an unknown heading', () async {
-    final adapter = _FakeAdapter(200, {
-      'success': true,
-      'data': {'order_id': 'o-1', 'recorded_at': '2026-12-21T10:00:00Z'},
-    });
+  test(
+    '#70 sends the point as 6-decimal strings and drops an unknown heading',
+    () async {
+      final adapter = _FakeAdapter(200, {
+        'success': true,
+        'data': {'order_id': 'o-1', 'recorded_at': '2026-12-21T10:00:00Z'},
+      });
 
-    await _datasource(adapter).shareLocation(latitude: 10.92012345, longitude: 79.8312, heading: -1);
+      await _datasource(
+        adapter,
+      ).shareLocation(latitude: 10.92012345, longitude: 79.8312, heading: -1);
 
-    final req = adapter.requests.single;
-    expect([req.method, req.path], ['PUT', '/delivery/partners/me/location/']);
-    expect(req.data, {'latitude': '10.920123', 'longitude': '79.831200'});
-  });
+      final req = adapter.requests.single;
+      expect(
+        [req.method, req.path],
+        ['PUT', '/delivery/partners/me/location/'],
+      );
+      expect(req.data, {'latitude': '10.920123', 'longitude': '79.831200'});
+    },
+  );
 
-  test('#70 with no delivery in progress (409) is a conflict ServerException', () async {
-    final adapter = _FakeAdapter(409, {
-      'success': false,
-      'error': {'code': 'conflict', 'message': "You have no delivery in progress, so your location isn't shared."},
-    });
+  test(
+    '#70 with no delivery in progress (409) is a conflict ServerException',
+    () async {
+      final adapter = _FakeAdapter(409, {
+        'success': false,
+        'error': {
+          'code': 'conflict',
+          'message':
+              "You have no delivery in progress, so your location isn't shared.",
+        },
+      });
 
-    expect(
-      _datasource(adapter).shareLocation(latitude: 10.9, longitude: 79.8),
-      throwsA(isA<ServerException>().having((e) => e.code, 'code', 'conflict')),
-    );
-  });
+      expect(
+        _datasource(adapter).shareLocation(latitude: 10.9, longitude: 79.8),
+        throwsA(
+          isA<ServerException>().having((e) => e.code, 'code', 'conflict'),
+        ),
+      );
+    },
+  );
 
   test('#71 parses the pins; a missing drop-off or rider stays null', () async {
     final adapter = _FakeAdapter(200, {
@@ -218,39 +240,59 @@ void main() {
         'status': 'out_for_delivery',
         'restaurant': {'latitude': '10.925000', 'longitude': '79.838000'},
         'delivery': null,
-        'rider': {'latitude': '10.920100', 'longitude': '79.831200', 'heading': '45.00',
-                  'recorded_at': '2026-12-21T10:00:00Z'},
+        'rider': {
+          'latitude': '10.920100',
+          'longitude': '79.831200',
+          'heading': '45.00',
+          'recorded_at': '2026-12-21T10:00:00Z',
+        },
       },
     });
 
     final t = await _datasource(adapter).getTracking('o-1');
 
     expect(adapter.requests.single.path, '/orders/o-1/tracking/');
-    expect(t.restaurant, const MapPointModel(latitude: 10.925, longitude: 79.838));
+    expect(
+      t.restaurant,
+      const MapPointModel(latitude: 10.925, longitude: 79.838),
+    );
     expect(t.delivery, isNull);
     expect(t.rider, const MapPointModel(latitude: 10.9201, longitude: 79.8312));
     expect(t.riderRecordedAt, isNotNull);
   });
 
   group('trip pay', () {
-    test('#40 rider_pay is the Pilot\'s earning, not the customer delivery fee', () async {
-      final adapter = _FakeAdapter(200, {
-        'success': true,
-        'data': [
-          {..._order('ready_for_pickup'), 'delivery_fee': '29.66', 'rider_pay': '29.00'},
-        ],
-        'meta': {'count': 1, 'next': null, 'previous': null},
-      });
+    test(
+      '#40 rider_pay is the Pilot\'s earning, not the customer delivery fee',
+      () async {
+        final adapter = _FakeAdapter(200, {
+          'success': true,
+          'data': [
+            {
+              ..._order('ready_for_pickup'),
+              'delivery_fee': '29.66',
+              'rider_pay': '29.00',
+            },
+          ],
+          'meta': {'count': 1, 'next': null, 'previous': null},
+        });
 
-      final order = (await _datasource(adapter).getAvailableOrders()).items.single;
+        final order = (await _datasource(
+          adapter,
+        ).getAvailableOrders()).items.single;
 
-      expect(order.riderPay, 29.0);
-      expect(order.deliveryFee, 29.66);
-      expect(order.tripPay, 29.0);
-    });
+        expect(order.riderPay, 29.0);
+        expect(order.deliveryFee, 29.66);
+        expect(order.tripPay, 29.0);
+      },
+    );
 
     test('an order without rider_pay falls back to the delivery fee', () {
-      final order = OrderModel.fromJson({..._order('delivered'), 'delivery_fee': '30.00', 'rider_pay': null});
+      final order = OrderModel.fromJson({
+        ..._order('delivered'),
+        'delivery_fee': '30.00',
+        'rider_pay': null,
+      });
 
       expect(order.riderPay, isNull);
       expect(order.tripPay, 30.0);
@@ -262,11 +304,40 @@ void main() {
         'delivery_fee': '29.66',
         'rider_pay': '29.00',
       });
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: DeliveryOrderCard(order: order))));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: DeliveryOrderCard(order: order)),
+        ),
+      );
 
       expect(find.text('Trip pay'), findsOneWidget);
       expect(find.textContaining('29.00'), findsOneWidget);
       expect(find.textContaining('29.66'), findsNothing);
     });
+  });
+
+  test('markArrived sends the GPS fix; too far comes back as too_far', () async {
+    final adapter = _FakeAdapter(409, {
+      'success': false,
+      'error': {
+        'code': 'too_far',
+        'message':
+            "You're 1.2 km from the restaurant. Reach it first, then tap Arrived.",
+        'details': {
+          'distance_m': ['1200'],
+        },
+      },
+    });
+    await expectLater(
+      _datasource(adapter).markArrived('o-1', latitude: 10.9, longitude: 79.8),
+      throwsA(
+        isA<ServerException>()
+            .having((e) => e.code, 'code', 'too_far')
+            .having((e) => e.message, 'message', contains('1.2 km')),
+      ),
+    );
+    final req = adapter.requests.single;
+    expect([req.method, req.path], ['POST', '/delivery/orders/o-1/arrived/']);
+    expect(req.data, {'latitude': 10.9, 'longitude': 79.8});
   });
 }

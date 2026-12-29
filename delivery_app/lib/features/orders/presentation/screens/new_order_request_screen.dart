@@ -8,8 +8,6 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
@@ -18,6 +16,7 @@ import '../../data/models/order_model.dart';
 import '../providers/available_orders_provider.dart';
 import '../providers/new_order_alert_provider.dart';
 import '../widgets/cash_limit_dialog.dart';
+import '../widgets/new_order_details.dart';
 import '../widgets/new_order_widgets.dart';
 
 /// New Order Request: one open order (#40) to accept (#41) or decline. Opened by Home's
@@ -135,70 +134,20 @@ class _NewOrderRequestScreenState extends ConsumerState<NewOrderRequestScreen> {
   }
 
   Widget _buildRequest(OrderModel order) {
-    final minutes = order.minutesUntilEstimatedDelivery();
     return Column(
       children: [
         Expanded(
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
-              AppNetworkImage(
-                url: order.restaurantImageUrl,
-                height: 190,
-                width: double.infinity,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-                child: Column(
-                  children: [
-                    Text(
-                      order.restaurantName,
-                      style: AppTextStyles.headlineSmall,
-                      textAlign: TextAlign.center,
-                    ),
-                    if (order.deliveryAddressText.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Icon(
-                            Icons.location_on_rounded,
-                            color: AppColors.primary,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              order.deliveryAddressText,
-                              style: AppTextStyles.bodySmall,
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    Text('Trip pay', style: AppTextStyles.caption),
-                    Text(
-                      Formatters.currency(order.tripPay),
-                      style: AppTextStyles.displayLarge.copyWith(
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${order.items.length} item${order.items.length == 1 ? '' : 's'} · '
-                      '${order.paymentMethod == 'cod' ? 'Collect ${Formatters.currency(order.totalAmount)} cash' : 'Paid online'}',
-                      style: AppTextStyles.bodySmall,
-                    ),
-                    if (minutes != null) ...[
-                      const SizedBox(height: 14),
-                      DeliveryWithinChip(minutes: minutes),
-                    ],
-                  ],
+              // No photo: skip the empty grey box so the details sit higher up.
+              if (order.restaurantImageUrl.isNotEmpty)
+                AppNetworkImage(
+                  url: order.restaurantImageUrl,
+                  height: 150,
+                  width: double.infinity,
                 ),
-              ),
+              NewOrderDetails(order: order),
             ],
           ),
         ),

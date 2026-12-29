@@ -11,6 +11,7 @@ import '../../../earnings/presentation/providers/earnings_provider.dart';
 import '../../../profile/presentation/providers/partner_provider.dart';
 import '../../../settings/presentation/providers/pilot_settings_provider.dart';
 import 'available_orders_provider.dart';
+import 'location_sharing_provider.dart';
 
 class MyDeliveriesState extends Equatable {
   final List<OrderModel> orders;
@@ -106,11 +107,18 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
     }
   }
 
-  /// #124: at the restaurant. The restaurant's app now shows "<name> has arrived".
-  Future<void> markArrived(String orderId) => _step(
-    orderId,
-    () => ref.read(deliveryOrderRemoteDataSourceProvider).markArrived(orderId),
-  );
+  /// #124: at the restaurant (the server checks this GPS fix is near its pin). The
+  /// restaurant's app now shows "<name> has arrived".
+  Future<void> markArrived(String orderId) => _step(orderId, () async {
+    final here = await ref.read(deviceLocationDataSourceProvider).currentFix();
+    return ref
+        .read(deliveryOrderRemoteDataSourceProvider)
+        .markArrived(
+          orderId,
+          latitude: here.latitude,
+          longitude: here.longitude,
+        );
+  });
 
   /// #125: the code from the restaurant. Out for delivery from here, so location sharing
   /// (it follows out-for-delivery orders) starts with the new state.
@@ -126,7 +134,10 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
     try {
       updated = await call();
     } catch (e) {
-      if (e is! ValidationException) unawaited(refresh()); // a wrong code changes nothing
+      // A wrong code, or not there yet / no GPS, changes nothing on the server.
+      if (e is! ValidationException && !isWhereaboutsError(e)) {
+        unawaited(refresh());
+      }
       rethrow;
     }
     state = state.copyWith(
@@ -137,15 +148,23 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
     );
   }
 
+  /// #43: only at the customer's door (the server checks this GPS fix is near their pin).
   Future<void> markDelivered(String orderId) async {
     final OrderModel updated;
     try {
+      final here = await ref
+          .read(deviceLocationDataSourceProvider)
+          .currentFix();
       updated = await ref
           .read(deliveryOrderRemoteDataSourceProvider)
-          .markDelivered(orderId);
-    } catch (_) {
+          .markDelivered(
+            orderId,
+            latitude: here.latitude,
+            longitude: here.longitude,
+          );
+    } catch (e) {
       // e.g. 409: an admin cancelled it meanwhile. Reload so the card shows the real status.
-      unawaited(refresh());
+      if (!isWhereaboutsError(e)) unawaited(refresh());
       rethrow;
     }
     state = state.copyWith(
@@ -161,6 +180,12 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
     ref.invalidate(earningsProvider);
   }
 }
+
+/// Errors that mean "not at the spot yet" or "no usable GPS": the order itself is unchanged,
+/// so the screen only shows the message (no reload).
+bool isWhereaboutsError(Object e) =>
+    e is ServerException &&
+    (e.code == 'too_far' || e.code.startsWith('location_'));
 
 /// Plays an order sound unless Settings → Notification sound is off.
 void playOrderSound(Ref ref, String orderId, OrderSound sound) {

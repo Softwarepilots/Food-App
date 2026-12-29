@@ -10,14 +10,16 @@ import '../models/tracking_model.dart';
 
 /// Rider orders: #40-#43, plus live tracking #70 and #71.
 class DeliveryOrderRemoteDataSource {
-  DeliveryOrderRemoteDataSource(this._dio, {ApiCache? cache}) : _cache = cache ?? ApiCache.memory();
+  DeliveryOrderRemoteDataSource(this._dio, {ApiCache? cache})
+    : _cache = cache ?? ApiCache.memory();
 
   final Dio _dio;
   final ApiCache _cache;
 
   /// The last #42 reply; null when nothing is saved. (#40 is never saved: open jobs go
   /// within seconds, and a saved one could pop up as a New Order Request.)
-  PaginatedResult<OrderModel>? cachedMyDeliveries() => _cache.read(ApiEndpoints.myDeliveries, _page);
+  PaginatedResult<OrderModel>? cachedMyDeliveries() =>
+      _cache.read(ApiEndpoints.myDeliveries, _page);
 
   /// #40 GET /delivery/orders/available/ → `ready_for_pickup` orders no rider has claimed,
   /// oldest first, without customer details. Offline or unverified riders get a 403.
@@ -52,11 +54,18 @@ class DeliveryOrderRemoteDataSource {
     return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
-  /// #124 POST /delivery/orders/{id}/arrived/ → the order with `rider_arrived_at` set (repeat
-  /// taps are harmless). Already picked up or cancelled → 409.
-  Future<OrderModel> markArrived(String orderId) => apiCall(() async {
+  /// #124 POST /delivery/orders/{id}/arrived/ `{latitude, longitude}` → the order with
+  /// `rider_arrived_at` set (repeat taps are harmless). The point must be near the restaurant,
+  /// else 409 `too_far` ("You're 1.2 km from the restaurant..."). Already picked up or
+  /// cancelled → 409.
+  Future<OrderModel> markArrived(
+    String orderId, {
+    required double latitude,
+    required double longitude,
+  }) => apiCall(() async {
     final res = await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.arrivedAtRestaurant(orderId),
+      data: {'latitude': latitude, 'longitude': longitude},
     );
     return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
@@ -71,11 +80,17 @@ class DeliveryOrderRemoteDataSource {
     return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
-  /// #43 POST /delivery/orders/{id}/deliver/ → the delivered order (COD becomes paid).
-  /// Not out for delivery any more (e.g. cancelled by an admin) → 409.
-  Future<OrderModel> markDelivered(String orderId) => apiCall(() async {
+  /// #43 POST /delivery/orders/{id}/deliver/ `{latitude, longitude}` → the delivered order
+  /// (COD becomes paid). The point must be near the customer's pin, else 409 `too_far`. Not
+  /// out for delivery any more (e.g. cancelled by an admin) → 409.
+  Future<OrderModel> markDelivered(
+    String orderId, {
+    required double latitude,
+    required double longitude,
+  }) => apiCall(() async {
     final res = await _dio.post<Map<String, dynamic>>(
       ApiEndpoints.deliverOrder(orderId),
+      data: {'latitude': latitude, 'longitude': longitude},
     );
     return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
@@ -94,32 +109,45 @@ class DeliveryOrderRemoteDataSource {
         'latitude': latitude.toStringAsFixed(6),
         'longitude': longitude.toStringAsFixed(6),
         // Devices report -1 (or nothing) when the heading is unknown.
-        if (heading != null && heading >= 0 && heading < 360) 'heading': heading.toStringAsFixed(2),
+        if (heading != null && heading >= 0 && heading < 360)
+          'heading': heading.toStringAsFixed(2),
       },
     );
   });
 
   /// #71 GET /orders/{id}/tracking/ → the map pins. Only the assigned rider (else 404).
   Future<OrderTrackingModel> getTracking(String orderId) => apiCall(() async {
-    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.orderTracking(orderId));
-    return OrderTrackingModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+    final res = await _dio.get<Map<String, dynamic>>(
+      ApiEndpoints.orderTracking(orderId),
+    );
+    return OrderTrackingModel.fromJson(
+      res.data!['data'] as Map<String, dynamic>,
+    );
   });
 
   /// #75 GET /orders/{id}/messages/ → the chat with the customer, oldest first. With [after]
   /// (the last message id already shown) only newer messages come back. Only the assigned rider.
-  Future<OrderChatModel> getChat(String orderId, {String? after}) => apiCall(() async {
-    final res = await _dio.get<Map<String, dynamic>>(
-      ApiEndpoints.orderMessages(orderId),
-      queryParameters: {'after': ?after},
-    );
-    return OrderChatModel.fromJson(res.data!['data'] as Map<String, dynamic>);
-  });
+  Future<OrderChatModel> getChat(String orderId, {String? after}) => apiCall(
+    () async {
+      final res = await _dio.get<Map<String, dynamic>>(
+        ApiEndpoints.orderMessages(orderId),
+        queryParameters: {'after': ?after},
+      );
+      return OrderChatModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+    },
+  );
 
   /// #76 POST /orders/{id}/messages/ → the saved message. 409 once the order is delivered.
-  Future<OrderMessageModel> sendMessage(String orderId, String body) => apiCall(() async {
-    final res = await _dio.post<Map<String, dynamic>>(ApiEndpoints.orderMessages(orderId), data: {'body': body});
-    return OrderMessageModel.fromJson(res.data!['data'] as Map<String, dynamic>);
-  });
+  Future<OrderMessageModel> sendMessage(String orderId, String body) =>
+      apiCall(() async {
+        final res = await _dio.post<Map<String, dynamic>>(
+          ApiEndpoints.orderMessages(orderId),
+          data: {'body': body},
+        );
+        return OrderMessageModel.fromJson(
+          res.data!['data'] as Map<String, dynamic>,
+        );
+      });
 
   static PaginatedResult<OrderModel> _page(Map<String, dynamic> body) {
     final items = (body['data'] as List<dynamic>)
