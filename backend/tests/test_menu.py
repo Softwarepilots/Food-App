@@ -116,6 +116,46 @@ async def test_add_dish(client):
     assert (await client.post(url, json=DOSA, headers=other)).status_code == 404
 
 
+async def test_edit_dish_needs_a_token(client):
+    url = f"/api/v1/menu/restaurants/{uuid4()}/foods/{uuid4()}/"
+    assert (await client.patch(url, json={"name": "Idli"})).status_code == 401
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_edit_dish(client):
+    h, rid, (dosa, _) = await _restaurant_with_foods(client)
+    url = f"/api/v1/menu/restaurants/{rid}/foods/{dosa}/"
+
+    r = await client.patch(
+        url, json={"name": " Ghee Dosa ", "base_price": 140, "food_type": "vegan"}, headers=h
+    )
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert (d["name"], d["base_price"], d["food_type"]) == ("Ghee Dosa", "140.00", "vegan")
+    assert d["is_available"] is True  # untouched
+
+    # Only the sent fields change; null leaves a field alone (except description).
+    r = await client.patch(url, json={"description": "Crispy", "name": None}, headers=h)
+    assert r.json()["data"]["description"] == "Crispy" and r.json()["data"]["name"] == "Ghee Dosa"
+    r = await client.patch(url, json={"description": ""}, headers=h)
+    assert r.json()["data"]["description"] is None
+
+    bad = await client.patch(url, json={"base_price": 0}, headers=h)
+    assert bad.status_code == 400 and "base_price" in bad.json()["error"]["details"]
+
+    # An admin discount must stay below the new price.
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE foods SET discount_amount = 50 WHERE id = :f"), {"f": dosa})
+    bad = await client.patch(url, json={"base_price": 50}, headers=h)
+    assert bad.status_code == 400 and "base_price" in bad.json()["error"]["details"]
+
+    # Unknown dish and another owner's restaurant: both 404.
+    missing = f"/api/v1/menu/restaurants/{rid}/foods/{uuid4()}/"
+    assert (await client.patch(missing, json={"name": "X"}, headers=h)).status_code == 404
+    other = await _owner_headers(client, 2)
+    assert (await client.patch(url, json={"name": "X"}, headers=other)).status_code == 404
+
+
 # ---------- admin menu management (A12): #79-#85 ----------
 from app.modules.menu import service as menu_service  # noqa: E402
 from app.modules.menu.schemas import AdminFoodIn  # noqa: E402

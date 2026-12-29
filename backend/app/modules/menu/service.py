@@ -26,6 +26,7 @@ from app.modules.menu.schemas import (
     MenuCategoryOut,
     MenuOut,
     OwnerFoodOut,
+    OwnerFoodPatch,
     PricingOut,
     VariantOut,
 )
@@ -67,6 +68,33 @@ async def set_availability(
         raise NotFound("Dish not found.")
     # Unavailable dishes stay listed for customers but can't be ordered (is_orderable=false).
     food.is_available = value
+    await db.commit()
+    await db.refresh(food)  # picks up updated_at from the foods_updated_at trigger
+    return OwnerFoodOut.model_validate(food)
+
+
+async def update_food(
+    db: AsyncSession, owner: User, restaurant_id: UUID, food_id: UUID, body: OwnerFoodPatch
+) -> OwnerFoodOut:
+    """#126: the owner edits one of their own dishes (else 404). Customers see the change on
+    their next #19 read; nothing is cached server-side."""
+    rid = await _owned_restaurant_id(db, owner, restaurant_id)
+    food = await repo.food_in(db, rid, food_id)
+    if food is None:
+        raise NotFound("Dish not found.")
+    changes = body.model_dump(exclude_unset=True)
+    # `null` only clears the description; for the other fields it means "leave as is".
+    changes = {k: v for k, v in changes.items() if v is not None or k == "description"}
+    if "description" in changes:
+        changes["description"] = changes["description"] or None
+    # An admin-set discount (#81) must stay below the price (foods_discount_below_price).
+    if changes.get("base_price", food.base_price) <= food.discount_amount:
+        raise ValidationFailed(
+            "The price must be more than this dish's discount.",
+            {"base_price": [f"Must be more than the discount of {food.discount_amount}."]},
+        )
+    for field, value in changes.items():
+        setattr(food, field, value)
     await db.commit()
     await db.refresh(food)  # picks up updated_at from the foods_updated_at trigger
     return OwnerFoodOut.model_validate(food)

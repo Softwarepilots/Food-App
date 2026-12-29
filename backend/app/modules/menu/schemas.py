@@ -19,6 +19,16 @@ class FoodCreateIn(BaseModel):
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
 
 
+class OwnerFoodPatch(BaseModel):
+    """#126 Edit Dish. Only the fields sent change; the rules match #22 (and the foods CHECKs).
+    `description: null` or "" clears it."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+    base_price: Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)] | None = None
+    food_type: FoodType | None = None
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+
+
 class OwnerFoodOut(BaseModel):
     """#21/#23 owner view: the `foods` columns R8 shows. Pricing, variants and add-ons
     come with the customer menu (#19)."""

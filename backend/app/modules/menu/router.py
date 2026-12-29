@@ -14,6 +14,7 @@ from app.modules.menu.schemas import (
     CategoryCreateIn,
     FoodAvailabilityPatch,
     FoodCreateIn,
+    OwnerFoodPatch,
 )
 
 router = APIRouter(tags=["menu"])
@@ -53,6 +54,19 @@ async def patch_availability(
 ):
     """#23: R8 dish on/off switch. The dish must belong to the path's restaurant, else 404."""
     return ok(await service.set_availability(db, owner, restaurant_id, food_id, body.is_available))
+
+
+@router.patch("/menu/restaurants/{restaurant_id}/foods/{food_id}/")
+async def update_food(
+    restaurant_id: UUID,
+    food_id: UUID,
+    body: OwnerFoodPatch,
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#126: R9 Edit Dish (name, price, type, description; only the fields sent change).
+    The dish must belong to the path's restaurant, else 404."""
+    return ok(await service.update_food(db, owner, restaurant_id, food_id, body))
 
 
 @router.get("/menu/restaurants/{restaurant_id}/menu/")
