@@ -158,6 +158,7 @@ R = restaurant, D = rider, A = admin.
 | 21 | GET | `/menu/restaurants/{id}/foods/` | R | — | `Food[]` (owner view) |
 | 22 | POST | `/menu/restaurants/{id}/foods/` | R | `{ name, base_price, food_type }` | `Food` |
 | 23 | PATCH | `/menu/restaurants/{id}/foods/{foodId}/availability/` | R | `{ "is_available": false }` | `Food` |
+| 126 | PATCH | `/menu/restaurants/{id}/foods/{foodId}/` | R | `{ name?, base_price?, food_type?, description? }` (only the fields sent change; `description: ""`/`null` clears it) | `Food`. Same rules as #22; `base_price` must stay above an admin-set `discount_amount` (400 `details.base_price`). Not this owner's dish → 404. The Partner app takes whole rupees (1–9999) and offers veg/vegan from the Veg tab, non_veg/egg from Non-Veg |
 | 85 | POST | `/menu/restaurants/{id}/foods/{foodId}/image/` | R | multipart `file` (PNG/JPEG/WEBP/GIF, ≤5 MB) | `Food` (owner view) with the new `image_url`. Uploads to Supabase Storage's public `foods` bucket (`<restaurant_id>/<food_id>-<random>.<ext>`, auto-created on first use). Another owner's restaurant or a dish not in it → 404 |
 | 79 | GET | `/menu/admin/restaurants/{id}/foods/` | A | — | `AdminMenu` = `{ restaurant_id, restaurant_name, categories:[{ id, name, sort_order }], foods: AdminFood[] }`. Any restaurant, any approval status; every dish, available or not |
 | 80 | POST | `/menu/admin/restaurants/{id}/foods/` | A | `{ name, base_price, discount_amount?=0, gst_rate?=5, food_type?="veg", description?, category_id?, is_available?=true, is_bestseller?=false }` | `AdminFood` (201). `discount_amount < base_price`, `gst_rate` 0–28, `category_id` must belong to the restaurant (else 400 `details.category_id`). Audited (`food.create`) |
@@ -270,9 +271,9 @@ A dish with sizes needs a `variant_id`. `payment_method: "online"` is accepted a
 | 40 | GET | `/delivery/orders/available/` | `?page&page_size` | `Order[]` + `meta` (ready, unclaimed, oldest first; `customer_name`/`customer_phone` are `null`; `payment_method` `cod`\|`online` tells the rider whether cash is collected) |
 | 41 | POST | `/delivery/orders/{id}/accept/` | — | `Order`, still **`ready_for_pickup`** (migration 0015): assigns the rider and gives the order a 4-digit `pickup_code` (shown to the restaurant only); the rider then uses #124/#125. A **cash** order when the rider already holds cash ≥ `rider_cash_limit` (−wallet balance) → 409 with code **`cash_limit`** and the message "You're holding ₹X in cash. Deposit it with Garuda before taking another cash order." Online orders are never blocked |
 | 42 | GET | `/delivery/orders/mine/` | `?page&page_size` | `Order[]` + `meta` (newest first; `customer_phone` only while `out_for_delivery`) |
-| 124 | POST | `/delivery/orders/{id}/arrived/` | — | `Order` with `rider_arrived_at`. Only the assigned rider (else 404), only while `ready_for_pickup` (else 409). Repeat taps keep the first time and notify once (`rider_arrived`) |
+| 124 | POST | `/delivery/orders/{id}/arrived/` | `{ "latitude": 10.92, "longitude": 79.83 }` (required) | `Order` with `rider_arrived_at`. Only the assigned rider (else 404), only while `ready_for_pickup` (else 409). Repeat taps keep the first time and notify once (`rider_arrived`). The rider must be within `RIDER_GEOFENCE_M` (default 200 m, straight line) of the restaurant's pin, else 409 **`too_far`** "You're 1.2 km from the restaurant. Reach it first, then tap Arrived." with `details.distance_m`; a missing pin (old rows) isn't checked. The Pilot app sends a fresh GPS fix and refuses mocked (fake-GPS) locations |
 | 125 | POST | `/delivery/orders/{id}/pickup/` | `{ "code": "1234" }` (4 digits, spaces trimmed) | `Order`, now `out_for_delivery` (`picked_up_at` stamped; `rider_arrived_at` too if #124 was skipped). The code the restaurant's app shows. Wrong code → 400 `details.code`; 5 wrong codes → 429 for 15 minutes; not assigned → 404; not waiting for pickup → 409 |
-| 43 | POST | `/delivery/orders/{id}/deliver/` | — | `Order`. Online order not paid yet → 409 `conflict` "The online payment hasn't been received." Posts the wallet entries (§2.13) in the same transaction |
+| 43 | POST | `/delivery/orders/{id}/deliver/` | `{ "latitude", "longitude" }` (required) | `Order`. Online order not paid yet → 409 `conflict` "The online payment hasn't been received." Posts the wallet entries (§2.13) in the same transaction. The rider must be within `RIDER_GEOFENCE_M` (default 200 m, straight line) of the order's delivery (customer) pin, else 409 **`too_far`** "You're 1.2 km from the customer's location. Reach it first, then mark it delivered." with `details.distance_m`; a missing pin (old rows) isn't checked. The Pilot app sends a fresh GPS fix and refuses mocked (fake-GPS) locations |
 | 93 | GET | `/delivery/partners/me/earnings/` | `?period=today\|week\|month` (default `today`; anything else → 400 `validation_error`, `details.period`) | `Earnings`. A rider earns each delivered order's `rider_pay` (frozen by #24 since migration 0011; older orders: their `delivery_fee`). `delivery_fees` keeps its name and means that trip pay. Windows in Asia/Kolkata time on `orders.delivered_at`: today = midnight→now, week = Monday 00:00→now, month = the 1st 00:00→now; `previous_total` = all of yesterday / last Mon–Sun week / last calendar month. No rider profile → 404 |
 | 70 | PUT | `/delivery/partners/me/location/` | `{ latitude, longitude, heading? }` (decimal strings or numbers; bounds = the table's CHECKs) | `{ order_id, recorded_at }`. Only while the rider has an order `out_for_delivery` (else 409); saves the latest point and pushes `rider_location` on that order's WebSocket. Max 30 per minute per rider |
 | 58 | GET | `/delivery/partners/me/documents/` | — | `RiderDocument[]` (the Setup files uploaded so far) |
@@ -520,7 +521,7 @@ What each table is, who writes it, and which endpoints touch it.
 | | R6 Dashboard | 33, 34 |
 | | R7 Orders (+ R7a prep sheet) | 29, 30 |
 | | R8 Menu | 21, 23, 85 |
-| | R9 Add Dish | 22 |
+| | R9 Add / Edit Dish | 22, 126 |
 | | R10 Settings | 34, 6 |
 | | R11 Business Hours | 35, 36 |
 | Rider | D1 Splash | 7, 37 |
@@ -576,6 +577,7 @@ R = read, I = insert, U = update, D = delete. "T" means the action happens throu
 | 21 | GET owner foods | foods R |
 | 22 | POST food | foods I |
 | 23 | PATCH availability | foods U (`is_available`) |
+| 126 | PATCH dish | foods U (`name`, `base_price`, `food_type`, `description`) |
 | 85 | POST owner food image | restaurants R (ownership) · foods U (`image_url`); file in Supabase Storage `foods` bucket |
 | 79 | GET admin menu | restaurants R · menu_categories R · foods R |
 | 80 | POST admin food | restaurants R · menu_categories R · foods I · admin_audit_logs I |
