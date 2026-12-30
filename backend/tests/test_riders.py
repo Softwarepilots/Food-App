@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.core.database import engine
 from tests.test_orders import ADDRESS
-from tests.test_restaurants import _owner_headers
+from tests.test_restaurants import BODY, _owner_headers
 
 
 async def test_partner_routes_need_a_token(client):
@@ -337,7 +337,8 @@ async def test_job_board_and_accept(client, sent_otps):
     assert o["pickup_code"] is None and o["rider_arrived_at"] is None
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r2)).status_code == 409
     assert (await client.post(f"/api/v1/delivery/orders/{uuid4()}/accept/", headers=r2)).status_code == 404
-    assert (await client.get(board, headers=r1)).status_code == 409  # finish the delivery first
+    # Holding one order not yet picked up: the board shows only that restaurant's other orders.
+    assert (await client.get(board, headers=r1)).json()["data"] == []
     assert (await client.get(board, headers=r2)).json()["data"] == []
     me = (await client.get("/api/v1/delivery/partners/me/", headers=r1)).json()["data"]
     assert me["status"] == "on_delivery"
@@ -538,3 +539,71 @@ async def test_five_wrong_pickup_codes_lock_pickup(client, sent_otps):
         assert (await client.post(f"{base}/pickup/", json={"code": wrong}, headers=r1)).status_code == 400
     # Locked for 15 minutes, even with the right code.
     assert (await client.post(f"{base}/pickup/", json={"code": code}, headers=r1)).status_code == 429
+
+
+# ---------- two orders at once (settings.rider_max_orders, same restaurant) ----------
+@pytest.mark.usefixtures("db_clean")
+async def test_rider_adds_a_second_order_from_the_same_restaurant(client, sent_otps):
+    from tests.test_tracking import _out_for_delivery
+
+    o1, customer, owner, r1, _r2 = await _out_for_delivery(client, sent_otps)
+    first = (await client.get(f"/api/v1/orders/{o1}/", headers=customer)).json()["data"]
+
+    async def ready_order() -> str:
+        async with engine.connect() as conn:
+            aid = await conn.scalar(text("SELECT id FROM addresses LIMIT 1"))
+            fid = await conn.scalar(text("SELECT food_id FROM order_items WHERE order_id = :o"), {"o": o1})
+        body = {"restaurant_id": first["restaurant_id"], "address_id": str(aid), "payment_method": "cod",
+                "items": [{"food_id": str(fid), "quantity": 1}]}  # fmt: skip
+        r = await client.post("/api/v1/orders/", json=body, headers=customer)
+        assert r.status_code == 201, r.text
+        oid = r.json()["data"]["id"]
+        for step in ({"status": "accepted", "prep_time_minutes": 10}, {"status": "preparing"},
+                     {"status": "ready_for_pickup"}):  # fmt: skip
+            await client.patch(f"/api/v1/orders/{oid}/status/", json=step, headers=owner)
+        return oid
+
+    o2, o3 = await ready_order(), await ready_order()
+    board = "/api/v1/delivery/orders/available/"
+    me = "/api/v1/delivery/partners/me/"
+    assert (await client.post(f"/api/v1/delivery/orders/{o1}/accept/", headers=r1)).status_code == 200
+    assert (await client.get(me, headers=r1)).json()["data"]["status"] == "on_delivery"
+    open_now = (await client.get(board, headers=r1)).json()["data"]
+    assert {o["id"] for o in open_now} == {o2, o3}
+    assert open_now[0]["restaurant_address"] and open_now[0]["restaurant_latitude"]
+
+    # Another restaurant's order is neither listed nor accepted while holding o1.
+    other_owner = await _owner_headers(client, 2)
+    other = (await client.post("/api/v1/restaurants/", json=BODY, headers=other_owner)).json()["data"]["id"]
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE orders SET restaurant_id = :r WHERE id = :o"), {"r": other, "o": o3})
+    assert [o["id"] for o in (await client.get(board, headers=r1)).json()["data"]] == [o2]
+    far = await client.post(f"/api/v1/delivery/orders/{o3}/accept/", headers=r1)
+    assert far.status_code == 409 and "same restaurant" in far.json()["error"]["message"]
+
+    # The second one from the same restaurant: fine. Then full (2), so the board says finish first.
+    assert (await client.post(f"/api/v1/delivery/orders/{o2}/accept/", headers=r1)).status_code == 200
+    assert (await client.get(board, headers=r1)).status_code == 409
+
+    # Deliver both: still on a delivery after the first, back online after the second.
+    for oid in (o1, o2):
+        await _pick_up(client, oid, r1)
+    deliver = "/api/v1/delivery/orders/{}/deliver/"
+    assert (
+        await client.post(deliver.format(o1), json=await _at(o1, "customer"), headers=r1)
+    ).status_code == 200
+    assert (await client.get(me, headers=r1)).json()["data"]["status"] == "on_delivery"
+    assert (
+        await client.post(deliver.format(o2), json=await _at(o2, "customer"), headers=r1)
+    ).status_code == 200
+    assert (await client.get(me, headers=r1)).json()["data"]["status"] == "online"
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_no_second_order_once_the_first_is_picked_up(client, sent_otps):
+    from tests.test_tracking import _out_for_delivery
+
+    o1, _customer, _owner, r1, _r2 = await _out_for_delivery(client, sent_otps)
+    assert (await client.post(f"/api/v1/delivery/orders/{o1}/accept/", headers=r1)).status_code == 200
+    await _pick_up(client, o1, r1)
+    assert (await client.get("/api/v1/delivery/orders/available/", headers=r1)).status_code == 409

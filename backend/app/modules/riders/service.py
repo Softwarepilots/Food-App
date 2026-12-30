@@ -175,24 +175,36 @@ async def set_status(db: AsyncSession, rider: User, body: PartnerStatusPatch) ->
 
 
 # ---------- job board (D6) ----------
-async def _require_online(db: AsyncSession, rider: User, *, lock: bool = False) -> dict:
+async def _room_for_orders(db: AsyncSession, rider: User, *, lock: bool = False) -> UUID | None:
+    """Can this rider take (another) order? Returns None = any restaurant, or the restaurant id
+    an extra order must come from. Riders carry up to settings.rider_max_orders, all from one
+    restaurant and added before the first is picked up (one pickup stop)."""
     current = await (repo.lock_for_verify(db, rider.id) if lock else repo.partner_of(db, rider.id))
     if current is None:
         raise NotFound("You haven't set up your rider profile yet.")
     if not current["is_verified"]:
         raise PermissionDenied("An admin must verify your profile before you can take orders.")
-    if current["status"] == "on_delivery":
-        raise Conflict("Finish your current delivery first.")
-    if current["status"] != "online":
+    if current["status"] == "online":
+        return None
+    if current["status"] != "on_delivery":
         raise PermissionDenied("Go online to see and accept orders.")
-    return current
+    held = await repo.active_orders(db, rider.id)
+    if not held:
+        # e.g. the order was cancelled after accept: nothing to carry, so the rider is free again.
+        await repo.set_online(db, rider.id)
+        return None
+    if len(held) >= settings.rider_max_orders or any(o["status"] != "ready_for_pickup" for o in held):
+        raise Conflict("Finish your current delivery first.")
+    return held[0]["restaurant_id"]
 
 
 async def job_board(db: AsyncSession, rider: User, page: Page) -> tuple[list[OrderOut], int]:
-    """#40: ready, unclaimed orders for an online, verified rider. No customer name or phone
-    until the rider has claimed the order (section 7: only the assigned rider sees them)."""
-    await _require_online(db, rider)
-    rows, total = await orders_repo.job_board(db, page.offset, page.page_size)
+    """#40: ready, unclaimed orders for an online, verified rider; while holding one order not yet
+    picked up, only that restaurant's (to add a second). No customer name or phone until the
+    rider has claimed the order (section 7: only the assigned rider sees them)."""
+    only = await _room_for_orders(db, rider)
+    await db.commit()  # keeps a self-healed status (see _room_for_orders); nothing else is written
+    rows, total = await orders_repo.job_board(db, page.offset, page.page_size, only)
     for r in rows:
         r["customer_name"] = r["customer_phone"] = None
     return await orders_service.with_items(db, rows, "delivery_partner"), total
@@ -200,13 +212,16 @@ async def job_board(db: AsyncSession, rider: User, page: Page) -> tuple[list[Ord
 
 async def accept_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderOut:
     """#41 in one transaction: lock the rider and the order, claim it, mark the rider on_delivery,
-    commit, then tell the customer's and restaurant's apps."""
-    await _require_online(db, rider, lock=True)
+    commit, then tell the customer's and restaurant's apps. A rider already holding an order may
+    add one more from the same restaurant (see _room_for_orders)."""
+    only = await _room_for_orders(db, rider, lock=True)
     order = await orders_repo.claim_for_update(db, order_id)
     if order is None:
         raise NotFound("Order not found.")
     if order["delivery_partner_id"] is not None or order["status"] != "ready_for_pickup":
         raise Conflict("Another rider already took this order.")
+    if only is not None and order["restaurant_id"] != only:
+        raise Conflict("You can add a second order only from the same restaurant.")
     await wallet.check_cash_limit(db, rider.id, order_id)  # 409 cash_limit; online orders pass
     # The order stays ready_for_pickup: the rider rides to the restaurant, taps Arrived (#124)
     # and picks up with the code the restaurant shows (#125).
@@ -353,22 +368,22 @@ async def update_location(db: AsyncSession, redis: Redis, rider: User, body: Loc
     Only during a delivery: the location is shared for the order, not to track riders."""
     # ~1 point every 2 s is plenty for a moving pin; more is a buggy or abusive client.
     await hit(redis, f"rider-location:user:{rider.id}", 30, 60)
-    order_id = await repo.active_delivery_id(db, rider.id)
-    if order_id is None:
+    order_ids = await repo.active_delivery_ids(db, rider.id)
+    if not order_ids:
         raise Conflict("You have no delivery in progress, so your location isn't shared.")
+    order_id = order_ids[0]
     recorded_at = await repo.save_location(db, rider.id, body.latitude, body.longitude, body.heading)
     await db.commit()
+    event = {
+        "type": "rider_location",
+        "latitude": body.latitude,
+        "longitude": body.longitude,
+        "heading": body.heading,
+        "recorded_at": recorded_at,
+    }
     try:  # after commit, like every order event; Redis down only delays the pin until the next poll
-        await publish_order_event(
-            order_id,
-            {
-                "type": "rider_location",
-                "latitude": body.latitude,
-                "longitude": body.longitude,
-                "heading": body.heading,
-                "recorded_at": recorded_at,
-            },
-        )
+        for oid in order_ids:  # a rider carrying two orders moves both customers' maps
+            await publish_order_event(oid, event)
     except Exception:
         log.warning("rider location publish failed", exc_info=True)
     return LocationOut(order_id=order_id, recorded_at=recorded_at)

@@ -111,26 +111,50 @@ async def set_on_delivery(db: AsyncSession, user_id: UUID) -> None:
 
 
 async def finish_delivery(db: AsyncSession, user_id: UUID) -> None:
-    """Back online for the next job, one more delivery on the count."""
+    """One more delivery on the count; back online unless the rider still carries another order
+    (call after the delivered order left the active statuses)."""
     await db.execute(
         text(
-            "UPDATE delivery_partners SET total_deliveries = total_deliveries + 1, status = 'online'"
+            "UPDATE delivery_partners SET total_deliveries = total_deliveries + 1,"
+            " status = CASE WHEN EXISTS (SELECT 1 FROM orders WHERE delivery_partner_id = :u"
+            "   AND status IN ('ready_for_pickup', 'out_for_delivery'))"
+            " THEN 'on_delivery'::partner_status ELSE 'online'::partner_status END"
             " WHERE user_id = :u"
         ),
         {"u": user_id},
     )
 
 
-# ---------- live location (#70) ----------
-async def active_delivery_id(db: AsyncSession, user_id: UUID) -> UUID | None:
-    """The order this rider is carrying right now, if any (a rider takes one at a time)."""
-    return await db.scalar(
+async def set_online(db: AsyncSession, user_id: UUID) -> None:
+    await db.execute(
+        text("UPDATE delivery_partners SET status = 'online' WHERE user_id = :u"), {"u": user_id}
+    )
+
+
+async def active_orders(db: AsyncSession, user_id: UUID) -> list[dict]:
+    """The orders this rider holds right now (assigned and not finished), oldest first."""
+    rows = await db.execute(
         text(
-            "SELECT id FROM orders WHERE delivery_partner_id = :u AND status = 'out_for_delivery'"
-            " ORDER BY created_at DESC LIMIT 1"
+            "SELECT id, status::text AS status, restaurant_id FROM orders"
+            " WHERE delivery_partner_id = :u AND status IN ('ready_for_pickup', 'out_for_delivery')"
+            " ORDER BY created_at"
         ),
         {"u": user_id},
     )
+    return [dict(m) for m in rows.mappings()]
+
+
+# ---------- live location (#70) ----------
+async def active_delivery_ids(db: AsyncSession, user_id: UUID) -> list[UUID]:
+    """The orders this rider is carrying right now (up to settings.rider_max_orders), newest first."""
+    rows = await db.scalars(
+        text(
+            "SELECT id FROM orders WHERE delivery_partner_id = :u AND status = 'out_for_delivery'"
+            " ORDER BY created_at DESC"
+        ),
+        {"u": user_id},
+    )
+    return list(rows)
 
 
 async def save_location(

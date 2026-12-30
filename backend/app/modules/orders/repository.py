@@ -83,6 +83,9 @@ async def insert_item_addon(db: AsyncSession, values: dict) -> None:
 _ORDER_SELECT = (
     "SELECT o.id, o.order_number, o.restaurant_id, r.name AS restaurant_name,"
     " r.cover_image_url AS restaurant_image_url, o.delivery_address_text,"
+    # Where to pick up (public restaurant info): the Pilot's New Order card and map.
+    " concat_ws(', ', r.address_line, r.city) AS restaurant_address,"
+    " r.latitude AS restaurant_latitude, r.longitude AS restaurant_longitude,"
     " o.status::text AS status, o.payment_status::text AS payment_status,"
     " o.payment_method::text AS payment_method, o.subtotal, o.delivery_fee, o.tax_amount,"
     " o.discount_amount, cp.code AS coupon_code, o.total_amount, o.notes, o.created_at,"
@@ -128,17 +131,28 @@ async def _page(
     return [dict(m) for m in rows.mappings()], total or 0
 
 
-async def job_board(db: AsyncSession, offset: int, limit: int) -> tuple[list[dict], int]:
-    """#40: ready and unclaimed, oldest first (orders_job_board_idx)."""
+_JOB_BOARD_WHERE = (
+    " WHERE o.status = 'ready_for_pickup' AND o.delivery_partner_id IS NULL"
+    " AND (CAST(:r AS uuid) IS NULL OR o.restaurant_id = :r)"
+)
+
+
+async def job_board(
+    db: AsyncSession, offset: int, limit: int, restaurant_id: UUID | None = None
+) -> tuple[list[dict], int]:
+    """#40: ready and unclaimed, oldest first (orders_job_board_idx). `restaurant_id`: only that
+    restaurant's orders (a rider adding a second order to the one they already hold)."""
+    # `:r IS NULL` keeps one fixed SQL text for both cases (constants only, no user input).
     total = await db.scalar(
-        text("SELECT count(*) FROM orders WHERE status = 'ready_for_pickup' AND delivery_partner_id IS NULL")
+        text(
+            "SELECT count(*) FROM orders o WHERE o.status = 'ready_for_pickup'"
+            " AND o.delivery_partner_id IS NULL AND (CAST(:r AS uuid) IS NULL OR o.restaurant_id = :r)"
+        ),
+        {"r": restaurant_id},
     )
     rows = await db.execute(
-        text(
-            _ORDER_SELECT + " WHERE o.status = 'ready_for_pickup' AND o.delivery_partner_id IS NULL"
-            " ORDER BY o.created_at OFFSET :off LIMIT :lim"
-        ),
-        {"off": offset, "lim": limit},
+        text(_ORDER_SELECT + _JOB_BOARD_WHERE + " ORDER BY o.created_at OFFSET :off LIMIT :lim"),
+        {"r": restaurant_id, "off": offset, "lim": limit},
     )
     return [dict(m) for m in rows.mappings()], total or 0
 
@@ -149,7 +163,8 @@ async def claim_for_update(db: AsyncSession, order_id: UUID) -> dict | None:
         (
             await db.execute(
                 text(
-                    "SELECT status::text AS status, delivery_partner_id FROM orders WHERE id = :o FOR UPDATE"
+                    "SELECT status::text AS status, delivery_partner_id, restaurant_id FROM orders"
+                    " WHERE id = :o FOR UPDATE"
                 ),
                 {"o": order_id},
             )

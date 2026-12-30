@@ -143,6 +143,10 @@ class OrderOut(BaseModel):
     restaurant_id: UUID
     restaurant_name: str
     restaurant_image_url: str | None
+    # Pickup point for the Pilot (New Order card + map); public restaurant info.
+    restaurant_address: str | None = None
+    restaurant_latitude: Decimal | None = None
+    restaurant_longitude: Decimal | None = None
     items: list[OrderItemOut]
     delivery_address_text: str
     status: str

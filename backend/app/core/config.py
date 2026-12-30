@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     # to the customer's pin for #43 Delivered. Wide enough for phone GPS and a slightly-off pin.
     rider_geofence_m: int = 200
 
+    # How many orders a rider may carry at once (#41). Extra orders must come from the same
+    # restaurant and be added before the first is picked up, so it's one pickup stop.
+    rider_max_orders: int = 2
+
     # Flat delivery fee (INR) added to every order by POST /orders/ (#24).
     delivery_fee: Decimal = Decimal("30.00")
 
