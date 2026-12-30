@@ -58,4 +58,8 @@ class AppConstants {
 
   /// Most of one dish per cart line: the server's `order_items.quantity` CHECK is 1-20.
   static const int maxItemQuantity = 20;
+
+  // ponytail: the same placeholder support number as the Partner and Pilot apps; replace
+  // it with the real Garuda support number before launch (all three apps).
+  static const String supportPhoneDisplay = '+91 44 1234 5678';
 }

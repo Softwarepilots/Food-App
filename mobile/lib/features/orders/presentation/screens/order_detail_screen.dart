@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -136,6 +137,23 @@ class _OrderDetailBody extends ConsumerWidget {
               RoutePaths.orderChat(order.id),
               extra: order.deliveryPartnerName,
             ),
+          ),
+        ],
+        if (!order.status.isActive) ...[
+          const SizedBox(height: 12),
+          // The server masks the rider's and restaurant's side once the order is over.
+          Row(
+            children: [
+              const Icon(Icons.support_agent_rounded, size: 18, color: AppColors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'This order is finished. For any help with it, contact Garuda support on '
+                  '${AppConstants.supportPhoneDisplay}.',
+                  style: AppTextStyles.bodySmall,
+                ),
+              ),
+            ],
           ),
         ],
         const SizedBox(height: 20),

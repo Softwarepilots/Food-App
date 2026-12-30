@@ -11,6 +11,7 @@ import '../widgets/order_actions.dart';
 import '../widgets/order_details_sections.dart';
 import '../widgets/order_payout_card.dart';
 import '../widgets/order_status_badge.dart';
+import '../widgets/order_support_card.dart';
 import '../widgets/rider_pickup_card.dart';
 
 /// Order Details. [order] is the copy the list or the New Order popup pushed; the screen
@@ -87,6 +88,10 @@ class _OrderDetailsScreenState extends ConsumerState<OrderDetailsScreen> {
                   ),
               ],
             ),
+            if (!order.status.isActive) ...[
+              const SizedBox(height: 14),
+              const OrderSupportCard(),
+            ],
             const SizedBox(height: 14),
             OrderSectionCard(
               title: 'Order Items',

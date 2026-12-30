@@ -17,6 +17,7 @@ import '../../data/models/tracking_model.dart';
 import '../providers/delivery_tracking_provider.dart';
 import '../providers/my_deliveries_provider.dart';
 import '../widgets/order_details_widgets.dart';
+import '../widgets/order_support_card.dart';
 import '../widgets/pickup_actions.dart';
 import '../widgets/tracking_map.dart';
 
@@ -128,6 +129,10 @@ class _Details extends ConsumerWidget {
                         : order.customerName,
                   ),
                 ),
+                if (!order.status.isActive) ...[
+                  const SizedBox(height: 12),
+                  const OrderSupportCard(),
+                ],
                 if (tracking != null) ...[
                   const SizedBox(height: 12),
                   _MapPreview(
