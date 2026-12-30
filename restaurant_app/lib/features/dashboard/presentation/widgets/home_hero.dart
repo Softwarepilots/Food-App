@@ -353,6 +353,8 @@ class StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final approved = restaurant.isApproved;
     final online = approved && restaurant.isAcceptingOrders;
+    // Switched on but outside today's business hours: customers see "Closed", so say so here.
+    final outsideHours = online && restaurant.displayStatus == 'closed';
     final (label, color, icon) = !approved
         ? (
             restaurant.displayStatus.isNotEmpty
@@ -361,6 +363,8 @@ class StatusPill extends StatelessWidget {
             AppColors.warning,
             Icons.hourglass_top_rounded,
           )
+        : outsideHours
+        ? ('Outside hours', AppColors.warning, Icons.schedule_rounded)
         : online
         ? ('Active', AppColors.success, Icons.check_circle_rounded)
         : (
@@ -371,7 +375,9 @@ class StatusPill extends StatelessWidget {
     return Semantics(
       button: approved,
       label: approved
-          ? (online
+          ? (outsideHours
+                ? 'Outside business hours, customers see Closed. Tap to stop taking orders'
+                : online
                 ? 'Active. Tap to stop taking orders'
                 : 'Offline. Tap to start taking orders')
           : label,
