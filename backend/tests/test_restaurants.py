@@ -1,6 +1,8 @@
 """Restaurant owner endpoints #31-#36 and admin approvals #45-#47."""
 
+from datetime import datetime, time
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import ValidationError
@@ -190,7 +192,13 @@ async def test_business_hours_replace_week(client):
     rid = (await client.post("/api/v1/restaurants/", json=BODY, headers=h)).json()["data"]["id"]
     url = f"/api/v1/restaurants/{rid}/business-hours/"
 
-    assert (await client.get(url, headers=h)).json()["data"] == []  # nothing saved yet
+    # #32 seeded 09:00-23:00 every day, so a new restaurant isn't "Closed" all week.
+    seeded = (await client.get(url, headers=h)).json()["data"]
+    assert [d["day_of_week"] for d in seeded] == list(range(7))
+    assert all(
+        d["opening_time"] == "09:00:00" and d["closing_time"] == "23:00:00" and not d["is_closed"]
+        for d in seeded
+    )
 
     r = await client.put(url, json={"entries": WEEK}, headers=h)
     assert r.status_code == 200, r.text
@@ -208,6 +216,31 @@ async def test_business_hours_replace_week(client):
     other = await _owner_headers(client, 2)
     assert (await client.get(url, headers=other)).status_code == 404
     assert (await client.put(url, json={"entries": WEEK}, headers=other)).status_code == 404
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_new_restaurant_is_open_in_default_hours_once_switched_on(client, sent_otps):
+    """The bug: a new restaurant had no hours, so customers saw Closed while the owner saw Active."""
+    from tests.test_auth import _customer_login
+
+    owner = await _owner_headers(client)
+    rid = (await client.post("/api/v1/restaurants/", json=BODY, headers=owner)).json()["data"]["id"]
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE restaurants SET approval_status = 'approved' WHERE id = :id"), {"id": rid}
+        )
+    r = await client.patch(
+        f"/api/v1/restaurants/{rid}/status/", json={"is_accepting_orders": True}, headers=owner
+    )
+    assert r.status_code == 200, r.text
+
+    now = datetime.now(ZoneInfo("Asia/Kolkata")).time()
+    expected = "open" if time(9) <= now < time(23) else "closed"
+    assert r.json()["data"]["display_status"] == expected
+
+    customer = {"Authorization": f"Bearer {(await _customer_login(client, sent_otps))['access']}"}
+    listed = (await client.get("/api/v1/restaurants/", headers=customer)).json()["data"]
+    assert [(x["id"], x["display_status"]) for x in listed] == [(rid, expected)]
 
 
 @pytest.mark.usefixtures("db_clean")
@@ -469,6 +502,7 @@ async def test_customer_detail_and_menu(client, sent_otps):
             ),
             {"f": dosa},
         )
+        await conn.execute(text("DELETE FROM business_hours WHERE restaurant_id = :r"), {"r": rid})
         await conn.execute(
             text(
                 "INSERT INTO business_hours (restaurant_id, day_of_week, opening_time, closing_time)"

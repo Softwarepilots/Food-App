@@ -69,6 +69,7 @@ async def _open_restaurant_with_menu(client) -> tuple[str, dict, dict]:
         # Most tests order one dish; the minimum-order rule has its own tests (test_billing.py).
         await one("UPDATE billing_settings SET minimum_order = 0")
         # Overnight hours 00:01 -> 00:00 on every day: open except for one minute.
+        await one("DELETE FROM business_hours WHERE restaurant_id = :r", r=rid)  # #32's 09-23 default
         for d in range(7):
             await one(
                 "INSERT INTO business_hours (restaurant_id, day_of_week, opening_time, closing_time)"

@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 from collections import defaultdict
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from urllib.parse import quote
 from uuid import UUID, uuid4
@@ -65,6 +65,15 @@ from app.modules.restaurants.schemas import (
 
 _ALREADY = "You already have a restaurant registered."
 
+
+def _default_hours() -> list[dict]:
+    """09:00-23:00 every day; the same default migration 0016 gave restaurants with no hours."""
+    return [
+        {"day_of_week": d, "opening_time": time(9), "closing_time": time(23), "is_closed": False}
+        for d in range(7)
+    ]
+
+
 log = logging.getLogger(__name__)
 
 
@@ -124,6 +133,9 @@ async def create(db: AsyncSession, owner: User, body: RestaurantCreateIn) -> Own
         if getattr(e.orig, "sqlstate", None) == "23505":
             raise Conflict(_ALREADY) from e
         raise
+    # Without any hours the restaurant would show Closed every day, even with its switch on.
+    # The owner changes them in Settings -> Business Hours (#36).
+    await repo.upsert_business_hours(db, r.id, _default_hours())
     await db.commit()
     await db.refresh(r)
     return await to_owner_out(db, r)
