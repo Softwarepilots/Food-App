@@ -1,5 +1,6 @@
 """Riders: #37, #38 (profile) and #50, #51 (admin verification)."""
 
+import re
 from uuid import uuid4
 
 import pytest
@@ -420,6 +421,33 @@ async def test_my_deliveries_and_deliver(client, sent_otps):
             await conn.execute(text("SELECT delivered_at FROM orders WHERE id = :o"), {"o": oid})
         ).scalar()
     assert delivered_at is not None
+
+    # Finished: customer and restaurant see only masked numbers (they contact Garuda support);
+    # the admin still sees them in full.
+    seen = (await client.get(f"/api/v1/orders/{oid}/", headers=customer)).json()["data"]
+    assert re.fullmatch(r"\+\d\d \*+\d{4}", seen["delivery_partner_phone"])
+    by_owner = (await client.get("/api/v1/orders/restaurant-orders/", headers=owner)).json()["data"]
+    assert re.fullmatch(r"\+\d\d \*+\d{4}", by_owner[0]["customer_phone"])
+    by_admin = (await client.get("/api/v1/orders/admin/all/", headers=admin)).json()["data"]
+    assert "*" not in (by_admin[0].get("customer_phone") or "")
+
+
+def test_mask_phone():
+    from app.modules.orders.service import _for_viewer, mask_phone
+
+    assert mask_phone("+916380144457") == "+91 ******4457"
+    assert mask_phone(None) is None
+    row = {
+        "status": "delivered",
+        "customer_phone": "+916380144457",
+        "delivery_partner_phone": "+919876543210",
+    }
+    assert _for_viewer(row, "restaurant_owner")["customer_phone"] == "+91 ******4457"
+    assert _for_viewer(row, "customer")["delivery_partner_phone"] == "+91 ******3210"
+    assert _for_viewer(row, "delivery_partner")["customer_phone"] is None
+    assert _for_viewer(row, "admin")["customer_phone"] == "+916380144457"
+    live = {**row, "status": "out_for_delivery"}
+    assert _for_viewer(live, "restaurant_owner")["customer_phone"] == "+916380144457"
 
 
 # ---------- pickup handover: #124 arrived, #125 pickup code (migration 0015) ----------

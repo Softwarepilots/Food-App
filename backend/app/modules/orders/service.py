@@ -52,6 +52,7 @@ def _items_error(message: str) -> ValidationFailed:
 # Which money fields each role may see on `Order` (the rest are blanked to null).
 Viewer = Literal["customer", "restaurant_owner", "delivery_partner", "admin"]
 _PAYOUT_FIELDS = ("restaurant_payout", "commission_amount", "commission_gst")
+_FINISHED = ("delivered", "cancelled")
 
 
 def _for_viewer(row: dict, viewer: Viewer) -> dict:
@@ -62,7 +63,22 @@ def _for_viewer(row: dict, viewer: Viewer) -> dict:
     if viewer not in ("restaurant_owner", "admin") or row.get("status") != "ready_for_pickup":
         # The rider must hear the code from the restaurant, never read it in their own app.
         row = {**row, "pickup_code": None}
+    if viewer != "admin" and row.get("status") in _FINISHED:
+        # Once an order is over, nobody calls anybody directly: customer, restaurant and Pilot
+        # go through Garuda support. The masked number still tells them who it was.
+        row = {
+            **row,
+            "customer_phone": None if viewer == "delivery_partner" else mask_phone(row.get("customer_phone")),
+            "delivery_partner_phone": mask_phone(row.get("delivery_partner_phone")),
+        }
     return row
+
+
+def mask_phone(phone: str | None) -> str | None:
+    """+916380144457 -> +91 ******4457: country code and last 4 digits only."""
+    if not phone or len(phone) < 8:
+        return phone and "*" * len(phone)
+    return f"{phone[:3]} {'*' * (len(phone) - 7)}{phone[-4:]}"
 
 
 async def with_items(db: AsyncSession, rows: list[dict], viewer: Viewer) -> list[OrderOut]:
