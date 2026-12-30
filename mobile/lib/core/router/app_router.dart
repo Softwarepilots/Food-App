@@ -180,6 +180,10 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: RoutePaths.viewCart,
+        builder: (context, state) => const CartScreen(),
+      ),
+      GoRoute(
         path: RoutePaths.checkout,
         builder: (context, state) => const CheckoutScreen(),
       ),

@@ -11,6 +11,9 @@ class RoutePaths {
   static const String home = '/home';
   static const String orders = '/orders';
   static const String cart = '/cart';
+
+  /// The cart opened from a restaurant's menu: on top of it, so Back returns there.
+  static const String viewCart = '/view-cart';
   static const String profile = '/profile';
 
   static const String restaurants = '/restaurants';

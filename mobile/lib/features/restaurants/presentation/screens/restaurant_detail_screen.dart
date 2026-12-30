@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/error/failure.dart';
+import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
@@ -20,6 +20,7 @@ import '../../data/models/restaurant_model.dart';
 import '../providers/restaurant_detail_provider.dart';
 import '../providers/restaurant_list_provider.dart';
 import '../providers/restaurant_repository_provider.dart';
+import '../widgets/menu_cart_bar.dart';
 import '../widgets/rating_badge.dart';
 
 class RestaurantDetailScreen extends ConsumerWidget {
@@ -60,79 +61,13 @@ class RestaurantDetailScreen extends ConsumerWidget {
           onFoodTap: (food) => _onFoodTap(context, restaurant, food),
         ),
       ),
-      bottomSheet: !showCartBar
+      // Opens the cart on top of this page, so Back returns to the menu where it was.
+      bottomNavigationBar: !showCartBar
           ? null
-          : Material(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(20),
-              ),
-              color: AppColors.primary,
-              child: InkWell(
-                onTap: () => context.go('/cart'),
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(20),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.shopping_bag_outlined,
-                              color: AppColors.secondary,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 10),
-                            // Shrinks on narrow phones rather than pushing "View Cart" off.
-                            Flexible(
-                              child: Text(
-                                '${cart.itemCount} Item${cart.itemCount > 1 ? 's' : ''}  •  ${Formatters.currency(cart.subtotal)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.titleMedium.copyWith(
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.secondary,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'View Cart',
-                              style: AppTextStyles.labelLarge.copyWith(
-                                color: AppColors.primaryDark,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              Icons.arrow_forward,
-                              color: AppColors.primaryDark,
-                              size: 16,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+          : MenuCartBar(
+              itemCount: cart.itemCount,
+              subtotal: cart.subtotal,
+              onViewCart: () => context.push(RoutePaths.viewCart),
             ),
     );
   }
@@ -472,13 +407,8 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
                     )
                   else
                     SliverPadding(
-                      // Clear of the cart bar along the bottom once something is added.
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        12,
-                        16,
-                        cartIsHere ? 100 : 32,
-                      ),
+                      // The cart bar takes its own space below, so no extra gap for it.
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                       sliver: SliverGrid(
                         gridDelegate:
                             const SliverGridDelegateWithFixedCrossAxisCount(
