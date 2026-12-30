@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 
-/// Avatar, name, Rider ID and the verification chip at the top of My Profile.
+/// Avatar, name, Pilot ID and the verification chip at the top of My Profile.
 ///
 /// The avatar shows initials: the KYC selfie (#58) comes back without a viewable link
 /// for the rider, so there is no photo to show here.
@@ -64,7 +64,7 @@ class ProfileHeader extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Text(
-          'Rider ID: $pilotCode',
+          'Pilot ID: $pilotCode',
           style: AppTextStyles.bodyMedium.copyWith(
             color: AppColors.textSecondary,
           ),

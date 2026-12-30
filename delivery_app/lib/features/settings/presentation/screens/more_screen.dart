@@ -27,7 +27,7 @@ class MoreScreen extends ConsumerWidget {
         children: [
           if (user != null) ...[
             Text(user.fullName, style: AppTextStyles.titleLarge),
-            Text('Rider ID: ${user.pilotCode}', style: AppTextStyles.bodySmall),
+            Text('Pilot ID: ${user.pilotCode}', style: AppTextStyles.bodySmall),
             const SizedBox(height: 16),
           ],
           MenuCard(

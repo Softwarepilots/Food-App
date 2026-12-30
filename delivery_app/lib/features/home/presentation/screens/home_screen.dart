@@ -80,13 +80,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ]);
   }
 
-  /// Pushes the next unseen open order as a New Order Request, one at a time.
+  /// Pushes the next unseen open order as a New Order Request, one request at a time. Other
+  /// new orders from the same restaurant come along (up to the Pilot's room, 2 when free) as
+  /// "New Orders (2 Orders)".
   void _onAvailableOrders(AvailableOrdersState? _, AvailableOrdersState next) {
     if (!next.isOnline || next.orders.isEmpty) return;
-    final order = ref
+    final room = roomForOrders(ref.read(myDeliveriesProvider).orders);
+    if (room == 0) return;
+    final group = ref
         .read(newOrderAlertProvider.notifier)
-        .takeNext(next.orders);
-    if (order == null) return;
+        .takeNextGroup(next.orders, room: room);
+    if (group.isEmpty) return;
+    final order = group.first;
     if (ref.read(pilotSettingsProvider).valueOrNull?.notificationSound ??
         true) {
       // A real sound: Android plays nothing for SystemSoundType.alert.
@@ -95,7 +100,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final sounds = ref.read(orderSoundsProvider);
     // Answered (or closed): the 60 s new-job ring stops.
     context
-        .push(RoutePaths.newOrder(order.id), extra: order)
+        .push(RoutePaths.newOrder(order.id), extra: group)
         .whenComplete(() => sounds.stop(order.id));
   }
 

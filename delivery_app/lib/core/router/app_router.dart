@@ -87,8 +87,15 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: RoutePaths.available, builder: (context, state) => const AvailableOrdersScreen()),
       GoRoute(
         path: RoutePaths.newOrderPattern,
-        builder: (context, state) =>
-            NewOrderRequestScreen(orderId: state.pathParameters['id']!, order: state.extra as OrderModel?),
+        // extra: one order (from the board) or a same-restaurant group (Home's alert).
+        builder: (context, state) => NewOrderRequestScreen(
+          orderId: state.pathParameters['id']!,
+          orders: switch (state.extra) {
+            final List<OrderModel> group => group,
+            final OrderModel one => [one],
+            _ => null,
+          },
+        ),
       ),
       GoRoute(path: RoutePaths.deliveries, builder: (context, state) => const MyDeliveriesScreen()),
       GoRoute(

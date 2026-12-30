@@ -58,6 +58,28 @@ class NewOrderAlertNotifier extends Notifier<NewOrderAlertState> {
     return null;
   }
 
+  /// Like [takeNext], but also gathers the Pilot's other unseen open orders from the same
+  /// restaurant, up to [room] in all, so they pop up together as "New Orders (2 Orders)".
+  List<OrderModel> takeNextGroup(List<OrderModel> orders, {required int room}) {
+    final first = takeNext(orders);
+    if (first == null) return const [];
+    final group = [first];
+    for (final order in orders) {
+      if (group.length >= room) break;
+      if (order.id == first.id ||
+          order.restaurantId != first.restaurantId ||
+          state.shownIds.contains(order.id) ||
+          state.declinedIds.contains(order.id)) {
+        continue;
+      }
+      group.add(order);
+    }
+    state = state.copyWith(
+      shownIds: {...state.shownIds, for (final o in group) o.id},
+    );
+    return group;
+  }
+
   /// A request screen opened (from an alert or from the board).
   void opened(String orderId) {
     state = state.copyWith(

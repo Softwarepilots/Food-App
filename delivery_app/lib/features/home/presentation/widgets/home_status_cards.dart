@@ -17,7 +17,7 @@ BoxDecoration homeCardDecoration() => BoxDecoration(
   ],
 );
 
-/// Avatar, name, Rider ID and the Online / Offline pill. The KYC selfie (#58) has no
+/// Avatar, name, Pilot ID and the Online / Offline pill. The KYC selfie (#58) has no
 /// download URL in the API, so the avatar shows the Pilot's initials.
 class HomeProfileCard extends StatelessWidget {
   final String name;
@@ -86,7 +86,7 @@ class HomeProfileCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text('Rider ID: $pilotCode', style: AppTextStyles.caption),
+                  Text('Pilot ID: $pilotCode', style: AppTextStyles.caption),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,

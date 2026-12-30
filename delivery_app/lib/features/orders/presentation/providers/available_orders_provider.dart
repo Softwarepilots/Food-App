@@ -8,6 +8,7 @@ import '../../../../core/error/failure.dart';
 import '../../../../core/network/dio_client.dart';
 import '../../../../core/providers/order_sounds.dart';
 import '../../../../core/storage/api_cache.dart';
+import '../../../profile/data/models/partner_profile_model.dart';
 import '../../../profile/presentation/providers/partner_provider.dart';
 import '../../data/datasources/delivery_order_remote_datasource.dart';
 import '../../data/models/order_model.dart';
@@ -52,9 +53,24 @@ class AvailableOrdersState extends Equatable {
   List<Object?> get props => [orders, isLoading, failure, isOnline];
 }
 
-/// Polls the job board on an interval, but only while the partner is online —
-/// there's no point hitting the network (or showing a spinner) for a rider
-/// who can't accept anything right now.
+/// How many more orders the Pilot may take now: [AppConstants.pilotMaxOrders] when free, the
+/// rest while every order held is still waiting at the restaurant (the server then lists only
+/// that restaurant's orders), 0 once one is picked up or the Pilot is full.
+int roomForOrders(List<OrderModel> mine) {
+  final held = [
+    for (final o in mine)
+      if (o.status == OrderStatus.readyForPickup ||
+          o.status == OrderStatus.outForDelivery)
+        o,
+  ];
+  if (held.any((o) => o.status != OrderStatus.readyForPickup)) return 0;
+  final room = AppConstants.pilotMaxOrders - held.length;
+  return room < 0 ? 0 : room;
+}
+
+/// Polls the job board on an interval, but only while the Pilot can take an order: online,
+/// or on a delivery with room for one more from the same restaurant (not picked up yet).
+/// There's no point hitting the network (or showing a spinner) otherwise.
 class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
   Timer? _timer;
 
@@ -62,9 +78,15 @@ class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
   AvailableOrdersState build() {
     // Only the online flag: the profile now arrives twice (saved, then fresh), and that
     // mustn't restart the poll.
-    final isOnline = ref.watch(
-      myPartnerProfileProvider.select((p) => p.valueOrNull?.isOnline ?? false),
+    final status = ref.watch(
+      myPartnerProfileProvider.select((p) => p.valueOrNull?.status),
     );
+    final hasRoom = ref.watch(
+      myDeliveriesProvider.select((d) => roomForOrders(d.orders) > 0),
+    );
+    final isOnline =
+        status == PartnerStatus.online ||
+        (status == PartnerStatus.onDelivery && hasRoom);
 
     ref.onDispose(() => _timer?.cancel());
 

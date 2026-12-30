@@ -4,29 +4,34 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/widgets/app_network_image.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../data/models/order_model.dart';
 import '../providers/available_orders_provider.dart';
+import '../providers/location_sharing_provider.dart';
 import '../providers/new_order_alert_provider.dart';
+import '../providers/new_order_trip.dart';
 import '../widgets/cash_limit_dialog.dart';
 import '../widgets/new_order_details.dart';
+import '../widgets/new_order_map.dart';
 import '../widgets/new_order_widgets.dart';
 
-/// New Order Request: one open order (#40) to accept (#41) or decline. Opened by Home's
-/// alert or from the board. The server has no "decline": declining only stops this app
-/// showing the order again.
+/// New Order Request: one open order (#40), or two from the same restaurant, to accept (#41)
+/// with a swipe or deny. Opened by Home's alert or from the board. The server has no
+/// "decline": denying only stops this app showing the orders again.
 class NewOrderRequestScreen extends ConsumerStatefulWidget {
   final String orderId;
-  final OrderModel? order;
 
-  const NewOrderRequestScreen({super.key, required this.orderId, this.order});
+  /// The orders to offer, first = [orderId]. Null when opened by link: looked up on the board.
+  final List<OrderModel>? orders;
+
+  const NewOrderRequestScreen({super.key, required this.orderId, this.orders});
 
   @override
   ConsumerState<NewOrderRequestScreen> createState() =>
@@ -53,58 +58,87 @@ class _NewOrderRequestScreenState extends ConsumerState<NewOrderRequestScreen> {
     super.dispose();
   }
 
-  void _decline() {
-    _alerts.decline(widget.orderId);
+  void _deny(List<OrderModel> orders) {
+    for (final order in orders) {
+      _alerts.decline(order.id);
+    }
     context.pop();
   }
 
-  Future<void> _accept() async {
+  /// Accepts each order in turn. The first failing stops everything (cash limit, someone else
+  /// was faster); a later one failing keeps what was already accepted and says which one.
+  Future<void> _accept(List<OrderModel> orders) async {
     setState(() => _isAccepting = true);
     final messenger = ScaffoldMessenger.of(context);
-    try {
-      final accepted = await ref
-          .read(availableOrdersProvider.notifier)
-          .accept(widget.orderId);
-      if (!mounted) return;
-      context.pushReplacement(
-        RoutePaths.deliveryDetail(accepted.id),
-        extra: accepted,
-      );
-    } catch (e) {
-      final failure = Failure.fromException(e);
-      if (!mounted) return;
-      if (failure.code == cashLimitErrorCode) {
-        // Holding too much COD cash: the order is still open, so stay on the request.
+    final notifier = ref.read(availableOrdersProvider.notifier);
+    final accepted = <OrderModel>[];
+    for (final order in orders) {
+      try {
+        accepted.add(await notifier.accept(order.id));
+      } catch (e) {
+        final failure = Failure.fromException(e);
+        if (!mounted) return;
+        if (accepted.isNotEmpty) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                'Order #${order.orderNumber} could not be added: ${failure.message}',
+              ),
+            ),
+          );
+          break;
+        }
+        if (failure.code == cashLimitErrorCode) {
+          // Holding too much COD cash: the order is still open, so stay on the request.
+          setState(() => _isAccepting = false);
+          await showCashLimitDialog(context, failure);
+          return;
+        }
+        if (failure.code == 'conflict') {
+          // Another Pilot took it first: it's gone from the board, so close the request.
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text('Another Pilot already took this order.'),
+            ),
+          );
+          context.pop();
+          return;
+        }
+        messenger.showSnackBar(SnackBar(content: Text(failure.message)));
         setState(() => _isAccepting = false);
-        await showCashLimitDialog(context, failure);
         return;
       }
-      if (failure.code == 'conflict') {
-        // Another Pilot took it first: it's gone from the board, so close the request.
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Another Pilot already took this order.'),
-          ),
-        );
-        context.pop();
-        return;
-      }
-      messenger.showSnackBar(SnackBar(content: Text(failure.message)));
-      setState(() => _isAccepting = false);
+    }
+    if (!mounted) return;
+    if (accepted.length == 1) {
+      context.pushReplacement(
+        RoutePaths.deliveryDetail(accepted.first.id),
+        extra: accepted.first,
+      );
+    } else {
+      context.pushReplacement(RoutePaths.deliveries);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final available = ref.watch(availableOrdersProvider);
-    final order =
-        widget.order ??
-        available.orders.where((o) => o.id == widget.orderId).firstOrNull;
+    final orders =
+        widget.orders ??
+        [...available.orders.where((o) => o.id == widget.orderId)];
+
+    if (orders.isNotEmpty) {
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark,
+        child: Scaffold(
+          backgroundColor: AppColors.cream,
+          body: _buildRequest(orders),
+        ),
+      );
+    }
 
     final Widget body;
-    if (order != null) {
-      body = _buildRequest(order);
-    } else if (available.isLoading) {
+    if (available.isLoading) {
       body = const LoadingIndicator();
     } else if (available.failure != null) {
       body = ErrorView(
@@ -118,49 +152,103 @@ class _NewOrderRequestScreenState extends ConsumerState<NewOrderRequestScreen> {
         icon: Icons.two_wheeler_outlined,
       );
     }
-
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: AppColors.background,
-        body: Column(
-          children: [
-            NewOrderBanner(onClose: () => context.pop()),
-            Expanded(child: body),
-          ],
-        ),
-      ),
+    return Scaffold(
+      appBar: AppBar(title: const Text('New Order')),
+      body: body,
     );
   }
 
-  Widget _buildRequest(OrderModel order) {
-    return Column(
+  Widget _buildRequest(List<OrderModel> orders) {
+    final position = ref.watch(pilotPositionProvider).valueOrNull;
+    final first = orders.first;
+    final trip = NewOrderTrip.of(
+      orders,
+      pilotLat: position?.latitude,
+      pilotLng: position?.longitude,
+    );
+    final restaurant =
+        first.restaurantLatitude != null && first.restaurantLongitude != null
+        ? LatLng(first.restaurantLatitude!, first.restaurantLongitude!)
+        : null;
+    final pilot = position == null
+        ? null
+        : LatLng(position.latitude, position.longitude);
+
+    final top = MediaQuery.paddingOf(context).top;
+    final mapHeight = MediaQuery.sizeOf(context).height * 0.40;
+    const tabOverlap = 26.0;
+
+    return Stack(
       children: [
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              // No photo: skip the empty grey box so the details sit higher up.
-              if (order.restaurantImageUrl.isNotEmpty)
-                AppNetworkImage(
-                  url: order.restaurantImageUrl,
-                  height: 150,
-                  width: double.infinity,
-                ),
-              NewOrderDetails(order: order),
-            ],
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: mapHeight + 24,
+          child: NewOrderMap(pilot: pilot, restaurant: restaurant),
+        ),
+        Positioned(
+          top: top + 10,
+          right: 16,
+          child: DenyPill(onPressed: _isAccepting ? null : () => _deny(orders)),
+        ),
+        Positioned(
+          top: top + 70,
+          right: 16,
+          child: Image.asset(
+            'assets/images/logo.png',
+            height: 64,
+            semanticLabel: 'Garuda',
           ),
         ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: DeclineAcceptButtons(
-              isAccepting: _isAccepting,
-              onDecline: _decline,
-              onAccept: _accept,
+        Positioned(
+          top: mapHeight,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Container(
+            decoration: BoxDecoration(
+              color: AppColors.cream,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(26),
+              ),
+              border: Border.all(color: AppColors.secondary, width: 2),
+            ),
+            child: Column(
+              children: [
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(
+                      18,
+                      tabOverlap + 18,
+                      18,
+                      12,
+                    ),
+                    children: [NewOrderDetails(orders: orders, trip: trip)],
+                  ),
+                ),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                    child: SwipeToAccept(
+                      label: orders.length > 1
+                          ? 'Accept Orders'
+                          : 'Accept Order',
+                      busy: _isAccepting,
+                      onAccepted: () => _accept(orders),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
+        ),
+        Positioned(
+          top: mapHeight - tabOverlap,
+          left: 0,
+          right: 0,
+          child: Center(child: NewOrderTab(count: orders.length)),
         ),
       ],
     );

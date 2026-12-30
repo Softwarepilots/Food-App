@@ -116,6 +116,16 @@ class OrderModel extends Equatable {
   final String restaurantId;
   final String restaurantName;
   final String restaurantImageUrl;
+
+  /// Where to pick up, for the New Order card and map. Address may be empty and the pin
+  /// null on old API replies.
+  final String restaurantAddress;
+  final double? restaurantLatitude;
+  final double? restaurantLongitude;
+
+  /// Restaurant → customer, the server's estimate frozen in the bill (km, 1 decimal). Null on
+  /// orders priced before the 0011 billing.
+  final double? dropDistanceKm;
   final List<OrderItemModel> items;
   final String customerName;
   final String customerPhone;
@@ -151,6 +161,10 @@ class OrderModel extends Equatable {
     required this.restaurantId,
     required this.restaurantName,
     required this.restaurantImageUrl,
+    this.restaurantAddress = '',
+    this.restaurantLatitude,
+    this.restaurantLongitude,
+    this.dropDistanceKm,
     required this.items,
     required this.customerName,
     required this.customerPhone,
@@ -184,6 +198,10 @@ class OrderModel extends Equatable {
         restaurantId: json['restaurant_id'] as String? ?? '',
         restaurantName: json['restaurant_name'] as String? ?? '',
         restaurantImageUrl: json['restaurant_image_url'] as String? ?? '',
+        restaurantAddress: json['restaurant_address'] as String? ?? '',
+        restaurantLatitude: json['restaurant_latitude'] == null ? null : _parseDecimal(json['restaurant_latitude']),
+        restaurantLongitude: json['restaurant_longitude'] == null ? null : _parseDecimal(json['restaurant_longitude']),
+        dropDistanceKm: _billDistanceKm(json['bill']),
         items: (json['items'] as List<dynamic>? ?? []).map((e) => OrderItemModel.fromJson(e as Map<String, dynamic>)).toList(),
         customerName: json['customer_name'] as String? ?? '',
         customerPhone: json['customer_phone'] as String? ?? '',
@@ -213,6 +231,10 @@ class OrderModel extends Equatable {
         restaurantId,
         restaurantName,
         restaurantImageUrl,
+        restaurantAddress,
+        restaurantLatitude,
+        restaurantLongitude,
+        dropDistanceKm,
         items,
         customerName,
         customerPhone,
@@ -234,6 +256,11 @@ class OrderModel extends Equatable {
         riderArrivedAt,
         pickedUpAt,
       ];
+}
+
+double? _billDistanceKm(dynamic bill) {
+  final km = bill is Map<String, dynamic> ? bill['distance_km'] : null;
+  return km == null ? null : _parseDecimal(km);
 }
 
 extension OrderTripPayX on OrderModel {

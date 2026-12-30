@@ -147,3 +147,16 @@ class LocationSharingNotifier extends Notifier<LocationSharingState> {
 final locationSharingProvider = NotifierProvider<LocationSharingNotifier, LocationSharingState>(
   LocationSharingNotifier.new,
 );
+
+/// The Pilot's position for New Order's map and "N mins away". Null when there's no
+/// permission, no fix within a few seconds or a fake-GPS point: the screen then shows the
+/// restaurant alone, never blocks the request.
+final pilotPositionProvider = FutureProvider.autoDispose<Position?>((ref) async {
+  try {
+    return await ref
+        .read(deviceLocationDataSourceProvider)
+        .currentFix(timeout: const Duration(seconds: 8));
+  } catch (_) {
+    return null;
+  }
+});

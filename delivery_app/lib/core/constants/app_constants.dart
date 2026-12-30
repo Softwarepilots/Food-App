@@ -13,6 +13,13 @@ class AppConstants {
   static const int defaultPageSize = 20;
   static const Duration availableOrdersPollInterval = Duration(seconds: 15);
 
+  /// Orders a Pilot may carry at once, all from one restaurant (the server's
+  /// RIDER_MAX_ORDERS; the server enforces it, this only decides what the app offers).
+  static const int pilotMaxOrders = 2;
+
+  /// Average town riding speed for New Order's "N mins away" (straight-line distance).
+  static const double pilotRideSpeedKmh = 20;
+
   /// Home's bell badge (#95) refreshes this often while the app is open.
   static const Duration notificationsPollInterval = Duration(seconds: 30);
 
