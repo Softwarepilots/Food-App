@@ -83,6 +83,8 @@ class PushNotifications {
   Future<void> _start() async {
     if (_started) return;
     _started = true;
+    // Made now, so it is already listening when the app goes to the background and back.
+    _ref.read(orderSoundsProvider);
     await _local.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('ic_stat_garuda'),
@@ -147,7 +149,9 @@ class PushNotifications {
     final sound = soundForPush(message.data['type'] as String?);
     final orderId = message.data['order_id'] as String?;
     if (sound != null && orderId != null) {
-      unawaited(_ref.read(orderSoundsProvider).play(orderId, sound));
+      unawaited(
+        _ref.read(orderSoundsProvider).play(orderId, sound, live: true),
+      );
     }
     try {
       await _local.show(

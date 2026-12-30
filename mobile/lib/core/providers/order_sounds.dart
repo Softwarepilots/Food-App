@@ -32,15 +32,37 @@ enum OrderSound {
 /// the one playing. Sound only plays while the app is on screen: in the background or
 /// closed, the push plays it (core/push/push_notifications.dart).
 class OrderSounds {
+  OrderSounds() {
+    try {
+      _lifecycle = AppLifecycleListener(onShow: () => _shownAt = DateTime.now());
+    } catch (_) {
+      // No Flutter binding (a plain unit test): nothing to listen to.
+    }
+  }
+
+  /// After the app comes back on screen, the first polls report what changed while it was
+  /// away. The push already played that sound then (Android froze the app, so it never
+  /// marked it played), so playing it again would be the same news twice.
+  static const _catchUp = Duration(seconds: 20);
+
   AudioPlayer? _player;
   Timer? _ringTimer;
   String? _ringingOrderId;
+  AppLifecycleListener? _lifecycle;
+  DateTime? _shownAt;
   final Set<String> _played = {};
 
   /// [orderId] + [sound] is played once; later calls for the same pair are ignored.
   /// [ring] false plays a ringing sound just once (the user's own cancel).
-  Future<void> play(String orderId, OrderSound sound, {bool ring = true}) async {
+  /// [live] is for a push that arrived just now with the app open: never a catch-up.
+  Future<void> play(
+    String orderId,
+    OrderSound sound, {
+    bool ring = true,
+    bool live = false,
+  }) async {
     if (!_played.add('$orderId:${sound.name}')) return;
+    if (isCatchUp(sound, live: live)) return;
     // In the background the push (core/push/) already plays this sound: playing it here
     // too would sound twice. Still marked played, so opening the app doesn't replay it.
     final lifecycle = WidgetsBinding.instance.lifecycleState;
@@ -60,6 +82,16 @@ class OrderSounds {
     }
   }
 
+  /// True for a poll's sound in the first seconds back on screen (see [_catchUp]). A new
+  /// order keeps ringing until it's answered, so it is never skipped as old news.
+  bool isCatchUp(OrderSound sound, {bool live = false, DateTime? now}) {
+    final shownAt = _shownAt;
+    return !live &&
+        sound != OrderSound.newOrder &&
+        shownAt != null &&
+        (now ?? DateTime.now()).difference(shownAt) < _catchUp;
+  }
+
   /// Stops a ringing sound early, e.g. once its New Order Request is answered. With
   /// [orderId], only when that order is the one ringing.
   Future<void> stop([String? orderId]) async {
@@ -72,6 +104,7 @@ class OrderSounds {
   }
 
   void dispose() {
+    _lifecycle?.dispose();
     _ringTimer?.cancel();
     _player?.dispose();
   }
