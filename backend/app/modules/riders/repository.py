@@ -5,6 +5,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+
 
 async def create_partner(
     db: AsyncSession, user_id: UUID, vehicle_type: str, vehicle_number: str, license_number: str
@@ -146,11 +148,12 @@ async def active_orders(db: AsyncSession, user_id: UUID) -> list[dict]:
 
 # ---------- live location (#70) ----------
 async def active_delivery_ids(db: AsyncSession, user_id: UUID) -> list[UUID]:
-    """The orders this rider is carrying right now (up to settings.rider_max_orders), newest first."""
+    """The orders this rider holds right now (up to settings.rider_max_orders), newest first: on
+    the way to the restaurant (0017: so an idle Pilot can be noticed) or out for delivery."""
     rows = await db.scalars(
         text(
-            "SELECT id FROM orders WHERE delivery_partner_id = :u AND status = 'out_for_delivery'"
-            " ORDER BY created_at DESC"
+            "SELECT id FROM orders WHERE delivery_partner_id = :u"
+            " AND status IN ('ready_for_pickup', 'out_for_delivery') ORDER BY created_at DESC"
         ),
         {"u": user_id},
     )
@@ -160,17 +163,86 @@ async def active_delivery_ids(db: AsyncSession, user_id: UUID) -> list[UUID]:
 async def save_location(
     db: AsyncSession, user_id: UUID, latitude: Decimal, longitude: Decimal, heading: Decimal | None
 ) -> datetime:
-    """Keep only the latest point per rider (the table's PK is partner_id)."""
+    """Keep only the latest point per rider (the table's PK is partner_id). `moved_at` moves on
+    only when the rider is more than RIDER_MOVE_M from the anchor (where they last moved to), so
+    GPS jitter while standing still doesn't count as moving (0017's idle release)."""
     return await db.scalar(
         text(
-            "INSERT INTO delivery_partner_locations (partner_id, latitude, longitude, heading, recorded_at)"
-            " VALUES (:u, :lat, :lng, :h, now())"
+            # Constant fragments only (_MOVED_SQL); every value is a bound parameter.
+            "INSERT INTO delivery_partner_locations AS l (partner_id, latitude, longitude, heading,"  # noqa: S608
+            " recorded_at, moved_at, anchor_latitude, anchor_longitude)"
+            " VALUES (:u, :lat, :lng, :h, now(), now(), :lat, :lng)"
             " ON CONFLICT (partner_id) DO UPDATE SET latitude = EXCLUDED.latitude,"
-            " longitude = EXCLUDED.longitude, heading = EXCLUDED.heading, recorded_at = EXCLUDED.recorded_at"
+            " longitude = EXCLUDED.longitude, heading = EXCLUDED.heading, recorded_at = EXCLUDED.recorded_at,"
+            " moved_at = CASE WHEN " + _MOVED_SQL + " THEN now() ELSE l.moved_at END,"
+            " anchor_latitude = CASE WHEN " + _MOVED_SQL + " THEN EXCLUDED.latitude"
+            " ELSE l.anchor_latitude END,"
+            " anchor_longitude = CASE WHEN " + _MOVED_SQL + " THEN EXCLUDED.longitude"
+            " ELSE l.anchor_longitude END"
             " RETURNING recorded_at"
         ),
-        {"u": user_id, "lat": latitude, "lng": longitude, "h": heading},
+        {"u": user_id, "lat": latitude, "lng": longitude, "h": heading, "move_m": settings.rider_move_m},
     )
+
+
+def _metres_sql(lat1: str, lng1: str, lat2: str, lng2: str) -> str:
+    """Haversine metres between two points given as SQL column expressions (never user input)."""
+    return (
+        f"(6371000 * 2 * asin(least(1, sqrt(power(sin(radians({lat2}::float8 - {lat1}::float8) / 2), 2)"
+        f" + cos(radians({lat1}::float8)) * cos(radians({lat2}::float8))"
+        f" * power(sin(radians({lng2}::float8 - {lng1}::float8) / 2), 2)))))"
+    )
+
+
+# No anchor yet (rows from before 0017) counts as moved.
+_MOVED_SQL = (
+    "(l.anchor_latitude IS NULL OR "
+    + _metres_sql("l.anchor_latitude", "l.anchor_longitude", "EXCLUDED.latitude", "EXCLUDED.longitude")
+    + " > :move_m)"
+)
+_NEAR_RESTAURANT_SQL = _metres_sql("l.latitude", "l.longitude", "r.latitude", "r.longitude")
+
+
+# ---------- idle release (0017, arq worker) ----------
+async def idle_assignments(db: AsyncSession, idle_min: int, geofence_m: int) -> list[dict]:
+    """Orders a Pilot accepted `idle_min`+ minutes ago, hasn't moved since (or never shared a point),
+    hasn't tapped Arrived for, and isn't standing at the restaurant (waiting there is fine)."""
+    rows = await db.execute(
+        text(
+            # Constant fragments only (_NEAR_RESTAURANT_SQL); every value is a bound parameter.
+            "SELECT o.id, o.order_number, o.delivery_partner_id AS rider_id FROM orders o"  # noqa: S608
+            " JOIN restaurants r ON r.id = o.restaurant_id"
+            " LEFT JOIN delivery_partner_locations l ON l.partner_id = o.delivery_partner_id"
+            " WHERE o.status = 'ready_for_pickup' AND o.delivery_partner_id IS NOT NULL"
+            " AND o.rider_arrived_at IS NULL"
+            " AND o.rider_assigned_at < now() - make_interval(mins => :idle)"
+            " AND (l.partner_id IS NULL OR l.moved_at < now() - make_interval(mins => :idle))"
+            " AND (l.partner_id IS NULL OR r.latitude IS NULL OR " + _NEAR_RESTAURANT_SQL + " > :geofence)"
+            " ORDER BY o.rider_assigned_at"
+        ),
+        {"idle": idle_min, "geofence": geofence_m},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def release_order(db: AsyncSession, order_id: UUID, rider_id: UUID, reason: str) -> bool:
+    """Take the rider off the order and log it. False if it changed meanwhile (the rider tapped
+    Arrived, someone cancelled): the UPDATE re-checks every condition under the row lock."""
+    released = await db.scalar(
+        text(
+            "UPDATE orders SET delivery_partner_id = NULL, pickup_code = NULL, rider_assigned_at = NULL"
+            " WHERE id = :o AND delivery_partner_id = :r AND status = 'ready_for_pickup'"
+            " AND rider_arrived_at IS NULL RETURNING id"
+        ),
+        {"o": order_id, "r": rider_id},
+    )
+    if released is None:
+        return False
+    await db.execute(
+        text("INSERT INTO order_rider_releases (order_id, rider_id, reason) VALUES (:o, :r, :why)"),
+        {"o": order_id, "r": rider_id, "why": reason},
+    )
+    return True
 
 
 # ---------- admin (A7) ----------

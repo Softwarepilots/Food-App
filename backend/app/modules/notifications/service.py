@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions import NotFound
 from app.core.responses import Page
 from app.modules.auth.models import User
@@ -157,6 +158,31 @@ async def notify_rider_assigned(db: AsyncSession, order_id: UUID, rider_name: st
         "Rider assigned",
         lambda n, _o: f"{who} is coming to pick up order #{n}.",
         "rider_assigned",
+    )
+
+
+def notify_rider_released(db: AsyncSession, rider_id: UUID, order_id: UUID, order_number: str) -> None:
+    """0017: the Pilot accepted but didn't move for RIDER_IDLE_RELEASE_MIN, so the order went to
+    another Pilot."""
+    add_notifications(
+        db,
+        [rider_id],
+        "Order given to another Pilot",
+        f"You didn't move for {settings.rider_idle_release_min} minutes after accepting order "
+        f"#{order_number}, so it went to a nearby Pilot.",
+        "order_released",
+        {"order_id": str(order_id)},
+    )
+
+
+async def notify_owner_rider_released(db: AsyncSession, order_id: UUID) -> None:
+    """0017: the restaurant's rider card disappears; say why, and that another Pilot is coming."""
+    await _notify_owner(
+        db,
+        order_id,
+        "Finding another Pilot",
+        lambda n, _o: f"The Pilot for order #{n} didn't set off, so we're finding a nearby Pilot.",
+        "rider_released",
     )
 
 

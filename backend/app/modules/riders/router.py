@@ -1,3 +1,4 @@
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
@@ -104,11 +105,15 @@ async def update_location(
 async def job_board(
     request: Request,
     page: Page = Depends(page_params),
+    lat: Decimal | None = Query(None, ge=-90, le=90),
+    lng: Decimal | None = Query(None, ge=-180, le=180),
     rider: User = Depends(rider_only),
     db: AsyncSession = Depends(get_db),
 ):
-    """#40: D6 job board, oldest first. Only for online, verified riders (else 403)."""
-    rows, total = await service.job_board(db, rider, page)
+    """#40: D6 job board. With `lat`/`lng` (the Pilot's GPS): within RIDER_JOB_RADIUS_KM, nearest
+    first; without them (older apps), oldest first. Only for online, verified riders (else 403)."""
+    here = RiderHereIn(latitude=lat, longitude=lng) if lat is not None and lng is not None else None
+    rows, total = await service.job_board(db, rider, page, here)
     return ok(rows, page_meta(request, page, total))
 
 

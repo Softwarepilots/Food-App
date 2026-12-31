@@ -198,13 +198,28 @@ async def _room_for_orders(db: AsyncSession, rider: User, *, lock: bool = False)
     return held[0]["restaurant_id"]
 
 
-async def job_board(db: AsyncSession, rider: User, page: Page) -> tuple[list[OrderOut], int]:
+async def job_board(
+    db: AsyncSession, rider: User, page: Page, here: RiderHereIn | None = None
+) -> tuple[list[OrderOut], int]:
     """#40: ready, unclaimed orders for an online, verified rider; while holding one order not yet
-    picked up, only that restaurant's (to add a second). No customer name or phone until the
-    rider has claimed the order (section 7: only the assigned rider sees them)."""
+    picked up, only that restaurant's (to add a second). With the Pilot's GPS (`here`): only
+    restaurants within RIDER_JOB_RADIUS_KM, nearest first, and the point is saved so new-order
+    alerts go to nearby Pilots (0017). No customer name or phone until the rider has claimed the
+    order (section 7: only the assigned rider sees them)."""
     only = await _room_for_orders(db, rider)
-    await db.commit()  # keeps a self-healed status (see _room_for_orders); nothing else is written
-    rows, total = await orders_repo.job_board(db, page.offset, page.page_size, only)
+    if here is not None:
+        await repo.save_location(db, rider.id, here.latitude, here.longitude, None)
+    await db.commit()  # the point and a self-healed status (see _room_for_orders)
+    rows, total = await orders_repo.job_board(
+        db,
+        page.offset,
+        page.page_size,
+        only,
+        rider_id=rider.id,
+        lat=float(here.latitude) if here else None,
+        lng=float(here.longitude) if here else None,
+        radius_km=settings.rider_job_radius_km,
+    )
     for r in rows:
         r["customer_name"] = r["customer_phone"] = None
     return await orders_service.with_items(db, rows, "delivery_partner"), total
@@ -364,8 +379,9 @@ async def deliver_order(db: AsyncSession, rider: User, order_id: UUID, here: Rid
 
 # ---------- live location (#70) ----------
 async def update_location(db: AsyncSession, redis: Redis, rider: User, body: LocationIn) -> LocationOut:
-    """Save the rider's latest point, then push it to the customer's tracking map.
-    Only during a delivery: the location is shared for the order, not to track riders."""
+    """Save the rider's latest point, then push it to the customer's tracking map. Only while the
+    rider holds an order (on the way to the restaurant or out for delivery): the location is shared
+    for the order, not to track riders. Before pickup it also shows whether they set off (0017)."""
     # ~1 point every 2 s is plenty for a moving pin; more is a buggy or abusive client.
     await hit(redis, f"rider-location:user:{rider.id}", 30, 60)
     order_ids = await repo.active_delivery_ids(db, rider.id)
@@ -479,3 +495,25 @@ async def admin_kyc(db: AsyncSession, rider_id: UUID) -> AdminRiderKycOut:
 
     docs = await asyncio.gather(*(out(d) for d in await repo.documents_of(db, rider_id)))
     return AdminRiderKycOut(**kyc, documents=docs)
+
+
+# ---------- idle release (0017, arq worker every minute) ----------
+async def release_idle_riders(db: AsyncSession) -> int:
+    """Take idle Pilots off the orders they accepted (see repo.idle_assignments), one order per
+    transaction, and offer each order to nearby Pilots again. Returns how many were released."""
+    released = 0
+    for row in await repo.idle_assignments(db, settings.rider_idle_release_min, settings.rider_geofence_m):
+        order_id, rider_id = row["id"], row["rider_id"]
+        if not await repo.release_order(db, order_id, rider_id, "idle"):
+            await db.rollback()
+            continue
+        if not await repo.active_orders(db, rider_id):
+            await repo.set_online(db, rider_id)  # free again; they can take a nearby order
+        notifications.notify_rider_released(db, rider_id, order_id, row["order_number"] or "")
+        await notifications.notify_owner_rider_released(db, order_id)
+        await notifications.notify_order_available(db, order_id)  # nearby Pilots, not this one
+        await db.commit()
+        log.info("released idle rider from order %s", order_id)
+        await _publish_rider_step(order_id, "released")
+        released += 1
+    return released

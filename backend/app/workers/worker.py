@@ -11,7 +11,7 @@ from arq.connections import RedisSettings
 
 from app.core.config import settings
 from app.core.logging import setup_logging
-from app.workers.tasks import make_payout_statements, purge_expired_auth_rows, send_push
+from app.workers.tasks import make_payout_statements, purge_expired_auth_rows, release_idle_riders, send_push
 
 
 async def startup(ctx: dict) -> None:
@@ -25,6 +25,8 @@ class WorkerSettings:
         cron(purge_expired_auth_rows, minute=5),  # hourly at :05
         # Monday 01:00 UTC = 06:30 Asia/Kolkata: last week's payout statements (#116 does it on demand).
         cron(make_payout_statements, weekday="mon", hour=1, minute=0),
+        # Every minute: Pilots who accepted but didn't move lose the order to a nearby Pilot (0017).
+        cron(release_idle_riders, second=0),
     ]
     on_startup = startup
     max_tries = 3

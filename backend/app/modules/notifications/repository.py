@@ -5,6 +5,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.modules.notifications.models import Notification, UserDeviceToken
 
 
@@ -65,9 +66,20 @@ async def insert_for_online_riders(
             " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
             " CROSS JOIN delivery_partners dp JOIN users u ON u.id = dp.user_id"
             " WHERE o.id = :o AND dp.status = 'online' AND dp.is_verified AND u.is_active"
+            # Not a Pilot already taken off this order for not moving (0017).
+            " AND NOT EXISTS (SELECT 1 FROM order_rider_releases x"
+            "   WHERE x.order_id = o.id AND x.rider_id = dp.user_id)"
+            # Nearby only (0017): a Pilot whose recent point is beyond the radius isn't told. One with
+            # no recent point (app closed) still is, since the push is the only way to reach them.
+            " AND NOT EXISTS (SELECT 1 FROM delivery_partner_locations l WHERE l.partner_id = dp.user_id"
+            "   AND l.recorded_at > now() - interval '15 minutes' AND r.latitude IS NOT NULL"
+            "   AND 6371 * 2 * asin(least(1, sqrt("
+            "     power(sin(radians(r.latitude::float8 - l.latitude::float8) / 2), 2)"
+            "     + cos(radians(l.latitude::float8)) * cos(radians(r.latitude::float8))"
+            "     * power(sin(radians(r.longitude::float8 - l.longitude::float8) / 2), 2)))) > :radius)"
             " RETURNING user_id, body"
         ),
-        {"o": order_id, "title": title, "type": notification_type},
+        {"o": order_id, "title": title, "type": notification_type, "radius": settings.rider_job_radius_km},
     )
     return [(r.user_id, r.body) for r in result]
 

@@ -71,6 +71,17 @@ class Settings(BaseSettings):
     # restaurant and be added before the first is picked up, so it's one pickup stop.
     rider_max_orders: int = 2
 
+    # Nearby dispatch (migration 0017). New orders are offered to Pilots within this many km
+    # (straight line from their GPS to the restaurant), nearest first.
+    rider_job_radius_km: float = 5
+    # A Pilot who accepted but hasn't moved RIDER_MOVE_M in this many minutes (and isn't at the
+    # restaurant) is taken off the order, which goes back to nearby Pilots (arq worker, every minute).
+    rider_idle_release_min: int = 10
+    rider_move_m: int = 50
+
+    # Customers see restaurants within this many km (straight line) of their delivery point (#13).
+    customer_explore_km: float = 20
+
     # Flat delivery fee (INR) added to every order by POST /orders/ (#24).
     delivery_fee: Decimal = Decimal("30.00")
 

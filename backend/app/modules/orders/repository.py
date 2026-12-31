@@ -131,28 +131,53 @@ async def _page(
     return [dict(m) for m in rows.mappings()], total or 0
 
 
+# Straight-line km from the Pilot's point (:lat, :lng) to the restaurant (NULL without a point).
+_PILOT_KM_SQL = (
+    "(6371 * 2 * asin(least(1, sqrt("
+    "power(sin(radians(r.latitude::float8 - CAST(:lat AS float8)) / 2), 2)"
+    " + cos(radians(CAST(:lat AS float8))) * cos(radians(r.latitude::float8))"
+    " * power(sin(radians(r.longitude::float8 - CAST(:lng AS float8)) / 2), 2)))))"
+)
+# Built only from the constant fragments above; every value is a bound parameter.
 _JOB_BOARD_WHERE = (
-    " WHERE o.status = 'ready_for_pickup' AND o.delivery_partner_id IS NULL"
+    " WHERE o.status = 'ready_for_pickup' AND o.delivery_partner_id IS NULL"  # noqa: S608
     " AND (CAST(:r AS uuid) IS NULL OR o.restaurant_id = :r)"
+    # A Pilot taken off an order for not moving (0017) isn't offered it again.
+    " AND NOT EXISTS (SELECT 1 FROM order_rider_releases x WHERE x.order_id = o.id AND x.rider_id = :me)"
+    f" AND (CAST(:lat AS float8) IS NULL OR {_PILOT_KM_SQL} <= :radius)"
 )
 
 
 async def job_board(
-    db: AsyncSession, offset: int, limit: int, restaurant_id: UUID | None = None
+    db: AsyncSession,
+    offset: int,
+    limit: int,
+    restaurant_id: UUID | None = None,
+    *,
+    rider_id: UUID | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
+    radius_km: float = 0,
 ) -> tuple[list[dict], int]:
-    """#40: ready and unclaimed, oldest first (orders_job_board_idx). `restaurant_id`: only that
+    """#40: ready and unclaimed. With the Pilot's point: only restaurants within `radius_km`,
+    nearest first; without one, oldest first (orders_job_board_idx). `restaurant_id`: only that
     restaurant's orders (a rider adding a second order to the one they already hold)."""
-    # `:r IS NULL` keeps one fixed SQL text for both cases (constants only, no user input).
+    # One fixed SQL text for every case (constants only; every value is a bound parameter).
+    params = {"r": restaurant_id, "me": rider_id, "lat": lat, "lng": lng, "radius": radius_km}
     total = await db.scalar(
         text(
-            "SELECT count(*) FROM orders o WHERE o.status = 'ready_for_pickup'"
-            " AND o.delivery_partner_id IS NULL AND (CAST(:r AS uuid) IS NULL OR o.restaurant_id = :r)"
+            "SELECT count(*) FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"  # noqa: S608
+            + _JOB_BOARD_WHERE
         ),
-        {"r": restaurant_id},
+        params,
     )
     rows = await db.execute(
-        text(_ORDER_SELECT + _JOB_BOARD_WHERE + " ORDER BY o.created_at OFFSET :off LIMIT :lim"),
-        {"r": restaurant_id, "off": offset, "lim": limit},
+        text(
+            _ORDER_SELECT
+            + _JOB_BOARD_WHERE
+            + f" ORDER BY {_PILOT_KM_SQL} NULLS LAST, o.created_at OFFSET :off LIMIT :lim"
+        ),
+        {**params, "off": offset, "lim": limit},
     )
     return [dict(m) for m in rows.mappings()], total or 0
 
@@ -179,7 +204,10 @@ async def assign_rider(db: AsyncSession, order_id: UUID, rider_id: UUID, pickup_
     # Status stays ready_for_pickup until the rider enters the code at the restaurant (#125);
     # orders_rider_locked stops a second rider overwriting the first.
     await db.execute(
-        text("UPDATE orders SET delivery_partner_id = :r, pickup_code = :c WHERE id = :o"),
+        text(
+            "UPDATE orders SET delivery_partner_id = :r, pickup_code = :c, rider_assigned_at = now()"
+            " WHERE id = :o"
+        ),
         {"r": rider_id, "c": pickup_code, "o": order_id},
     )
 

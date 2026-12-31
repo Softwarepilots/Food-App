@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.modules.restaurants.models import Restaurant, RestaurantDocument
 
 
@@ -333,6 +334,9 @@ async def browse(
         params |= {"lat": lat, "lng": lng}
         # #106 + 0011: hide restaurants that don't deliver this far, by the bill's own estimate.
         where.append(f"{_ROAD_METRES_SQL} <= {_DELIVERY_LIMIT_SQL}")
+        # Customers explore only within CUSTOMER_EXPLORE_KM (straight line) of where they are.
+        where.append(f"{_DISTANCE_SQL} <= :explore_km")
+        params["explore_km"] = settings.customer_explore_km
 
     # Safe to interpolate: `where` holds only the fixed fragments above; every user value is bound.
     cond = " AND ".join(where)

@@ -3,6 +3,7 @@ import logging
 from sqlalchemy import text
 
 from app.core.database import SessionLocal
+from app.modules.riders import service as riders_service
 from app.modules.wallet import service as wallet_service
 
 log = logging.getLogger(__name__)
@@ -30,6 +31,12 @@ async def make_payout_statements(ctx: dict) -> int:
     """Weekly: one statement per partner owed money for last week (safe to run twice)."""
     async with SessionLocal() as db:
         return await wallet_service.run_statement_job(db)
+
+
+async def release_idle_riders(ctx: dict) -> int:
+    """Every minute (0017): a Pilot who accepted but didn't move goes; the order returns to nearby Pilots."""
+    async with SessionLocal() as db:
+        return await riders_service.release_idle_riders(db)
 
 
 # Next: expire_unaccepted_order(ctx, order_id) enqueued with _defer_by=accept deadline
