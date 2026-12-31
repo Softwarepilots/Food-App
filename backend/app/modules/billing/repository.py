@@ -13,8 +13,9 @@ async def slabs(db: AsyncSession) -> list[DeliverySlab]:
     return list(await db.scalars(select(DeliverySlab).order_by(DeliverySlab.max_distance_m)))
 
 
-async def replace_slabs(db: AsyncSession, rows: list[tuple[int, object]]) -> None:
-    """Delete every slab and insert `rows` ((max_distance_m, fee)), in the caller's transaction."""
+async def replace_slabs(db: AsyncSession, rows: list[tuple[int, object, object]]) -> None:
+    """Delete every slab and insert `rows` ((max_distance_m, fee, rider_pay)), in the caller's
+    transaction."""
     await db.execute(delete(DeliverySlab))
-    db.add_all(DeliverySlab(max_distance_m=m, fee=fee) for m, fee in rows)
+    db.add_all(DeliverySlab(max_distance_m=m, fee=fee, rider_pay=pay) for m, fee, pay in rows)
     await db.flush()

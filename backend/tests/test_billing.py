@@ -117,6 +117,59 @@ def test_estimated_distance_and_limit():
     assert billing.delivery_limit_m(Rates(slabs=()), None) is None
 
 
+# ---------- unit: the Karaikal rate card (migration 0018) ----------
+_SHEET_KM = (2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 20)
+_SHEET_FEE = (20, 25, 30, 35, 40, 50, 60, 70, 80, 100, 130)
+_SHEET_PAY = (22, 25, 30, 35, 40, 45, 55, 60, 68, 78, 100)
+SHEET = Rates(
+    minimum_order=0,
+    slabs=tuple((k * 1000, f * 100) for k, f in zip(_SHEET_KM, _SHEET_FEE, strict=True)),
+    rider_slabs=tuple((k * 1000, p * 100) for k, p in zip(_SHEET_KM, _SHEET_PAY, strict=True)),
+    platform_fee=500,
+    small_order_fee=1000,
+    small_order_below=14900,
+)
+
+
+@pytest.mark.parametrize(
+    ("distance_m", "fee", "pay"),
+    [
+        (0, 2000, 2200),
+        (2000, 2000, 2200),
+        (2001, 2500, 2500),
+        (9500, 8000, 6800),
+        (11000, 10000, 7800),
+        (12001, 13000, 10000),
+        (20000, 13000, 10000),
+    ],
+)
+def test_sheet_customer_fee_and_pilot_pay(distance_m, fee, pay):
+    assert (slab_fee(distance_m, SHEET), rider_pay(distance_m, SHEET)) == (fee, pay)
+
+
+def test_sheet_ends_at_20_km():
+    with pytest.raises(billing.OutOfRange):
+        slab_fee(20001, SHEET)
+    # Without a Pilot slab for the distance, the old base + per-km formula still pays.
+    assert rider_pay(21000, SHEET) == 2000 + 600 * 19
+
+
+def test_small_order_pays_platform_and_small_order_fee():
+    # ₹100 food under ₹149: 5 food GST + ₹20 delivery + ₹5 platform + ₹10 small order = ₹140.
+    b = calculate_bill([(10000, 1)], SHEET, distance_m=1500, commission_bps=TEN_PERCENT)
+    assert (b.platform_fee_total, b.small_order_fee_total, b.payable) == (500, 1000, 14000)
+    # GST is inside both fees: 5 / 1.18 = 4.24 and 10 / 1.18 = 8.47.
+    assert (b.platform_fee, b.small_order_fee, b.fees_gst) == (424, 847, 229)
+    assert b.restaurant_payout == 10000 - 1000 - 180  # the fees are Garuda's, not the restaurant's
+
+
+def test_no_small_order_fee_from_the_threshold():
+    b = calculate_bill([(14900, 1)], SHEET, distance_m=1500, commission_bps=0)
+    assert (b.platform_fee_total, b.small_order_fee_total) == (500, 0)
+    # 149 food + 7.45 GST + 20 delivery + 5 platform = 181.45, rounded to 181.
+    assert (b.total, b.payable) == (14900 + 745 + 2000 + 500, 18100)
+
+
 def test_money_helpers():
     assert billing.paise(Decimal("12.34")) == 1234 and billing.rupees(1234) == Decimal("12.34")
     assert billing.percent_to_bps(Decimal("12.25")) == 1225
@@ -152,11 +205,12 @@ _RATES = {
 @pytest.mark.parametrize(
     ("slabs", "fragment"),
     [
-        ([], "between 1 and 10"),
-        ([{"max_distance_km": str(k), "fee": "30"} for k in range(1, 12)], "between 1 and 10"),
+        ([], "between 1 and 20"),
+        ([{"max_distance_km": str(k), "fee": "30"} for k in range(1, 22)], "between 1 and 20"),
         ([{"max_distance_km": "0.4", "fee": "30"}], "between 0.5 and 50"),
         ([{"max_distance_km": "51", "fee": "30"}], "between 0.5 and 50"),
         ([{"max_distance_km": "3", "fee": "-1"}], "negative"),
+        ([{"max_distance_km": "3", "fee": "30", "rider_pay": "-1"}], "Pilot pay"),
         ([{"max_distance_km": "3", "fee": "30"}, {"max_distance_km": "3", "fee": "40"}], "longer"),
         ([{"max_distance_km": "3", "fee": "30"}, {"max_distance_km": "2", "fee": "40"}], "longer"),
         ([{"max_distance_km": "3", "fee": "30"}, {"max_distance_km": "5", "fee": "20"}], "cost less"),
@@ -267,6 +321,10 @@ async def test_quote_and_order_freeze_the_bill(client, sent_otps):
         "delivery_cgst": "1.90",
         "delivery_sgst": "1.91",
         "service_gst_percent": "18.00",
+        "platform_fee": "0.00",
+        "small_order_fee": "0.00",
+        "small_order_below": "0.00",
+        "fees_gst": "0.00",
         "platform_discount": "0.00",
         "coupon_code": "SPICE10",
         "total": "235.00",
@@ -414,10 +472,10 @@ async def test_admin_rates_screen(client, sent_otps):
 
     got = (await client.get(url, headers=admin)).json()["data"]
     assert got["slabs"] == [
-        {"max_distance_km": "2.0", "fee": "25.00"},
-        {"max_distance_km": "4.0", "fee": "35.00"},
-        {"max_distance_km": "6.0", "fee": "49.00"},
-        {"max_distance_km": "8.0", "fee": "65.00"},
+        {"max_distance_km": "2.0", "fee": "25.00", "rider_pay": None},
+        {"max_distance_km": "4.0", "fee": "35.00", "rider_pay": None},
+        {"max_distance_km": "6.0", "fee": "49.00", "rider_pay": None},
+        {"max_distance_km": "8.0", "fee": "65.00", "rider_pay": None},
     ]
     assert (got["food_gst_percent"], got["service_gst_percent"], got["rider_base_distance_km"]) == (
         "5.00",
@@ -445,8 +503,8 @@ async def test_admin_rates_screen(client, sent_otps):
         "8.00",
     )
     assert new["slabs"] == [
-        {"max_distance_km": "3.0", "fee": "30.00"},
-        {"max_distance_km": "6.5", "fee": "45.00"},
+        {"max_distance_km": "3.0", "fee": "30.00", "rider_pay": None},
+        {"max_distance_km": "6.5", "fee": "45.00", "rider_pay": None},
     ]
     assert (await client.get(url, headers=admin)).json()["data"]["slabs"] == new["slabs"]
     async with engine.connect() as conn:
@@ -463,7 +521,7 @@ async def test_admin_rates_screen(client, sent_otps):
             .all()
         )
     assert len(audit) == 1 and len(audit[0]["old_values"]["slabs"]) == 4
-    assert audit[0]["new_values"]["slabs"][1] == {"max_distance_km": "6.5", "fee": "45.00"}
+    assert audit[0]["new_values"]["slabs"][1] == {"max_distance_km": "6.5", "fee": "45.00", "rider_pay": None}
 
     # New bills use the new slab.
     customer, aid = await _customer_with_address(client, sent_otps)
@@ -471,3 +529,79 @@ async def test_admin_rates_screen(client, sent_otps):
     q = await client.post("/api/v1/orders/quote/", json=cart, headers=customer)
     assert q.status_code == 200, q.text
     assert q.json()["data"]["delivery_fee_total"] == "30.00"
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_rate_card_fees_are_saved_and_frozen(client, sent_otps):
+    """0018: the admin saves the sheet (Pilot pay per slab, platform + small-order fee); a ₹100
+    order pays both fees, passes orders_total_matches and freezes the Pilot's slab pay."""
+    from tests.test_orders import _open_restaurant_with_menu
+    from tests.test_restaurants import _admin_headers
+
+    admin = await _admin_headers(client)
+    rid, ids, _owner = await _open_restaurant_with_menu(client)
+    sheet = {
+        **_RATES,
+        "minimum_order": "0",
+        "platform_fee": "5",
+        "small_order_fee": "10",
+        "small_order_below": "149",
+        "slabs": [
+            {"max_distance_km": str(k), "fee": str(f), "rider_pay": str(p)}
+            for k, f, p in zip(_SHEET_KM, _SHEET_FEE, _SHEET_PAY, strict=True)
+        ],
+    }
+    r = await client.put("/api/v1/billing/admin/settings/", json=sheet, headers=admin)
+    assert r.status_code == 200, r.text
+    saved = r.json()["data"]
+    assert (saved["platform_fee"], saved["small_order_fee"], saved["small_order_below"]) == (
+        "5.00",
+        "10.00",
+        "149.00",
+    )
+    assert saved["slabs"][0] == {"max_distance_km": "2.0", "fee": "20.00", "rider_pay": "22.00"}
+    assert len(saved["slabs"]) == 11
+
+    # An older admin app that doesn't send the fees keeps them.
+    old_app = {
+        k: v for k, v in sheet.items() if k not in ("platform_fee", "small_order_fee", "small_order_below")
+    }
+    r = await client.put("/api/v1/billing/admin/settings/", json=old_app, headers=admin)
+    assert r.json()["data"]["platform_fee"] == "5.00"
+
+    customer, aid = await _customer_with_address(client, sent_otps)
+    distance = billing.estimate_distance_m(
+        BODY["latitude"], BODY["longitude"], ADDRESS["latitude"], ADDRESS["longitude"]
+    )
+    rates = Rates(
+        slabs=SHEET.slabs,
+        rider_slabs=SHEET.rider_slabs,
+        platform_fee=500,
+        small_order_fee=1000,
+        small_order_below=14900,
+    )
+    cart = {"restaurant_id": rid, "address_id": aid, "items": [{"food_id": str(ids["dosa"]), "quantity": 1}]}
+    q = await client.post("/api/v1/orders/quote/", json=cart, headers=customer)
+    assert q.status_code == 200, q.text  # ₹100 is under the old ₹149 minimum: now allowed
+    bill = q.json()["data"]
+    assert (bill["platform_fee"], bill["small_order_fee"], bill["fees_gst"]) == ("5.00", "10.00", "2.29")
+    expected = billing.calculate_bill([(10000, 1)], rates, distance_m=distance, commission_bps=0)
+    assert bill["payable"] == str(billing.rupees(expected.payable))
+
+    o = await client.post("/api/v1/orders/", json={**cart, "payment_method": "cod"}, headers=customer)
+    assert o.status_code == 201, o.text
+    async with engine.connect() as conn:
+        row = (
+            (
+                await conn.execute(
+                    text("SELECT extra_fees, total_amount, rider_pay, rates_used FROM orders WHERE id = :o"),
+                    {"o": o.json()["data"]["id"]},
+                )
+            )
+            .mappings()
+            .one()
+        )
+    assert str(row["extra_fees"]) == "12.71"  # 4.24 + 8.47 before GST
+    assert str(row["total_amount"]) == bill["payable"]
+    assert row["rider_pay"] == billing.rupees(rider_pay(distance, rates))
+    assert row["rates_used"]["platform_fee"] == "5.00" and len(row["rates_used"]["rider_slabs"]) == 11

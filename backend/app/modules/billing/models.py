@@ -22,6 +22,10 @@ class BillingSettings(Base):
     rider_per_km: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     # #41 refuses cash orders to a rider holding this much cash (migration 0012).
     rider_cash_limit: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    # 0018: GST included; the small-order fee applies when the food total is below small_order_below.
+    platform_fee: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    small_order_fee: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    small_order_below: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
 
@@ -34,5 +38,6 @@ class DeliverySlab(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
     max_distance_m: Mapped[int] = mapped_column(unique=True)
     fee: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    rider_pay: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))  # 0018; null = the formula
     created_at: Mapped[datetime] = mapped_column(server_default=text("now()"))
     updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"))

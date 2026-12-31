@@ -44,7 +44,7 @@ async def db_clean(services_up):
                 "INSERT INTO billing_settings (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET"
                 " minimum_order = 149, food_gst_percent = 5, service_gst_percent = 18,"
                 " rider_base_pay = 20, rider_base_distance_m = 2000, rider_per_km = 6,"
-                " rider_cash_limit = 2000"
+                " rider_cash_limit = 2000, platform_fee = 0, small_order_fee = 0, small_order_below = 0"
             )
         )
         await conn.execute(text("DELETE FROM delivery_slabs"))

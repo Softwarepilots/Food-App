@@ -1,7 +1,8 @@
 """Garuda's bill: GST, distance slabs, restaurant payout and rider pay. Pure functions, no I/O.
 
 Ported from food_backend's orders/billing.py (Dec 2026, fee mode "all_in"): one delivery fee per
-distance slab with GST already inside it, no platform fee, flat food GST. Everything inside is
+distance slab with GST already inside it, flat food GST; since 0018 also a platform fee and a
+small-order fee, both with service GST inside, and the Pilot's pay per slab. Everything inside is
 integer paise so rounding happens in exactly the places listed below; callers convert at the edges
 with `paise()` / `rupees()`. The rates come from billing_settings + delivery_slabs (#108/#109).
 """
@@ -32,6 +33,13 @@ class Rates:
     rider_per_km: int = 600
     # (up to this many metres, fee including GST), shortest first. The last slab is the area limit.
     slabs: tuple[tuple[int, int], ...] = ((2000, 2500), (4000, 3500), (6000, 4900), (8000, 6500))
+    # 0018: (up to this many metres, the Pilot's pay) for slabs that set one; empty = the formula.
+    rider_slabs: tuple[tuple[int, int], ...] = ()
+    # 0018: every order's platform fee, and the small-order fee when the food total (items) is
+    # below small_order_below; both GST inside. 0 = off.
+    platform_fee: int = 0
+    small_order_fee: int = 0
+    small_order_below: int = 0
 
     @property
     def max_distance_m(self) -> int | None:
@@ -51,6 +59,11 @@ class Bill:
     delivery_fee: int  # before GST
     delivery_gst: int
     platform_coupon: int
+    platform_fee_total: int  # GST included: the customer's "Platform fee" line
+    platform_fee: int  # before GST
+    small_order_fee_total: int  # GST included, 0 unless the food total is under the threshold
+    small_order_fee: int  # before GST
+    fees_gst: int  # the GST inside both fees
     total: int
     round_off: int
     payable: int
@@ -112,9 +125,14 @@ def slab_fee(distance_m: int, rates: Rates) -> int:
 
 
 def rider_pay(distance_m: int, rates: Rates) -> int:
-    """One trip: base pay covers the first rider_base_distance_m, then rider_per_km per km after."""
+    """One trip: the Pilot's pay for the slab the distance falls in (0018 rate card); without
+    slab pay (or past the last one), base pay for the first rider_base_distance_m, then
+    rider_per_km per km after."""
     if distance_m < 0:
         raise ValueError("Invalid trip")
+    for limit, pay in rates.rider_slabs:
+        if distance_m <= limit:
+            return pay
     extra = _div(max(distance_m - rates.rider_base_distance_m, 0) * rates.rider_per_km, 1000)
     return rates.rider_base + extra
 
@@ -148,7 +166,13 @@ def calculate_bill(
     delivery = _div(gross * BPS, BPS + rates.service_gst_bps)
     delivery_gst = gross - delivery
 
-    before_coupon = food_taxable + food_gst + delivery + delivery_gst
+    platform_gross = rates.platform_fee
+    small_gross = rates.small_order_fee if item_total < rates.small_order_below else 0
+    platform_pre = _div(platform_gross * BPS, BPS + rates.service_gst_bps)
+    small_pre = _div(small_gross * BPS, BPS + rates.service_gst_bps)
+    fees_gst = platform_gross + small_gross - platform_pre - small_pre
+
+    before_coupon = food_taxable + food_gst + delivery + delivery_gst + platform_gross + small_gross
     coupon = min(platform_coupon, before_coupon)
     total = before_coupon - coupon
     payable = _div(total, 100) * 100  # nearest whole rupee, half up
@@ -165,6 +189,11 @@ def calculate_bill(
         delivery_fee=delivery,
         delivery_gst=delivery_gst,
         platform_coupon=coupon,
+        platform_fee_total=platform_gross,
+        platform_fee=platform_pre,
+        small_order_fee_total=small_gross,
+        small_order_fee=small_pre,
+        fees_gst=fees_gst,
         total=total,
         round_off=payable - total,
         payable=payable,

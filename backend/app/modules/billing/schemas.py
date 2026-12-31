@@ -13,11 +13,14 @@ class SlabIn(BaseModel):
 
     max_distance_km: Annotated[Decimal, Field(decimal_places=3)]
     fee: Money
+    # The Pilot's pay for this slab (0018); null = the base + per-km formula.
+    rider_pay: Money | None = None
 
 
 class SlabOut(BaseModel):
     max_distance_km: Decimal  # "2.0"
     fee: Decimal  # GST included
+    rider_pay: Decimal | None  # null = the base + per-km formula
 
 
 class BillingSettingsIn(BaseModel):
@@ -31,6 +34,10 @@ class BillingSettingsIn(BaseModel):
     rider_per_km: Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
     # Optional so an older admin app still saves; null/absent keeps the current limit.
     rider_cash_limit: Annotated[Decimal, Field(ge=0, le=50000, decimal_places=2)] | None = None
+    # 0018, GST included; optional so an older admin app still saves. Mirrors the CHECKs.
+    platform_fee: Annotated[Decimal, Field(ge=0, le=500, decimal_places=2)] | None = None
+    small_order_fee: Annotated[Decimal, Field(ge=0, le=500, decimal_places=2)] | None = None
+    small_order_below: Annotated[Decimal, Field(ge=0, le=5000, decimal_places=2)] | None = None
     slabs: list[SlabIn]
 
 
@@ -44,5 +51,8 @@ class BillingSettingsOut(BaseModel):
     rider_base_distance_km: Decimal
     rider_per_km: Decimal
     rider_cash_limit: Decimal
+    platform_fee: Decimal
+    small_order_fee: Decimal
+    small_order_below: Decimal
     slabs: list[SlabOut]
     updated_at: datetime | None

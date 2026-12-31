@@ -58,6 +58,12 @@ class BillOut(BaseModel):
     delivery_cgst: Decimal
     delivery_sgst: Decimal
     service_gst_percent: Decimal
+    # 0018, GST included (fees_gst is the GST inside both). Bills frozen before 0018 lack these,
+    # so they default to 0 when an old orders.bill is read back.
+    platform_fee: Decimal = Decimal(0)
+    small_order_fee: Decimal = Decimal(0)  # 0 unless item_total < small_order_below
+    small_order_below: Decimal = Decimal(0)
+    fees_gst: Decimal = Decimal(0)
     platform_discount: Decimal  # Garuda's coupon, after GST
     coupon_code: str | None
     total: Decimal
