@@ -12,8 +12,9 @@ import '../../data/models/billing_settings_model.dart';
 import '../providers/billing_settings_provider.dart';
 import '../widgets/delivery_slab_table.dart';
 
-/// "Billing & Rates": the minimum order, GST rates, rider pay formula and delivery fee slabs every
-/// new order is priced with (#108 load, #109 save). Orders keep the rates they were placed with.
+/// "Billing & Rates": the minimum order, GST rates, platform and small-order fees, rider pay and
+/// delivery fee slabs (customer fee + Pilot pay per slab) every new order is priced with (#108
+/// load, #109 save). Orders keep the rates they were placed with.
 class BillingSettingsScreen extends ConsumerStatefulWidget {
   const BillingSettingsScreen({super.key});
 
@@ -30,6 +31,9 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
   final _riderBaseDistance = TextEditingController();
   final _riderPerKm = TextEditingController();
   final _riderCashLimit = TextEditingController();
+  final _platformFee = TextEditingController();
+  final _smallOrderFee = TextEditingController();
+  final _smallOrderBelow = TextEditingController();
   final List<SlabControllers> _slabs = [];
 
   /// Errors found before sending; cleared on the next Save. Server errors come from the provider.
@@ -60,6 +64,9 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
     _riderBaseDistance.text = _trim(s.riderBaseDistanceKm);
     _riderPerKm.text = _trim(s.riderPerKm);
     _riderCashLimit.text = _trim(s.riderCashLimit);
+    _platformFee.text = _trim(s.platformFee);
+    _smallOrderFee.text = _trim(s.smallOrderFee);
+    _smallOrderBelow.text = _trim(s.smallOrderBelow);
     for (final row in _slabs) {
       row.dispose();
     }
@@ -67,7 +74,11 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
       ..clear()
       ..addAll([
         for (final slab in s.slabs)
-          SlabControllers(km: _trim(slab.maxDistanceKm), fee: _trim(slab.fee)),
+          SlabControllers(
+            km: _trim(slab.maxDistanceKm),
+            fee: _trim(slab.fee),
+            riderPay: slab.riderPay == null ? '' : _trim(slab.riderPay!),
+          ),
       ]);
     if (_slabs.isEmpty) _slabs.add(SlabControllers());
   }
@@ -77,6 +88,11 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
 
   static double? _parse(TextEditingController c) =>
       double.tryParse(c.text.trim());
+
+  /// Blank = null (the formula pays); anything else that isn't a number = -1, so validation
+  /// flags the row instead of silently dropping what was typed.
+  static double? _parseOptional(TextEditingController c) =>
+      c.text.trim().isEmpty ? null : (_parse(c) ?? -1);
 
   @override
   void dispose() {
@@ -88,6 +104,9 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
       _riderBaseDistance,
       _riderPerKm,
       _riderCashLimit,
+      _platformFee,
+      _smallOrderFee,
+      _smallOrderBelow,
     ]) {
       c.dispose();
     }
@@ -111,6 +130,7 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
     final slabValues = [
       for (final row in _slabs) (_parse(row.km), _parse(row.fee)),
     ];
+    final riderPays = [for (final row in _slabs) _parseOptional(row.riderPay)];
     final errors = BillingSettingsModel.validate(
       minimumOrder: _parse(_minimumOrder),
       foodGstPercent: _parse(_foodGst),
@@ -119,7 +139,11 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
       riderBaseDistanceKm: _parse(_riderBaseDistance),
       riderPerKm: _parse(_riderPerKm),
       riderCashLimit: _parse(_riderCashLimit),
+      platformFee: _parse(_platformFee),
+      smallOrderFee: _parse(_smallOrderFee),
+      smallOrderBelow: _parse(_smallOrderBelow),
       slabs: slabValues,
+      riderPays: riderPays,
     );
     setState(() => _clientErrors = errors);
     if (errors.isNotEmpty) return;
@@ -135,9 +159,16 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
             riderBaseDistanceKm: _parse(_riderBaseDistance)!,
             riderPerKm: _parse(_riderPerKm)!,
             riderCashLimit: _parse(_riderCashLimit)!,
+            platformFee: _parse(_platformFee)!,
+            smallOrderFee: _parse(_smallOrderFee)!,
+            smallOrderBelow: _parse(_smallOrderBelow)!,
             slabs: [
-              for (final (km, fee) in slabValues)
-                DeliverySlabModel(maxDistanceKm: km!, fee: fee!),
+              for (var i = 0; i < slabValues.length; i++)
+                DeliverySlabModel(
+                  maxDistanceKm: slabValues[i].$1!,
+                  fee: slabValues[i].$2!,
+                  riderPay: riderPays[i],
+                ),
             ],
           ),
         );
@@ -246,10 +277,44 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
           ],
         ),
         const SizedBox(height: 28),
+        Text('Platform & small-order fees', style: AppTextStyles.titleMedium),
+        const SizedBox(height: 4),
+        Text(
+          'Both include service GST and show as their own lines on the customer\'s bill. '
+          'The small-order fee applies when the food total is below the amount set; 0 turns a fee off.',
+          style: AppTextStyles.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 16,
+          runSpacing: 12,
+          children: [
+            _field(
+              _platformFee,
+              'Platform fee',
+              errors['platform_fee'],
+              prefix: '₹ ',
+            ),
+            _field(
+              _smallOrderFee,
+              'Small-order fee',
+              errors['small_order_fee'],
+              prefix: '₹ ',
+            ),
+            _field(
+              _smallOrderBelow,
+              'For food totals below',
+              errors['small_order_below'],
+              prefix: '₹ ',
+            ),
+          ],
+        ),
+        const SizedBox(height: 28),
         Text('Rider pay', style: AppTextStyles.titleMedium),
         const SizedBox(height: 4),
         Text(
-          'Base pay covers trips up to the base distance; every km after that adds the per-km rate.',
+          'Used only for slabs with a blank Pilot pay: base pay covers trips up to the base distance; '
+          'every km after that adds the per-km rate.',
           style: AppTextStyles.bodySmall,
         ),
         const SizedBox(height: 12),
@@ -296,7 +361,8 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
         Text('Delivery fee slabs', style: AppTextStyles.titleMedium),
         const SizedBox(height: 4),
         Text(
-          'Delivery fees include 18% GST. Customers beyond the last slab can\'t order.',
+          'Customer fees include 18% GST. Pilot pay is what the Pilot earns for a trip in that slab '
+          '(blank = the rider pay formula above). Customers beyond the last slab can\'t order.',
           style: AppTextStyles.bodySmall,
         ),
         const SizedBox(height: 12),
@@ -353,10 +419,13 @@ class _BillingSettingsScreenState extends ConsumerState<BillingSettingsScreen> {
     'rider_base_distance_km',
     'rider_per_km',
     'rider_cash_limit',
+    'platform_fee',
+    'small_order_fee',
+    'small_order_below',
   };
 
   /// The server names slab problems `slabs`, or by the slab's own field (`max_distance_km`, `fee`).
-  static const _slabKeys = {'slabs', 'max_distance_km', 'fee'};
+  static const _slabKeys = {'slabs', 'max_distance_km', 'fee', 'rider_pay'};
 
   Map<String, List<String>> _serverErrors(BillingSettingsState state) {
     final details = state.saveFailure?.fieldErrors ?? const {};

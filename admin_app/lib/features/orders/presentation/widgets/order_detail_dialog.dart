@@ -96,6 +96,10 @@ class OrderDetailDialog extends StatelessWidget {
       '${bill.distanceKm != null ? ', ${Formatters.distanceKm(bill.distanceKm!)}' : ''})',
       bill.deliveryFeeTotal,
     ),
+    if (bill.platformFee > 0)
+      _Line('Platform fee (incl. GST)', bill.platformFee),
+    if (bill.smallOrderFee > 0)
+      _Line('Small order fee (incl. GST)', bill.smallOrderFee),
     _Line('Food GST (${_pct(bill.foodGstPercent)})', bill.foodGst),
     _Line(
       'CGST ${Formatters.currency(bill.foodCgst)} + SGST ${Formatters.currency(bill.foodSgst)}',
@@ -109,6 +113,12 @@ class OrderDetailDialog extends StatelessWidget {
       null,
       muted: true,
     ),
+    if (bill.feesGst > 0)
+      _Line(
+        'Platform / small order fees include ${Formatters.currency(bill.feesGst)} GST',
+        null,
+        muted: true,
+      ),
     if (bill.platformDiscount > 0)
       _Line(
         'Garuda coupon${bill.couponCode != null ? ' (${bill.couponCode})' : ''}',

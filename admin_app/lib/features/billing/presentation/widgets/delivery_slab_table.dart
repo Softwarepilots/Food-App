@@ -5,21 +5,26 @@ import '../../../../core/theme/app_text_styles.dart';
 
 /// The text controllers for one editable slab row; the screen owns and disposes them.
 class SlabControllers {
-  SlabControllers({String km = '', String fee = ''})
+  SlabControllers({String km = '', String fee = '', String riderPay = ''})
     : km = TextEditingController(text: km),
-      fee = TextEditingController(text: fee);
+      fee = TextEditingController(text: fee),
+      riderPay = TextEditingController(text: riderPay);
 
   final TextEditingController km;
   final TextEditingController fee;
 
+  /// Blank = the base pay + per-km formula pays the Pilot for this slab.
+  final TextEditingController riderPay;
+
   void dispose() {
     km.dispose();
     fee.dispose();
+    riderPay.dispose();
   }
 }
 
-/// "Up to X km → ₹ fee" rows, nearest first, with add/remove. A null [onAdd]/[onRemove] hides
-/// that action (10-row cap, 1-row minimum).
+/// "Up to X km → ₹ customer fee, ₹ Pilot pay" rows, nearest first, with add/remove. A null
+/// [onAdd]/[onRemove] hides that action (20-row cap, 1-row minimum).
 class DeliverySlabTable extends StatelessWidget {
   final List<SlabControllers> rows;
   final bool enabled;
@@ -89,7 +94,25 @@ class DeliverySlabTable extends StatelessWidget {
                       decimal: true,
                     ),
                     decoration: const InputDecoration(
-                      labelText: 'Fee incl. GST',
+                      labelText: 'Customer fee incl. GST',
+                      prefixText: '₹ ',
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                SizedBox(
+                  width: 160,
+                  child: TextField(
+                    key: ValueKey('slab-pay-$i'),
+                    controller: rows[i].riderPay,
+                    enabled: enabled,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Pilot pay',
+                      hintText: 'Formula',
                       prefixText: '₹ ',
                       isDense: true,
                     ),

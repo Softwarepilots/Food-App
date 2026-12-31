@@ -135,9 +135,17 @@ void main() {
       expect(body['minimum_order'], 149);
       expect(body['rider_cash_limit'], 2000);
       expect(body['slabs'], [
-        {'max_distance_km': 2.0, 'fee': 25.0},
-        {'max_distance_km': 4.0, 'fee': 35.0},
+        {'max_distance_km': 2.0, 'fee': 25.0, 'rider_pay': null},
+        {'max_distance_km': 4.0, 'fee': 35.0, 'rider_pay': null},
       ]);
+      expect(
+        [
+          body['platform_fee'],
+          body['small_order_fee'],
+          body['small_order_below'],
+        ],
+        [0.0, 0.0, 0.0],
+      );
     });
 
     test('#109 400 keeps details.slabs as field errors', () async {
@@ -182,12 +190,42 @@ void main() {
       expect(_validate(riderCashLimit: null)['rider_cash_limit'], isNotNull);
     });
 
-    test('slab count 1-10', () {
+    test('slab count 1-20', () {
       expect(_validate(slabs: const [])['slabs'], isNotNull);
-      final eleven = [
-        for (var i = 1; i <= 11; i++) (i.toDouble(), i.toDouble()),
+      List<(double, double)> rows(int n) => [
+        for (var i = 1; i <= n; i++) (i.toDouble(), i.toDouble()),
       ];
-      expect(_validate(slabs: eleven)['slabs'], isNotNull);
+      expect(_validate(slabs: rows(11)), isEmpty); // the 0018 rate sheet has 11
+      expect(_validate(slabs: rows(21))['slabs'], isNotNull);
+    });
+
+    test('rate card: fees in range, Pilot pay blank or >= 0', () {
+      Map<String, List<String>> check({
+        double? platform = 5,
+        double? small = 10,
+        double? below = 149,
+        List<double?> pays = const [22, null],
+      }) => BillingSettingsModel.validate(
+        minimumOrder: 0,
+        foodGstPercent: 5,
+        serviceGstPercent: 18,
+        riderBasePay: 20,
+        riderBaseDistanceKm: 2,
+        riderPerKm: 6,
+        riderCashLimit: 2000,
+        slabs: const [(2, 20), (3, 25)],
+        platformFee: platform,
+        smallOrderFee: small,
+        smallOrderBelow: below,
+        riderPays: pays,
+      );
+      expect(check(), isEmpty);
+      expect(check(platform: 501)['platform_fee'], isNotNull);
+      expect(check(small: null)['small_order_fee'], isNotNull);
+      expect(check(below: 5001)['small_order_below'], isNotNull);
+      expect(check(pays: const [22, -1])['slabs'], [
+        'Row 2: Pilot pay must be ₹0 or more, or left blank.',
+      ]);
     });
 
     test('distances strictly increase, fees never drop, 0.5-50 km', () {
@@ -229,7 +267,8 @@ void main() {
     expect(find.text('Billing & Rates'), findsOneWidget);
     expect(
       find.text(
-        'Delivery fees include 18% GST. Customers beyond the last slab can\'t order.',
+        'Customer fees include 18% GST. Pilot pay is what the Pilot earns for a trip in that slab '
+        '(blank = the rider pay formula above). Customers beyond the last slab can\'t order.',
       ),
       findsOneWidget,
     );
@@ -240,6 +279,7 @@ void main() {
     await tester.pump();
     await tester.enterText(find.byKey(const ValueKey('slab-km-2')), '3');
     await tester.enterText(find.byKey(const ValueKey('slab-fee-2')), '49');
+    await tester.enterText(find.byKey(const ValueKey('slab-pay-2')), '40');
     await tester.tap(find.text('Save rates'));
     await tester.pump();
     expect(
@@ -253,8 +293,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       api.saved.single.slabs.last,
-      const DeliverySlabModel(maxDistanceKm: 6, fee: 49),
+      const DeliverySlabModel(maxDistanceKm: 6, fee: 49, riderPay: 40),
     );
+    expect(
+      api.saved.single.slabs.first.riderPay,
+      isNull,
+    ); // blank = the formula
     expect(find.text('Rates saved.'), findsOneWidget);
     expect(api.saved.single.riderCashLimit, 2000);
   });

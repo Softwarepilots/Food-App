@@ -26,6 +26,11 @@ class OrderBillModel extends Equatable {
   final double deliveryCgst;
   final double deliverySgst;
   final double serviceGstPercent;
+
+  /// Migration 0018, GST included (0 on older bills); feesGst is the GST inside both.
+  final double platformFee;
+  final double smallOrderFee;
+  final double feesGst;
   final double platformDiscount;
   final String? couponCode;
   final double total;
@@ -48,6 +53,9 @@ class OrderBillModel extends Equatable {
     required this.deliveryCgst,
     required this.deliverySgst,
     required this.serviceGstPercent,
+    this.platformFee = 0,
+    this.smallOrderFee = 0,
+    this.feesGst = 0,
     required this.platformDiscount,
     this.couponCode,
     required this.total,
@@ -73,6 +81,9 @@ class OrderBillModel extends Equatable {
     deliveryCgst: _parseDecimal(json['delivery_cgst']),
     deliverySgst: _parseDecimal(json['delivery_sgst']),
     serviceGstPercent: _parseDecimal(json['service_gst_percent']),
+    platformFee: _parseDecimal(json['platform_fee']),
+    smallOrderFee: _parseDecimal(json['small_order_fee']),
+    feesGst: _parseDecimal(json['fees_gst']),
     platformDiscount: _parseDecimal(json['platform_discount']),
     couponCode: json['coupon_code'] as String?,
     total: _parseDecimal(json['total']),
@@ -97,6 +108,9 @@ class OrderBillModel extends Equatable {
     deliveryCgst,
     deliverySgst,
     serviceGstPercent,
+    platformFee,
+    smallOrderFee,
+    feesGst,
     platformDiscount,
     couponCode,
     total,

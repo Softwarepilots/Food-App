@@ -7,32 +7,42 @@ double _parseDecimal(dynamic value, {double fallback = 0}) {
 }
 
 /// One delivery fee step: orders up to [maxDistanceKm] (estimated road distance) pay [fee],
-/// which already includes the service GST.
+/// which already includes the service GST, and the Pilot earns [riderPay] for the trip
+/// (migration 0018; null = the base pay + per-km formula).
 class DeliverySlabModel extends Equatable {
   final double maxDistanceKm;
   final double fee;
+  final double? riderPay;
 
-  const DeliverySlabModel({required this.maxDistanceKm, required this.fee});
+  const DeliverySlabModel({
+    required this.maxDistanceKm,
+    required this.fee,
+    this.riderPay,
+  });
 
   factory DeliverySlabModel.fromJson(Map<String, dynamic> json) =>
       DeliverySlabModel(
         maxDistanceKm: _parseDecimal(json['max_distance_km']),
         fee: _parseDecimal(json['fee']),
+        riderPay: json['rider_pay'] == null
+            ? null
+            : _parseDecimal(json['rider_pay']),
       );
 
   Map<String, dynamic> toJson() => {
     'max_distance_km': maxDistanceKm,
     'fee': fee,
+    'rider_pay': riderPay,
   };
 
   @override
-  List<Object?> get props => [maxDistanceKm, fee];
+  List<Object?> get props => [maxDistanceKm, fee, riderPay];
 }
 
 /// #108 / #109 billing settings: the single rates row plus the delivery slabs.
 class BillingSettingsModel extends Equatable {
   /// Most slabs #109 accepts.
-  static const int maxSlabs = 10;
+  static const int maxSlabs = 20;
 
   final double minimumOrder;
   final double foodGstPercent;
@@ -43,6 +53,12 @@ class BillingSettingsModel extends Equatable {
 
   /// Cash a rider may hold from COD orders before #41 refuses another cash order (0–50,000).
   final double riderCashLimit;
+
+  /// Migration 0018, GST included: every order's platform fee, and the small-order fee charged
+  /// when the food total is below [smallOrderBelow] (0 = off).
+  final double platformFee;
+  final double smallOrderFee;
+  final double smallOrderBelow;
   final List<DeliverySlabModel> slabs;
   final DateTime? updatedAt;
 
@@ -54,6 +70,9 @@ class BillingSettingsModel extends Equatable {
     required this.riderBaseDistanceKm,
     required this.riderPerKm,
     required this.riderCashLimit,
+    this.platformFee = 0,
+    this.smallOrderFee = 0,
+    this.smallOrderBelow = 0,
     required this.slabs,
     this.updatedAt,
   });
@@ -68,6 +87,9 @@ class BillingSettingsModel extends Equatable {
         riderPerKm: _parseDecimal(json['rider_per_km']),
         // 2000 is migration 0012's default, used until the API sends the field.
         riderCashLimit: _parseDecimal(json['rider_cash_limit'], fallback: 2000),
+        platformFee: _parseDecimal(json['platform_fee']),
+        smallOrderFee: _parseDecimal(json['small_order_fee']),
+        smallOrderBelow: _parseDecimal(json['small_order_below']),
         slabs: (json['slabs'] as List<dynamic>? ?? [])
             .map((e) => DeliverySlabModel.fromJson(e as Map<String, dynamic>))
             .toList(),
@@ -85,6 +107,9 @@ class BillingSettingsModel extends Equatable {
     'rider_base_distance_km': riderBaseDistanceKm,
     'rider_per_km': riderPerKm,
     'rider_cash_limit': riderCashLimit,
+    'platform_fee': platformFee,
+    'small_order_fee': smallOrderFee,
+    'small_order_below': smallOrderBelow,
     'slabs': [for (final s in slabs) s.toJson()],
   };
 
@@ -100,6 +125,13 @@ class BillingSettingsModel extends Equatable {
     required double? riderPerKm,
     required double? riderCashLimit,
     required List<(double?, double?)> slabs,
+    double? platformFee = 0,
+    double? smallOrderFee = 0,
+    double? smallOrderBelow = 0,
+
+    /// Pilot pay per slab row, same order as [slabs]; null = blank (the formula pays). A row
+    /// typed with something that isn't a number should be passed as a negative value.
+    List<double?> riderPays = const [],
   }) {
     final errors = <String, List<String>>{};
     void add(String field, String message) =>
@@ -125,6 +157,9 @@ class BillingSettingsModel extends Equatable {
     range('rider_base_distance_km', riderBaseDistanceKm, 0, null);
     range('rider_per_km', riderPerKm, 0, null);
     range('rider_cash_limit', riderCashLimit, 0, 50000);
+    range('platform_fee', platformFee, 0, 500);
+    range('small_order_fee', smallOrderFee, 0, 500);
+    range('small_order_below', smallOrderBelow, 0, 5000);
 
     if (slabs.isEmpty) add('slabs', 'Add at least one delivery slab.');
     if (slabs.length > maxSlabs) {
@@ -137,6 +172,10 @@ class BillingSettingsModel extends Equatable {
         add('slabs', '$row: distance must be between 0.5 and 50 km.');
       }
       if (fee == null || fee < 0) add('slabs', '$row: fee must be ₹0 or more.');
+      final pay = i < riderPays.length ? riderPays[i] : null;
+      if (pay != null && pay < 0) {
+        add('slabs', '$row: Pilot pay must be ₹0 or more, or left blank.');
+      }
       if (i == 0) continue;
       final (prevKm, prevFee) = slabs[i - 1];
       if (km != null && prevKm != null && km <= prevKm) {
@@ -161,6 +200,9 @@ class BillingSettingsModel extends Equatable {
     riderBaseDistanceKm,
     riderPerKm,
     riderCashLimit,
+    platformFee,
+    smallOrderFee,
+    smallOrderBelow,
     slabs,
     updatedAt,
   ];
