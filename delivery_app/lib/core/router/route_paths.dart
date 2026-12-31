@@ -41,6 +41,10 @@ class RoutePaths {
   static const String statementPattern = '/wallet/statements/:id';
   static String statement(String id) => '/wallet/statements/$id';
 
+  /// Rate Card & Incentives and its Offer Conditions (display-only rate card).
+  static const String incentives = '/incentives';
+  static const String offerConditions = '/incentives/conditions';
+
   static const String gigs = '/gigs';
   static const String profile = '/profile';
   static const String notifications = '/notifications';

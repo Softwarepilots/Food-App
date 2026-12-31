@@ -8,6 +8,8 @@ import '../../features/auth/presentation/screens/otp_verify_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/earnings/presentation/screens/earnings_screen.dart';
 import '../../features/earnings/presentation/screens/statement_detail_screen.dart';
+import '../../features/earnings/presentation/screens/incentives_screen.dart';
+import '../../features/earnings/presentation/screens/offer_conditions_screen.dart';
 import '../../features/earnings/presentation/screens/wallet_screen.dart';
 import '../../features/gigs/presentation/screens/gigs_screen.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
@@ -112,6 +114,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => OrderChatScreen(orderId: state.pathParameters['id']!, customerName: state.extra as String?),
       ),
       GoRoute(path: RoutePaths.wallet, builder: (context, state) => const WalletScreen()),
+      GoRoute(path: RoutePaths.incentives, builder: (context, state) => const IncentivesScreen()),
+      GoRoute(path: RoutePaths.offerConditions, builder: (context, state) => const OfferConditionsScreen()),
       GoRoute(
         path: RoutePaths.statementPattern,
         builder: (context, state) => StatementDetailScreen(statementId: state.pathParameters['id']!),

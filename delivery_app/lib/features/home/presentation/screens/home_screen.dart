@@ -14,6 +14,7 @@ import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../earnings/presentation/widgets/incentive_widgets.dart';
 import '../../../earnings/data/datasources/earnings_remote_datasource.dart';
 import '../../../earnings/presentation/providers/earnings_provider.dart';
 import '../../../notifications/presentation/providers/notifications_provider.dart';
@@ -196,6 +197,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           isUpdating: _isToggling,
           onChanged: _setOnline,
         ),
+        const SizedBox(height: 12),
+        DailyGuaranteeCard(onTap: () => context.push(RoutePaths.incentives)),
         const SizedBox(height: 12),
         HomeStatsRow(
           rating: profile.ratingAvg.toStringAsFixed(1),
