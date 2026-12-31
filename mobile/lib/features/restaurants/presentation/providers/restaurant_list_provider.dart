@@ -1,6 +1,8 @@
 import 'package:equatable/equatable.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../data/models/restaurant_model.dart';
 import 'restaurant_repository_provider.dart';
@@ -107,8 +109,23 @@ class RestaurantListNotifier extends Notifier<RestaurantListState> {
       deliveryLocationProvider.select((l) => (l.latitude, l.longitude)),
       (_, _) => loadFirstPage(),
     );
+    // Home stays alive in the background, so Open/Closed would be hours old when the app
+    // comes back (a restaurant that opened meanwhile still read Closed). Reload on return.
+    try {
+      final lifecycle = AppLifecycleListener(onShow: () {
+        final loadedAt = _loadedAt;
+        if (loadedAt == null || DateTime.now().difference(loadedAt) > AppConstants.listStaleAfter) {
+          loadFirstPage();
+        }
+      });
+      ref.onDispose(lifecycle.dispose);
+    } catch (_) {
+      // No Flutter binding (a plain unit test).
+    }
     return const RestaurantListState();
   }
+
+  DateTime? _loadedAt;
 
   DeliveryLocationState get _where => ref.read(deliveryLocationProvider);
 
@@ -146,6 +163,7 @@ class RestaurantListNotifier extends Notifier<RestaurantListState> {
         page: 1,
         hasMore: result.meta.hasMore,
       );
+      _loadedAt = DateTime.now();
     } catch (e) {
       state = state.copyWith(isLoading: false, failure: Failure.fromException(e));
     }

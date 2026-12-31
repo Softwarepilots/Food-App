@@ -7,10 +7,13 @@ import '../../../../core/utils/formatters.dart';
 /// The floating "N Items · ₹X  View Cart" bar on a restaurant's menu. It sits above the
 /// phone's navigation buttons (never under them, where a tap meant for the menu opened the
 /// cart), takes its own space so it never covers a dish, and bumps the count on each ADD so
-/// the customer sees it worked and carries on choosing.
+/// the customer sees it worked and carries on choosing. Only the "View Cart" button opens the
+/// cart: a thumb resting on or scrolling past the rest of the bar does nothing. [hidden] slides
+/// it away while the menu scrolls down (the screen decides).
 class MenuCartBar extends StatelessWidget {
   final int itemCount;
   final double subtotal;
+  final bool hidden;
   final VoidCallback onViewCart;
 
   const MenuCartBar({
@@ -18,10 +21,20 @@ class MenuCartBar extends StatelessWidget {
     required this.itemCount,
     required this.subtotal,
     required this.onViewCart,
+    this.hidden = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      alignment: Alignment.topCenter,
+      child: hidden ? const SizedBox(width: double.infinity) : _bar(context),
+    );
+  }
+
+  Widget _bar(BuildContext context) {
     final items = '$itemCount Item${itemCount == 1 ? '' : 's'}';
     return SafeArea(
       top: false,
@@ -34,8 +47,8 @@ class MenuCartBar extends StatelessWidget {
           shadowColor: AppColors.primaryDeep,
           borderRadius: BorderRadius.circular(16),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onViewCart,
+          child: Semantics(
+            container: true,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
               child: Row(
@@ -93,14 +106,15 @@ class MenuCartBar extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary,
-                      borderRadius: BorderRadius.circular(24),
+                  FilledButton(
+                    onPressed: onViewCart,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.secondary,
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -23,10 +24,28 @@ import '../providers/restaurant_repository_provider.dart';
 import '../widgets/menu_cart_bar.dart';
 import '../widgets/rating_badge.dart';
 
-class RestaurantDetailScreen extends ConsumerWidget {
+class RestaurantDetailScreen extends ConsumerStatefulWidget {
   final String restaurantId;
 
   const RestaurantDetailScreen({super.key, required this.restaurantId});
+
+  @override
+  ConsumerState<RestaurantDetailScreen> createState() =>
+      _RestaurantDetailScreenState();
+}
+
+class _RestaurantDetailScreenState
+    extends ConsumerState<RestaurantDetailScreen> {
+  /// The cart bar slides away while the customer scrolls down the menu, so a thumb moving
+  /// over the bottom of the screen can't open the cart by accident; it's back on stop/up.
+  bool _cartBarHidden = false;
+
+  bool _onUserScroll(UserScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    final hide = n.direction == ScrollDirection.reverse;
+    if (hide != _cartBarHidden) setState(() => _cartBarHidden = hide);
+    return false;
+  }
 
   void _onFoodTap(
     BuildContext context,
@@ -44,7 +63,8 @@ class RestaurantDetailScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final restaurantId = widget.restaurantId;
     final detailAsync = ref.watch(restaurantDetailProvider(restaurantId));
     final cart = ref.watch(cartProvider);
     final showCartBar = !(cart.isEmpty || cart.restaurantId != restaurantId);
@@ -56,9 +76,12 @@ class RestaurantDetailScreen extends ConsumerWidget {
           failure: Failure.fromException(error),
           onRetry: () => ref.invalidate(restaurantDetailProvider(restaurantId)),
         ),
-        data: (restaurant) => _RestaurantDetailBody(
-          restaurant: restaurant,
-          onFoodTap: (food) => _onFoodTap(context, restaurant, food),
+        data: (restaurant) => NotificationListener<UserScrollNotification>(
+          onNotification: _onUserScroll,
+          child: _RestaurantDetailBody(
+            restaurant: restaurant,
+            onFoodTap: (food) => _onFoodTap(context, restaurant, food),
+          ),
         ),
       ),
       // Opens the cart on top of this page, so Back returns to the menu where it was.
@@ -67,6 +90,7 @@ class RestaurantDetailScreen extends ConsumerWidget {
           : MenuCartBar(
               itemCount: cart.itemCount,
               subtotal: cart.subtotal,
+              hidden: _cartBarHidden,
               onViewCart: () => context.push(RoutePaths.viewCart),
             ),
     );
