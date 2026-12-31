@@ -8,9 +8,9 @@ import '../../data/models/bill_model.dart';
 /// The server's bill line by line: Checkout's #107 quote ("To pay") and a placed
 /// order's frozen `bill` on Order Detail ("Total paid"). Display only.
 ///
-/// The delivery fee is shown GST-inclusive (its slab price), so the GST line is the
-/// food GST alone and the delivery fee's own GST is a note under the split; that way
-/// the lines add up to the total.
+/// The delivery, platform and small-order fees are shown GST-inclusive, so the GST
+/// line is the food GST alone and the fees' own GST is a note under the split; that
+/// way the lines add up to the total.
 class BillDetailsCard extends StatefulWidget {
   const BillDetailsCard({
     super.key,
@@ -55,6 +55,19 @@ class _BillDetailsCardState extends State<BillDetailsCard> {
           caption: '${Formatters.distanceKm(bill.distanceKm)} · incl. GST',
           amount: bill.deliveryFeeTotal,
         ),
+        if (bill.platformFee > 0)
+          BillLine(
+            label: 'Platform fee',
+            caption: 'incl. GST',
+            amount: bill.platformFee,
+          ),
+        if (bill.smallOrderFee > 0)
+          BillLine(
+            label: 'Small order fee',
+            caption:
+                'Orders below ${Formatters.currency(bill.smallOrderBelow)} · incl. GST',
+            amount: bill.smallOrderFee,
+          ),
         InkWell(
           onTap: () => setState(() => _showGstSplit = !_showGstSplit),
           child: BillLine(
@@ -83,6 +96,17 @@ class _BillDetailsCardState extends State<BillDetailsCard> {
                 'Delivery fee includes ${Formatters.currency(bill.deliveryGst)} GST '
                 '(CGST $halfService% ${Formatters.currency(bill.deliveryCgst)} + '
                 'SGST $halfService% ${Formatters.currency(bill.deliverySgst)}).',
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          if (bill.feesGst > 0)
+            Padding(
+              padding: const EdgeInsets.only(left: 12, top: 2, bottom: 4),
+              child: Text(
+                'Platform and small order fees include '
+                '${Formatters.currency(bill.feesGst)} GST ($halfService% + $halfService%).',
                 style: AppTextStyles.caption.copyWith(
                   color: AppColors.textSecondary,
                 ),

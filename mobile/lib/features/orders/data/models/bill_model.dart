@@ -31,6 +31,16 @@ class BillModel extends Equatable {
   final double deliverySgst;
   final double serviceGstPercent;
 
+  /// Garuda's platform fee, GST included (0 on bills from before migration 0018).
+  final double platformFee;
+
+  /// The small-order fee, GST included; 0 unless [itemTotal] is below [smallOrderBelow].
+  final double smallOrderFee;
+  final double smallOrderBelow;
+
+  /// The GST inside both fees.
+  final double feesGst;
+
   /// A Garuda (platform) coupon, taken off after GST.
   final double platformDiscount;
   final String? couponCode;
@@ -58,6 +68,10 @@ class BillModel extends Equatable {
     required this.deliveryCgst,
     required this.deliverySgst,
     required this.serviceGstPercent,
+    this.platformFee = 0,
+    this.smallOrderFee = 0,
+    this.smallOrderBelow = 0,
+    this.feesGst = 0,
     required this.platformDiscount,
     this.couponCode,
     required this.total,
@@ -81,6 +95,10 @@ class BillModel extends Equatable {
     deliveryCgst: _parseDecimal(json['delivery_cgst']),
     deliverySgst: _parseDecimal(json['delivery_sgst']),
     serviceGstPercent: _parseDecimal(json['service_gst_percent']),
+    platformFee: _parseDecimal(json['platform_fee']),
+    smallOrderFee: _parseDecimal(json['small_order_fee']),
+    smallOrderBelow: _parseDecimal(json['small_order_below']),
+    feesGst: _parseDecimal(json['fees_gst']),
     platformDiscount: _parseDecimal(json['platform_discount']),
     couponCode: json['coupon_code'] as String?,
     total: _parseDecimal(json['total']),
@@ -111,6 +129,10 @@ class BillModel extends Equatable {
     deliveryCgst,
     deliverySgst,
     serviceGstPercent,
+    platformFee,
+    smallOrderFee,
+    smallOrderBelow,
+    feesGst,
     platformDiscount,
     couponCode,
     total,

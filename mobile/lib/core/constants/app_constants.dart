@@ -1,6 +1,11 @@
 class AppConstants {
   AppConstants._();
 
+  /// The new-order ring (OrderSounds' `newOrder`, shared by the three apps). The customer
+  /// app never rings for new orders; these only keep the shared file the same everywhere.
+  static const String newOrderSoundFile = 'order_accepted.m4a';
+  static const Duration newOrderRingFor = Duration(seconds: 60);
+
   /// Shortest time the splash stays up, so its eagle intro (fly-in + light sweep) plays in full.
   static const Duration splashMinDuration = Duration(milliseconds: 2500);
 
