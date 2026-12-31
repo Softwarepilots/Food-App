@@ -1,6 +1,12 @@
 class AppConstants {
   AppConstants._();
 
+  /// The new-order ring (Garuda team's tone, Dec 2026): loops up to 3 minutes, or until the
+  /// order is accepted, rejected or cancelled. With the app in the background the push plays
+  /// `res/raw/garuda_order_ring.m4a`, the same tone three times (3 minutes).
+  static const String newOrderSoundFile = 'new_order_ring.m4a';
+  static const Duration newOrderRingFor = Duration(minutes: 3);
+
   /// Shortest time the splash stays up, so its eagle intro (fly-in + light sweep) plays in full.
   static const Duration splashMinDuration = Duration(milliseconds: 2500);
 

@@ -102,8 +102,18 @@ class OrderListNotifier extends Notifier<OrderListState> {
     // The Garuda eagle (Android plays nothing for SystemSoundType.alert); one sound even
     // when several orders land in the same poll.
     if (arrived.isNotEmpty) _playSound(arrived.first, OrderSound.newOrder);
+    // The 3-minute ring ends once its order is answered anywhere: accepted (here, on another
+    // phone or by Auto Accept), rejected, cancelled by the customer or expired.
+    final sounds = ref.read(orderSoundsProvider);
+    for (final id in previous?.difference(placedIds) ?? const <String>{}) {
+      unawaited(sounds.stop(id));
+    }
     _lastSeenPlacedIds = placedIds;
   }
+
+  /// Rings for [orderId] while its New Order Request is up (a no-op if it already rang, e.g.
+  /// from this poll). Covers opening the app from the push, whose ring the tray clear stopped.
+  void ringNewOrder(String orderId) => _playSound(orderId, OrderSound.newOrder);
 
   /// The cancelled sound for an order the customer (or the backend) cancelled since the
   /// last poll. The owner's own reject plays it from [advanceStatus] instead.

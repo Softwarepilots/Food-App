@@ -70,9 +70,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
     if (!mounted) return;
     final sounds = ref.read(orderSoundsProvider);
+    final orderList = ref.read(orderListProvider.notifier);
+    orderList.ringNewOrder(order.id);
     final accepted = await showNewOrderRequest(context, order);
-    // Answered (or closed): the 60 s new-order ring stops.
-    unawaited(sounds.stop(order.id));
+    // The ring stops once the order is answered. Closing the sheet without answering keeps it
+    // ringing (up to 3 min); the order list's poll stops it when the order stops waiting.
+    final stillWaiting = ref
+        .read(orderListProvider)
+        .orders
+        .any((o) => o.id == order.id && o.status == OrderStatus.placed);
+    if (accepted || !stillWaiting) unawaited(sounds.stop(order.id));
     alerts.closed(order.id);
     if (!mounted) return;
     if (accepted) {

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../constants/app_constants.dart';
+
 /// The order sounds, files in `assets/sounds/` (audio supplied by the Garuda team).
 enum OrderSound {
   /// Plays once.
@@ -14,10 +16,13 @@ enum OrderSound {
   /// the user made themselves plays once (`ring: false`).
   cancelled('order_cancelled.m4a', ringFor: Duration(seconds: 30)),
 
-  /// A new order (Partner) or a new job (Pilot): the same Garuda eagle as [accepted],
-  /// ringing for up to 60 s or until the request is answered ([OrderSounds.stop]).
+  /// A new order (Partner, up to 3 min) or a new job (Pilot, 40 s): each app's own tone and
+  /// time from its AppConstants, ringing until then or until answered ([OrderSounds.stop]).
   /// Its own value, so it doesn't use up that order's once-only [accepted] sound.
-  newOrder('order_accepted.m4a', ringFor: Duration(seconds: 60));
+  newOrder(
+    AppConstants.newOrderSoundFile,
+    ringFor: AppConstants.newOrderRingFor,
+  );
 
   const OrderSound(this.file, {this.ringFor});
   final String file;
