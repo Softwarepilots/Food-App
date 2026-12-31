@@ -56,8 +56,9 @@ class LocationSharingState extends Equatable {
   List<Object?> get props => [orderId, isSharing, lastPosition, lastSharedAt, failure];
 }
 
-/// Shares the rider's GPS with the customer (#70) while an order is out for delivery and the
-/// app is open. Kept alive by [MainShell], so it doesn't depend on which tab is on screen.
+/// Shares the rider's GPS (#70) from accepting an order until it's delivered, while the app is
+/// open: the customer's map once picked up, and before that the server's check that the Pilot
+/// set off (0017: no movement for 10 minutes hands the order to a nearby Pilot). Kept alive by [MainShell], so it doesn't depend on which tab is on screen.
 /// Starts and stops itself from [myDeliveriesProvider]: accepting an order starts it,
 /// delivering (or an admin cancelling) stops it.
 class LocationSharingNotifier extends Notifier<LocationSharingState> {
@@ -71,7 +72,9 @@ class LocationSharingNotifier extends Notifier<LocationSharingState> {
     final myDeliveries = ref.watch(myDeliveriesProvider);
     // A saved list may be out of date: share only once the server has confirmed the order.
     final deliveries = myDeliveries.fromCache ? const <OrderModel>[] : myDeliveries.orders;
-    final OrderModel? active = deliveries.where((o) => o.status == OrderStatus.outForDelivery).firstOrNull;
+    final OrderModel? active =
+        deliveries.where((o) => o.status == OrderStatus.outForDelivery).firstOrNull ??
+        deliveries.where((o) => o.status == OrderStatus.readyForPickup).firstOrNull;
     ref.onDispose(_stop);
     if (active == null) return const LocationSharingState();
     Future.microtask(start);

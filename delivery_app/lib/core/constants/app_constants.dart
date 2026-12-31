@@ -13,6 +13,11 @@ class AppConstants {
   static const int defaultPageSize = 20;
   static const Duration availableOrdersPollInterval = Duration(seconds: 15);
 
+  /// The job board sends the Pilot's GPS (nearby orders only, 0017); a fix is reused this long
+  /// so a poll every 15 s doesn't wake the GPS each time.
+  static const Duration jobBoardFixMaxAge = Duration(minutes: 1);
+  static const Duration jobBoardFixTimeout = Duration(seconds: 8);
+
   /// Orders a Pilot may carry at once, all from one restaurant (the server's
   /// RIDER_MAX_ORDERS; the server enforces it, this only decides what the app offers).
   static const int pilotMaxOrders = 2;

@@ -49,7 +49,15 @@ class OrderDetailsScreen extends ConsumerWidget {
         deliveries.orders.where((o) => o.id == orderId).firstOrNull ?? order;
 
     final Widget body;
-    if (current != null) {
+    if (deliveries.releasedIds.contains(orderId)) {
+      body = const EmptyView(
+        title: 'Order given to another Pilot',
+        message:
+            "You didn't move for 10 minutes after accepting, so a nearby Pilot is taking "
+            'this order. Keep moving after you accept to keep your orders.',
+        icon: Icons.directions_bike_outlined,
+      );
+    } else if (current != null) {
       body = _Details(order: current);
     } else if (deliveries.isLoading) {
       body = const LoadingIndicator();

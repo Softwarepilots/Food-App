@@ -24,10 +24,15 @@ class DeliveryOrderRemoteDataSource {
   /// #40 GET /delivery/orders/available/ → `ready_for_pickup` orders no rider has claimed,
   /// oldest first, without customer details. Offline or unverified riders get a 403.
   // ponytail: one page of 100 (the API max); page through if the board ever gets that long.
-  Future<PaginatedResult<OrderModel>> getAvailableOrders() => apiCall(() async {
+  /// With the Pilot's GPS ([lat]/[lng]) the server lists only nearby restaurants' orders,
+  /// nearest first (0017); without it, every ready order.
+  Future<PaginatedResult<OrderModel>> getAvailableOrders({
+    double? lat,
+    double? lng,
+  }) => apiCall(() async {
     final res = await _dio.get<Map<String, dynamic>>(
       ApiEndpoints.availableOrders,
-      queryParameters: {'page_size': 100},
+      queryParameters: {'page_size': 100, 'lat': ?lat, 'lng': ?lng},
     );
     return _page(res.data!);
   });

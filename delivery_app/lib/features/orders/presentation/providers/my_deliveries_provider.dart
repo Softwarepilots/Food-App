@@ -22,11 +22,16 @@ class MyDeliveriesState extends Equatable {
   /// acts on them (e.g. location sharing waits for the fresh list).
   final bool fromCache;
 
+  /// Orders the Pilot held (accepted, not yet picked up) that the server took away: they
+  /// didn't move for 10 minutes, so a nearby Pilot got them (0017). Order Details says so.
+  final Set<String> releasedIds;
+
   const MyDeliveriesState({
     this.orders = const [],
     this.isLoading = false,
     this.failure,
     this.fromCache = false,
+    this.releasedIds = const {},
   });
 
   MyDeliveriesState copyWith({
@@ -35,17 +40,38 @@ class MyDeliveriesState extends Equatable {
     Failure? failure,
     bool clearFailure = false,
     bool? fromCache,
+    Set<String>? releasedIds,
   }) {
     return MyDeliveriesState(
       orders: orders ?? this.orders,
       isLoading: isLoading ?? this.isLoading,
       failure: clearFailure ? null : (failure ?? this.failure),
       fromCache: fromCache ?? this.fromCache,
+      releasedIds: releasedIds ?? this.releasedIds,
     );
   }
 
   @override
-  List<Object?> get props => [orders, isLoading, failure, fromCache];
+  List<Object?> get props => [
+    orders,
+    isLoading,
+    failure,
+    fromCache,
+    releasedIds,
+  ];
+}
+
+/// Orders waiting at the restaurant in [before] that the server no longer lists in [after]:
+/// taken off this Pilot (0017). A picked-up or finished order never leaves the list.
+Set<String> releasedOrderIds({
+  required List<OrderModel> before,
+  required List<OrderModel> after,
+}) {
+  final still = {for (final o in after) o.id};
+  return {
+    for (final o in before)
+      if (o.status == OrderStatus.readyForPickup && !still.contains(o.id)) o.id,
+  };
 }
 
 /// Fetches the partner's own assigned orders (unfiltered — the screen splits
@@ -78,11 +104,22 @@ class MyDeliveriesNotifier extends Notifier<MyDeliveriesState> {
           .read(deliveryOrderRemoteDataSourceProvider)
           .getMyDeliveries();
       _soundIfCancelled(result.items);
+      final released = releasedOrderIds(
+        before: state.fromCache ? const [] : state.orders,
+        after: result.items,
+      );
       state = state.copyWith(
         orders: result.items,
         isLoading: false,
         fromCache: false,
+        releasedIds: released.isEmpty
+            ? null
+            : {...state.releasedIds, ...released},
       );
+      if (released.isNotEmpty) {
+        // The server set this Pilot back online: the board starts polling again.
+        unawaited(ref.read(myPartnerProfileProvider.notifier).refresh());
+      }
     } catch (e) {
       state = state.copyWith(
         isLoading: false,

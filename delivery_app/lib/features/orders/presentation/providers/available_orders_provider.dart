@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
@@ -12,6 +13,7 @@ import '../../../profile/data/models/partner_profile_model.dart';
 import '../../../profile/presentation/providers/partner_provider.dart';
 import '../../data/datasources/delivery_order_remote_datasource.dart';
 import '../../data/models/order_model.dart';
+import 'location_sharing_provider.dart';
 import 'my_deliveries_provider.dart';
 
 final deliveryOrderRemoteDataSourceProvider =
@@ -73,6 +75,28 @@ int roomForOrders(List<OrderModel> mine) {
 /// There's no point hitting the network (or showing a spinner) otherwise.
 class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
   Timer? _timer;
+  Position? _fix;
+  DateTime? _fixAt;
+
+  /// Where the Pilot is, so the board shows nearby orders only (0017). A fix is reused for
+  /// [AppConstants.jobBoardFixMaxAge]; no fix (GPS off, denied) falls back to every order.
+  Future<Position?> _here() async {
+    final at = _fixAt;
+    if (_fix != null &&
+        at != null &&
+        DateTime.now().difference(at) < AppConstants.jobBoardFixMaxAge) {
+      return _fix;
+    }
+    try {
+      _fix = await ref
+          .read(deviceLocationDataSourceProvider)
+          .currentFix(timeout: AppConstants.jobBoardFixTimeout);
+      _fixAt = DateTime.now();
+    } catch (_) {
+      // Keep the last fix, if any; the board still loads.
+    }
+    return _fix;
+  }
 
   @override
   AvailableOrdersState build() {
@@ -106,9 +130,10 @@ class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
     if (!state.isOnline) return;
     state = state.copyWith(isLoading: true, clearFailure: true);
     try {
+      final here = await _here();
       final result = await ref
           .read(deliveryOrderRemoteDataSourceProvider)
-          .getAvailableOrders();
+          .getAvailableOrders(lat: here?.latitude, lng: here?.longitude);
       state = state.copyWith(orders: result.items, isLoading: false);
     } catch (e) {
       state = state.copyWith(

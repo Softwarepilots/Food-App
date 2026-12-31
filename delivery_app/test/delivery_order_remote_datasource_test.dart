@@ -80,6 +80,22 @@ void main() {
     },
   );
 
+  test('getAvailableOrders sends the Pilot GPS for nearby orders', () async {
+    final adapter = _FakeAdapter(200, {
+      'success': true,
+      'data': <Map<String, dynamic>>[],
+      'meta': {'count': 0, 'next': null, 'previous': null},
+    });
+
+    await _datasource(adapter).getAvailableOrders(lat: 10.93, lng: 79.84);
+
+    expect(adapter.requests.single.queryParameters, {
+      'page_size': 100,
+      'lat': 10.93,
+      'lng': 79.84,
+    });
+  });
+
   test('acceptOrder posts #41 and gets the customer details back', () async {
     final adapter = _FakeAdapter(200, {
       'success': true,
