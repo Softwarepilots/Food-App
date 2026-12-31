@@ -38,8 +38,8 @@ def test_each_notification_row_is_queued_as_a_push():
 
 
 def test_channels_pick_the_sound():
-    assert push.channel_for("order_received") == push.ALERT  # Partner: new order, eagle
-    assert push.channel_for("order_available") == push.ALERT  # Pilot: new job, eagle
+    assert push.channel_for("order_received") == push.ORDER_RING  # Partner: 3 min ringtone
+    assert push.channel_for("order_available") == push.JOB_RING  # Pilot: 40 s ringtone
     assert push.channel_for("order_accepted") == push.ALERT  # customer: accepted, eagle
     assert push.channel_for("order_cancelled") == push.CANCEL
     assert push.channel_for("order_delivered") == push.GENERAL

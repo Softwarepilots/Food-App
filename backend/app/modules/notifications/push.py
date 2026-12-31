@@ -26,19 +26,30 @@ log = logging.getLogger(__name__)
 
 # Android notification channels. The apps create them with the same ids and sounds
 # (core/push/push_notifications.dart); a channel's sound can't change once created.
-ALERT = "garuda_alert"  # the Garuda eagle: new order, new job, order accepted
+ALERT = "garuda_alert"  # the Garuda eagle: order accepted, rider arrived
 CANCEL = "garuda_cancel"  # the cancel sound
 GENERAL = "garuda_general"  # the phone's default sound
+# Dec 2026 ringtones from the Garuda team. Android plays a push sound once (no loop), so the
+# files are as long as the ring: 3 min for a restaurant's new order (Partner app only), 40 s
+# for a Pilot's new job (Pilot app only: the time they have to accept).
+ORDER_RING = "garuda_order_ring"
+JOB_RING = "garuda_job_ring"
 
 _CHANNEL = {
-    "order_received": ALERT,
-    "order_available": ALERT,
+    "order_received": ORDER_RING,
+    "order_available": JOB_RING,
     "order_accepted": ALERT,
     "rider_arrived": ALERT,  # Partner: someone is at the counter waiting
     "order_cancelled": CANCEL,
 }
 # res/raw names in each app, for Android 7 and older (no channels there).
-_SOUND = {ALERT: "garuda_eagle", CANCEL: "garuda_cancel", GENERAL: "default"}
+_SOUND = {
+    ALERT: "garuda_eagle",
+    CANCEL: "garuda_cancel",
+    GENERAL: "default",
+    ORDER_RING: "garuda_order_ring",
+    JOB_RING: "garuda_job_ring",
+}
 
 _KEY = "garuda_push"
 _FCM_BATCH = 500  # FCM's limit per multicast
