@@ -93,11 +93,11 @@ class EarningsSummaryCard extends StatelessWidget {
             label: 'Trip pay',
             value: Formatters.currency(earnings.deliveryFees),
           ),
-          // Generic on purpose: the base pay and per-km rate are admin-editable (#109).
+          // Generic on purpose: the per-distance trip pay is admin-editable (#109, 0018).
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
             child: Text(
-              'Base pay per trip + extra per km on longer trips',
+              'Trip pay by distance: longer trips pay more',
               style: AppTextStyles.caption,
             ),
           ),

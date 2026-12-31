@@ -2,4 +2,4 @@
 <!-- Push sounds and icon are only referenced by name (from FCM and the channels), so tell
      the release build's resource shrinker to keep them. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/garuda_eagle,@raw/garuda_cancel,@drawable/ic_stat_garuda" />
+    tools:keep="@raw/garuda_eagle,@raw/garuda_cancel,@raw/garuda_job_ring,@drawable/ic_stat_garuda" />

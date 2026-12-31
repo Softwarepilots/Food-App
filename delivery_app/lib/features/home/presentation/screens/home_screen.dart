@@ -99,7 +99,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       unawaited(ref.read(orderSoundsProvider).play(order.id, OrderSound.newOrder));
     }
     final sounds = ref.read(orderSoundsProvider);
-    // Answered (or closed): the 60 s new-job ring stops.
+    // Answered, denied or timed out (40 s): the new-job ring stops.
     context
         .push(RoutePaths.newOrder(order.id), extra: group)
         .whenComplete(() => sounds.stop(order.id));

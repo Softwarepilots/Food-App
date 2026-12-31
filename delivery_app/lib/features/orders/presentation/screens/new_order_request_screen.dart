@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -24,7 +25,9 @@ import '../widgets/new_order_widgets.dart';
 
 /// New Order Request: one open order (#40), or two from the same restaurant, to accept (#41)
 /// with a swipe or deny. Opened by Home's alert or from the board. The server has no
-/// "decline": denying only stops this app showing the orders again.
+/// "decline": denying only stops this app showing the orders again. Not accepted within
+/// [AppConstants.newOrderRingFor] (40 s), the request closes by itself as a deny, and the
+/// order stays open for other Pilots.
 class NewOrderRequestScreen extends ConsumerStatefulWidget {
   final String orderId;
 
@@ -41,17 +44,40 @@ class NewOrderRequestScreen extends ConsumerStatefulWidget {
 class _NewOrderRequestScreenState extends ConsumerState<NewOrderRequestScreen> {
   late final NewOrderAlertNotifier _alerts;
   bool _isAccepting = false;
+  Timer? _countdown;
+  int _secondsLeft = AppConstants.newOrderRingFor.inSeconds;
+
+  /// The orders on screen at the last build: what the countdown declines when it runs out.
+  List<OrderModel> _shown = const [];
 
   @override
   void initState() {
     super.initState();
     _alerts = ref.read(newOrderAlertProvider.notifier);
+    _countdown = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     // Deferred: providers can't change while the tree is building.
     Future.microtask(() => _alerts.opened(widget.orderId));
   }
 
+  void _tick() {
+    if (!mounted || _isAccepting) return; // a swipe in progress finishes first
+    if (_secondsLeft > 1) {
+      setState(() => _secondsLeft--);
+      return;
+    }
+    _countdown?.cancel();
+    if (_shown.isEmpty) return; // "no longer available" is already on screen
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Time is up. The order went to other Pilots.'),
+      ),
+    );
+    _deny(_shown);
+  }
+
   @override
   void dispose() {
+    _countdown?.cancel();
     final alerts = _alerts;
     final id = widget.orderId;
     Future.microtask(() => alerts.closed(id));
@@ -127,6 +153,7 @@ class _NewOrderRequestScreenState extends ConsumerState<NewOrderRequestScreen> {
         widget.orders ??
         [...available.orders.where((o) => o.id == widget.orderId)];
 
+    _shown = orders;
     if (orders.isNotEmpty) {
       return AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.dark,
@@ -186,6 +213,11 @@ class _NewOrderRequestScreenState extends ConsumerState<NewOrderRequestScreen> {
           right: 0,
           height: mapHeight + 24,
           child: NewOrderMap(pilot: pilot, restaurant: restaurant),
+        ),
+        Positioned(
+          top: top + 10,
+          left: 16,
+          child: AcceptCountdown(secondsLeft: _secondsLeft),
         ),
         Positioned(
           top: top + 10,

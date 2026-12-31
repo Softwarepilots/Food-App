@@ -1,6 +1,12 @@
 class AppConstants {
   AppConstants._();
 
+  /// A new job (Garuda team's ringtone, Dec 2026): the Pilot has this long to accept before
+  /// the New Order Request closes by itself (the order goes back to other Pilots). The tone
+  /// rings for the same time; in the background the push plays `res/raw/garuda_job_ring.m4a`.
+  static const String newOrderSoundFile = 'new_job_ring.m4a';
+  static const Duration newOrderRingFor = Duration(seconds: 40);
+
   /// Shortest time the splash stays up, so its eagle intro (fly-in + light sweep) plays in full.
   static const Duration splashMinDuration = Duration(milliseconds: 2500);
 

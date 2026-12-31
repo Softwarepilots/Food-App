@@ -137,8 +137,8 @@ class OrderModel extends Equatable {
   /// The customer's delivery charge (before GST). Not the Pilot's earning: use [tripPay].
   final double deliveryFee;
 
-  /// What the Pilot earns for this trip (base pay + per-km beyond the base distance,
-  /// set by the server from admin rates). Null on orders priced before the 0011 billing.
+  /// What the Pilot earns for this trip (the distance slab's Pilot pay, or base pay +
+  /// per-km where a slab has none; set by the server from admin rates). Null on orders priced before the 0011 billing.
   final double? riderPay;
   final double taxAmount;
   final double discountAmount;

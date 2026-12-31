@@ -9,6 +9,9 @@ import 'package:garuda_delivery/features/orders/presentation/providers/location_
 import 'package:garuda_delivery/features/orders/presentation/screens/new_order_request_screen.dart';
 import 'package:garuda_delivery/features/orders/presentation/widgets/new_order_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:garuda_delivery/core/constants/app_constants.dart';
+import 'package:garuda_delivery/core/providers/order_sounds.dart';
+import 'package:go_router/go_router.dart';
 
 OrderModel _order(
   String id, {
@@ -160,6 +163,66 @@ void main() {
       },
     );
   }
+
+  test(
+    'a new job rings the Garuda tone for the 40 s a Pilot has to accept',
+    () {
+      expect(AppConstants.newOrderRingFor, const Duration(seconds: 40));
+      expect(OrderSound.newOrder.file, 'new_job_ring.m4a');
+      expect(OrderSound.newOrder.ringFor, const Duration(seconds: 40));
+    },
+  );
+
+  testWidgets('not accepted in 40 s: the request closes itself as a deny', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final orders = [_order('1', pin: false)];
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: Text('Home')),
+        ),
+        GoRoute(
+          path: '/request',
+          builder: (_, _) =>
+              NewOrderRequestScreen(orderId: '1', orders: orders),
+        ),
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        availableOrdersProvider.overrideWith(_NoBoard.new),
+        pilotPositionProvider.overrideWith((ref) async => null),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    router.push('/request');
+    await tester.pumpAndSettle();
+    expect(find.text('0:40'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.text('0:10'), findsOneWidget);
+    expect(container.read(newOrderAlertProvider).declinedIds, isEmpty);
+
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+    expect(
+      find.text('Time is up. The order went to other Pilots.'),
+      findsOneWidget,
+    );
+    expect(container.read(newOrderAlertProvider).declinedIds, {'1'});
+  });
 }
 
 class _NoBoard extends AvailableOrdersNotifier {

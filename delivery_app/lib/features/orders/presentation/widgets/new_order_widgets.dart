@@ -42,6 +42,43 @@ class DenyPill extends StatelessWidget {
   }
 }
 
+/// Time left to accept a New Order Request ("0:32"); red in the last 10 seconds.
+class AcceptCountdown extends StatelessWidget {
+  final int secondsLeft;
+
+  const AcceptCountdown({super.key, required this.secondsLeft});
+
+  @override
+  Widget build(BuildContext context) {
+    final urgent = secondsLeft <= 10;
+    final color = urgent ? AppColors.error : AppColors.primary;
+    final time =
+        '${secondsLeft ~/ 60}:${(secondsLeft % 60).toString().padLeft(2, '0')}';
+    return Semantics(
+      label: '$secondsLeft seconds left to accept',
+      child: Material(
+        color: AppColors.surface,
+        shape: StadiumBorder(side: BorderSide(color: color, width: 2)),
+        elevation: 4,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.timer_outlined, color: color),
+              const SizedBox(width: 6),
+              Text(
+                time,
+                style: AppTextStyles.titleMedium.copyWith(color: color),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The overlapping "New Order" / "New Orders (2 Orders)" tab on top of the request card.
 class NewOrderTab extends StatelessWidget {
   final int count;

@@ -50,7 +50,8 @@ abstract final class PushChannels {
     playSound: false,
   );
 
-  static const all = [alert, cancel, general, quiet];
+  /// Plus this app's own ring channels (`push_routes.dart`).
+  static const all = [alert, cancel, general, quiet, ...appPushChannels];
 }
 
 /// The in-app sound for a push that arrives while the app is open (types from push.py).
