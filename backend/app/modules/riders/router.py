@@ -123,6 +123,16 @@ async def accept_order(order_id: UUID, rider: User = Depends(rider_only), db: As
     return ok(await service.accept_order(db, rider, order_id))
 
 
+@router.post("/delivery/orders/{order_id}/decline/")
+async def decline_order(
+    order_id: UUID, rider: User = Depends(rider_only), db: AsyncSession = Depends(get_db)
+):
+    """#127: the Pilot denied the New Order Request (or let its 40 s run out). It leaves their
+    job board and alerts for good; other Pilots still get it."""
+    await service.decline_order(db, rider, order_id)
+    return ok({"declined": True})
+
+
 @router.post("/delivery/orders/{order_id}/arrived/")
 async def arrived(
     order_id: UUID,

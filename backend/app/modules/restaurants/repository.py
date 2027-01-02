@@ -186,6 +186,67 @@ async def upsert_business_hours(db: AsyncSession, restaurant_id: UUID, entries: 
     )
 
 
+async def hour_slots(db: AsyncSession, restaurant_id: UUID) -> list[dict]:
+    rows = await db.execute(
+        text(
+            "SELECT slot, opening_time, closing_time, is_enabled FROM business_hour_slots"
+            " WHERE restaurant_id = :id ORDER BY slot"
+        ),
+        {"id": restaurant_id},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def replace_hour_slots(db: AsyncSession, restaurant_id: UUID, slots: list[dict]) -> None:
+    await db.execute(text("DELETE FROM business_hour_slots WHERE restaurant_id = :id"), {"id": restaurant_id})
+    if slots:
+        await db.execute(
+            text(
+                "INSERT INTO business_hour_slots"
+                " (restaurant_id, slot, opening_time, closing_time, is_enabled)"
+                " VALUES (:restaurant_id, :slot, :opening_time, :closing_time, :is_enabled)"
+            ),
+            [{"restaurant_id": restaurant_id, **x} for x in slots],
+        )
+
+
+_SPECIAL_COLUMNS = "day, is_closed, opening_time, closing_time, note"
+
+
+async def special_days(db: AsyncSession, restaurant_id: UUID, since: date) -> list[dict]:
+    rows = await db.execute(
+        text(
+            f"SELECT {_SPECIAL_COLUMNS} FROM restaurant_special_days"  # noqa: S608 constant columns
+            " WHERE restaurant_id = :id AND day >= :since ORDER BY day LIMIT 100"
+        ),
+        {"id": restaurant_id, "since": since},
+    )
+    return [dict(m) for m in rows.mappings()]
+
+
+async def upsert_special_day(db: AsyncSession, restaurant_id: UUID, day: date, values: dict) -> dict:
+    row = await db.execute(
+        text(
+            "INSERT INTO restaurant_special_days"  # noqa: S608 constant columns
+            " (restaurant_id, day, is_closed, opening_time, closing_time, note)"
+            " VALUES (:r, :day, :is_closed, :opening_time, :closing_time, :note)"
+            " ON CONFLICT (restaurant_id, day) DO UPDATE SET is_closed = EXCLUDED.is_closed,"
+            " opening_time = EXCLUDED.opening_time, closing_time = EXCLUDED.closing_time,"
+            f" note = EXCLUDED.note RETURNING {_SPECIAL_COLUMNS}"
+        ),
+        {"r": restaurant_id, "day": day, **values},
+    )
+    return dict(row.mappings().one())
+
+
+async def delete_special_day(db: AsyncSession, restaurant_id: UUID, day: date) -> bool:
+    gone = await db.scalar(
+        text("DELETE FROM restaurant_special_days WHERE restaurant_id = :r AND day = :day RETURNING day"),
+        {"r": restaurant_id, "day": day},
+    )
+    return gone is not None
+
+
 async def for_review(db: AsyncSession, restaurant_id: UUID) -> Restaurant | None:
     """Locks the row, so two admins deciding at once can't both pass the pending check."""
     return await db.scalar(select(Restaurant).where(Restaurant.id == restaurant_id).with_for_update())

@@ -249,6 +249,15 @@ async def accept_order(db: AsyncSession, rider: User, order_id: UUID) -> OrderOu
     return await orders_service.order_out(db, order_id, "delivery_partner")
 
 
+async def decline_order(db: AsyncSession, rider: User, order_id: UUID) -> None:
+    """#127: logged in order_rider_releases (reason "declined"), which #40 and the new-order alerts
+    already skip for this Pilot. Only an open order can be declined (404 otherwise, e.g. another
+    Pilot took it meanwhile); declining twice is harmless."""
+    if not await repo.decline_order(db, order_id, rider.id):
+        raise NotFound("Order not found.")
+    await db.commit()
+
+
 async def _publish_rider_step(order_id: UUID, step: str) -> None:
     # After commit, like every order event; Redis down only delays the change until the next poll.
     try:

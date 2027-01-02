@@ -71,6 +71,9 @@ class OwnerRestaurantOut(BaseModel):
     display_status: DisplayStatus
     # #106: km from the restaurant that #13 lists it within; null = no limit.
     delivery_radius_km: float | None
+    # 0019: Temporary Closure / Busy Mode end times (#133); null when not paused (or already over).
+    closed_until: datetime | None = None
+    busy_until: datetime | None = None
 
 
 class RestaurantLocationPatch(BaseModel):
@@ -227,6 +230,106 @@ class BusinessHoursIn(BaseModel):
         if sorted(e.day_of_week for e in v) != list(range(7)):
             raise ValueError("Send each weekday (0-6) exactly once.")
         return v
+
+
+# ---------- meal slots, special days, pause (migration 0019) ----------
+SLOT_NAMES = ("Breakfast", "Lunch", "Evening", "Dinner")
+MIDNIGHT = time(0)
+
+
+def _span_ok(opening: time, closing: time) -> bool:
+    # Mirrors the 0019 CHECKs: closing after opening, or 00:00 = until midnight.
+    return closing > opening or (closing == MIDNIGHT and opening != MIDNIGHT)
+
+
+class HourSlot(BaseModel):
+    """One meal slot (#128/#129): 0 Breakfast, 1 Lunch, 2 Evening, 3 Dinner. Same every open day."""
+
+    slot: Annotated[int, Field(ge=0, le=3)]
+    opening_time: time
+    closing_time: time  # 00:00 = until midnight
+    is_enabled: bool = True
+
+    @model_validator(mode="after")
+    def _closing_after_opening(self) -> "HourSlot":
+        if not _span_ok(self.opening_time, self.closing_time):
+            raise ValueError(f"{SLOT_NAMES[self.slot]}: closing time must be after opening time.")
+        return self
+
+
+class HourSlotOut(HourSlot):
+    name: str
+
+
+class ScheduleIn(BaseModel):
+    """#129: the open weekdays (0 = Monday) and all 4 slots, replaced at once."""
+
+    open_days: Annotated[list[Annotated[int, Field(ge=0, le=6)]], Field(max_length=7)]
+    slots: Annotated[list[HourSlot], Field(min_length=4, max_length=4)]
+
+    @field_validator("open_days")
+    @classmethod
+    def _days_once(cls, v: list[int]) -> list[int]:
+        if len(set(v)) != len(v):
+            raise ValueError("Send each weekday once.")
+        return sorted(v)
+
+    @field_validator("slots")
+    @classmethod
+    def _slots_once(cls, v: list[HourSlot]) -> list[HourSlot]:
+        if sorted(x.slot for x in v) != [0, 1, 2, 3]:
+            raise ValueError("Send each slot (0-3) exactly once.")
+        if not any(x.is_enabled for x in v):
+            raise ValueError("Turn on at least one time slot.")
+        return sorted(v, key=lambda x: x.slot)
+
+
+class ScheduleOut(BaseModel):
+    """#128. `uses_slots` false = the restaurant still runs on per-day hours (#35); `slots` are then
+    the suggested defaults and `open_days` the days #35 has open."""
+
+    uses_slots: bool
+    open_days: list[int]
+    slots: list[HourSlotOut]
+
+
+class SpecialDayIn(BaseModel):
+    """#131: a holiday (is_closed) or special timings for one date."""
+
+    is_closed: bool = True
+    opening_time: time | None = None
+    closing_time: time | None = None
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
+
+    @model_validator(mode="after")
+    def _open_day_needs_hours(self) -> "SpecialDayIn":
+        if self.is_closed:
+            self.opening_time = self.closing_time = None
+        elif self.opening_time is None or self.closing_time is None:
+            raise ValueError("Set the opening and closing time for this date.")
+        elif not _span_ok(self.opening_time, self.closing_time):
+            raise ValueError("Closing time must be after opening time.")
+        if self.note == "":
+            self.note = None
+        return self
+
+
+class SpecialDayOut(SpecialDayIn):
+    day: date
+
+
+class PausePatch(BaseModel):
+    """#133. Send either key (or both); null ends it. `busy_minutes`: Busy Mode for that long;
+    `closed_until`: Temporary Closure until then (at most 90 days ahead)."""
+
+    busy_minutes: Annotated[int, Field(ge=5, le=240)] | None = None
+    closed_until: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> "PausePatch":
+        if not self.model_fields_set & {"busy_minutes", "closed_until"}:
+            raise ValueError("Send busy_minutes or closed_until.")
+        return self
 
 
 ApprovalStatus = Literal["pending", "approved", "rejected"]

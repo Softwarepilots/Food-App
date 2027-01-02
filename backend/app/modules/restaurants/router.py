@@ -22,12 +22,15 @@ from app.modules.restaurants.schemas import (
     EarningsPeriod,
     HomeCategoryIn,
     HomeCategoryPatch,
+    PausePatch,
     RestaurantBankAccountIn,
     RestaurantCategoriesIn,
     RestaurantCreateIn,
     RestaurantLocationPatch,
     RestaurantRejectIn,
     RestaurantStatusPatch,
+    ScheduleIn,
+    SpecialDayIn,
 )
 
 router = APIRouter(tags=["restaurants"])
@@ -170,6 +173,65 @@ async def put_business_hours(
 ):
     """#36: R11 Save hours. Replaces the whole week (exactly 7 days) and returns it."""
     return ok(await service.replace_business_hours(db, owner, restaurant_id, body))
+
+
+@router.get("/restaurants/{restaurant_id}/schedule/")
+async def get_schedule(
+    restaurant_id: UUID, owner: User = Depends(owner_only), db: AsyncSession = Depends(get_db)
+):
+    """#128: Business Hours (meal slots + open weekdays, migration 0019)."""
+    return ok(await service.get_schedule(db, owner, restaurant_id))
+
+
+@router.put("/restaurants/{restaurant_id}/schedule/")
+async def put_schedule(
+    restaurant_id: UUID,
+    body: ScheduleIn,
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#129: save the 4 slots and the open weekdays; returns #128."""
+    return ok(await service.replace_schedule(db, owner, restaurant_id, body))
+
+
+@router.get("/restaurants/{restaurant_id}/special-days/")
+async def list_special_days(
+    restaurant_id: UUID, owner: User = Depends(owner_only), db: AsyncSession = Depends(get_db)
+):
+    """#130: Holiday Schedule + Special Timings, from today on."""
+    return ok(await service.list_special_days(db, owner, restaurant_id))
+
+
+@router.put("/restaurants/{restaurant_id}/special-days/{day}/")
+async def put_special_day(
+    restaurant_id: UUID,
+    day: date,
+    body: SpecialDayIn,
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#131: mark a date closed, or open at other hours."""
+    return ok(await service.save_special_day(db, owner, restaurant_id, day, body))
+
+
+@router.delete("/restaurants/{restaurant_id}/special-days/{day}/")
+async def delete_special_day(
+    restaurant_id: UUID, day: date, owner: User = Depends(owner_only), db: AsyncSession = Depends(get_db)
+):
+    """#132: remove a holiday or special timing."""
+    await service.delete_special_day(db, owner, restaurant_id, day)
+    return ok({"deleted": True})
+
+
+@router.patch("/restaurants/{restaurant_id}/pause/")
+async def patch_pause(
+    restaurant_id: UUID,
+    body: PausePatch,
+    owner: User = Depends(owner_only),
+    db: AsyncSession = Depends(get_db),
+):
+    """#133: Busy Mode (`busy_minutes`) and Temporary Closure (`closed_until`). Returns the #31 object."""
+    return ok(await service.set_pause(db, owner, restaurant_id, body))
 
 
 @router.get("/restaurants/{restaurant_id}/documents/")

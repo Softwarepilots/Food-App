@@ -142,7 +142,7 @@ _PILOT_KM_SQL = (
 _JOB_BOARD_WHERE = (
     " WHERE o.status = 'ready_for_pickup' AND o.delivery_partner_id IS NULL"  # noqa: S608
     " AND (CAST(:r AS uuid) IS NULL OR o.restaurant_id = :r)"
-    # A Pilot taken off an order for not moving (0017) isn't offered it again.
+    # A Pilot taken off an order (0017) or who declined it (#127) isn't offered it again.
     " AND NOT EXISTS (SELECT 1 FROM order_rider_releases x WHERE x.order_id = o.id AND x.rider_id = :me)"
     f" AND (CAST(:lat AS float8) IS NULL OR {_PILOT_KM_SQL} <= :radius)"
 )

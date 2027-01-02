@@ -35,6 +35,8 @@ from app.modules.restaurants import storage
 from app.modules.restaurants.models import Restaurant, RestaurantDocument
 from app.modules.restaurants.schemas import (
     DOCUMENT_NUMBER,
+    MIDNIGHT,
+    SLOT_NAMES,
     AdminCategoryOut,
     AdminRestaurantOut,
     AnalyticsBucketOut,
@@ -47,7 +49,9 @@ from app.modules.restaurants.schemas import (
     HomeCategoryIn,
     HomeCategoryOut,
     HomeCategoryPatch,
+    HourSlotOut,
     OwnerRestaurantOut,
+    PausePatch,
     PayoutRowOut,
     RestaurantAnalyticsOut,
     RestaurantBankAccountIn,
@@ -60,6 +64,10 @@ from app.modules.restaurants.schemas import (
     RestaurantEarningsOut,
     RestaurantImageOut,
     RestaurantLocationPatch,
+    ScheduleIn,
+    ScheduleOut,
+    SpecialDayIn,
+    SpecialDayOut,
     TopRestaurantOut,
 )
 
@@ -108,7 +116,14 @@ async def to_owner_out(db: AsyncSession, r: Restaurant) -> OwnerRestaurantOut:
         approval_status=r.approval_status,
         display_status=display,
         delivery_radius_km=float(r.delivery_radius_km) if r.delivery_radius_km is not None else None,
+        closed_until=_future(r.closed_until),
+        busy_until=_future(r.busy_until),
     )
+
+
+def _future(t: datetime | None) -> datetime | None:
+    # A pause that already ended reads as none: nothing clears the column when it runs out.
+    return t if t is not None and t > datetime.now(UTC) else None
 
 
 async def list_mine(db: AsyncSession, owner: User) -> list[OwnerRestaurantOut]:
@@ -347,8 +362,123 @@ async def replace_business_hours(
     r = await _owned(db, owner, restaurant_id)
     # All 7 days in one transaction: a failure leaves the old week untouched.
     await repo.upsert_business_hours(db, r.id, [e.model_dump() for e in body.entries])
+    # Per-day hours from an older Partner app: the meal slots (#129) would override them, so
+    # saving here switches the restaurant back to per-day hours.
+    await repo.replace_hour_slots(db, r.id, [])
     await db.commit()
     return [BusinessHoursEntry(**row) for row in await repo.business_hours(db, r.id)]
+
+
+# ---------- meal slots, special days, pause (migration 0019) ----------
+# The Partner app's suggested slots before the owner saves any (the design's times).
+_DEFAULT_SLOTS = (
+    (time(7), time(11)),
+    (time(11, 30), time(15, 30)),
+    (time(15, 30), time(19)),
+    (time(19), time(23)),
+)
+_SPECIAL_DAYS_AHEAD = 365
+_MAX_CLOSURE = timedelta(days=90)
+
+
+async def get_schedule(db: AsyncSession, owner: User, restaurant_id: UUID) -> ScheduleOut:
+    """#128: the Business Hours screen. Without saved slots: the defaults, uses_slots false."""
+    r = await _owned(db, owner, restaurant_id)
+    saved = await repo.hour_slots(db, r.id)
+    hours = await repo.business_hours(db, r.id)
+    open_days = [h["day_of_week"] for h in hours if not h["is_closed"]]
+    if saved:
+        slots = [HourSlotOut(name=SLOT_NAMES[x["slot"]], **x) for x in saved]
+    else:
+        slots = [
+            HourSlotOut(slot=i, name=SLOT_NAMES[i], opening_time=o, closing_time=c, is_enabled=True)
+            for i, (o, c) in enumerate(_DEFAULT_SLOTS)
+        ]
+    return ScheduleOut(uses_slots=bool(saved), open_days=open_days, slots=slots)
+
+
+async def replace_schedule(
+    db: AsyncSession, owner: User, restaurant_id: UUID, body: ScheduleIn
+) -> ScheduleOut:
+    """#129: save the slots and open days. business_hours gets each day's span (first enabled slot's
+    opening to the last one's closing) so older apps and the customer's detail page still read
+    sensible hours; restaurant_is_open_now uses the slots themselves."""
+    r = await _owned(db, owner, restaurant_id)
+    enabled = [x for x in body.slots if x.is_enabled]
+    opening = min(x.opening_time for x in enabled)
+    # 00:00 closes at midnight, the latest possible; business_hours reads opening > closing as
+    # "open past midnight", which here means until midnight (the slot stops it there).
+    closing = (
+        MIDNIGHT if any(x.closing_time == MIDNIGHT for x in enabled) else max(x.closing_time for x in enabled)
+    )
+    await repo.replace_hour_slots(db, r.id, [x.model_dump() for x in body.slots])
+    await repo.upsert_business_hours(
+        db,
+        r.id,
+        [
+            {
+                "day_of_week": d,
+                "opening_time": opening,
+                "closing_time": closing,
+                "is_closed": d not in body.open_days,
+            }
+            for d in range(7)
+        ],
+    )
+    await db.commit()
+    return await get_schedule(db, owner, restaurant_id)
+
+
+def _today_ist() -> date:
+    return datetime.now(IST).date()
+
+
+async def list_special_days(db: AsyncSession, owner: User, restaurant_id: UUID) -> list[SpecialDayOut]:
+    """#130: holidays and special timings from today (Asia/Kolkata) on, soonest first."""
+    r = await _owned(db, owner, restaurant_id)
+    return [SpecialDayOut(**row) for row in await repo.special_days(db, r.id, _today_ist())]
+
+
+async def save_special_day(
+    db: AsyncSession, owner: User, restaurant_id: UUID, day: date, body: SpecialDayIn
+) -> SpecialDayOut:
+    """#131: add or change one date. Today up to a year ahead."""
+    r = await _owned(db, owner, restaurant_id)
+    today = _today_ist()
+    if not today <= day <= today + timedelta(days=_SPECIAL_DAYS_AHEAD):
+        raise ValidationFailed("Pick a date from today up to a year ahead.", {"day": ["Out of range."]})
+    row = await repo.upsert_special_day(db, r.id, day, body.model_dump())
+    await db.commit()
+    return SpecialDayOut(**row)
+
+
+async def delete_special_day(db: AsyncSession, owner: User, restaurant_id: UUID, day: date) -> None:
+    """#132: remove a date; the usual hours apply again."""
+    r = await _owned(db, owner, restaurant_id)
+    if not await repo.delete_special_day(db, r.id, day):
+        raise NotFound("No holiday or special timing on that date.")
+    await db.commit()
+
+
+async def set_pause(
+    db: AsyncSession, owner: User, restaurant_id: UUID, body: PausePatch
+) -> OwnerRestaurantOut:
+    """#133: Busy Mode (busy_minutes from now) and Temporary Closure (closed_until). Either stops
+    new orders (restaurant_is_open_now) until it runs out; null ends it now."""
+    r = await _owned(db, owner, restaurant_id)
+    now = datetime.now(UTC)
+    if "busy_minutes" in body.model_fields_set:
+        r.busy_until = now + timedelta(minutes=body.busy_minutes) if body.busy_minutes else None
+    if "closed_until" in body.model_fields_set:
+        until = body.closed_until
+        if until is not None and not now < until <= now + _MAX_CLOSURE:
+            raise ValidationFailed(
+                "Pick a reopening time in the next 90 days.", {"closed_until": ["Out of range."]}
+            )
+        r.closed_until = until
+    await db.commit()
+    await db.refresh(r)
+    return await to_owner_out(db, r)
 
 
 # ---------- admin (A5) ----------

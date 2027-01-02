@@ -162,14 +162,14 @@ async def notify_rider_assigned(db: AsyncSession, order_id: UUID, rider_name: st
 
 
 def notify_rider_released(db: AsyncSession, rider_id: UUID, order_id: UUID, order_number: str) -> None:
-    """0017: the Pilot accepted but didn't move for RIDER_IDLE_RELEASE_MIN, so the order went to
-    another Pilot."""
+    """0017: the Pilot accepted but hadn't reached the restaurant RIDER_IDLE_RELEASE_MIN later, so
+    the order went to another Pilot."""
     add_notifications(
         db,
         [rider_id],
         "Order given to another Pilot",
-        f"You didn't move for {settings.rider_idle_release_min} minutes after accepting order "
-        f"#{order_number}, so it went to a nearby Pilot.",
+        f"You didn't reach the restaurant within {settings.rider_idle_release_min} minutes of "
+        f"accepting order #{order_number}, so it went to a nearby Pilot.",
         "order_released",
         {"order_id": str(order_id)},
     )
@@ -181,7 +181,7 @@ async def notify_owner_rider_released(db: AsyncSession, order_id: UUID) -> None:
         db,
         order_id,
         "Finding another Pilot",
-        lambda n, _o: f"The Pilot for order #{n} didn't set off, so we're finding a nearby Pilot.",
+        lambda n, _o: f"The Pilot for order #{n} didn't arrive in time, so we're finding a nearby Pilot.",
         "rider_released",
     )
 

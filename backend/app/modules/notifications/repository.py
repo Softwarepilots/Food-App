@@ -66,7 +66,7 @@ async def insert_for_online_riders(
             " FROM orders o JOIN restaurants r ON r.id = o.restaurant_id"
             " CROSS JOIN delivery_partners dp JOIN users u ON u.id = dp.user_id"
             " WHERE o.id = :o AND dp.status = 'online' AND dp.is_verified AND u.is_active"
-            # Not a Pilot already taken off this order for not moving (0017).
+            # Not a Pilot already taken off this order (0017) or who declined it (#127).
             " AND NOT EXISTS (SELECT 1 FROM order_rider_releases x"
             "   WHERE x.order_id = o.id AND x.rider_id = dp.user_id)"
             # Nearby only (0017): a Pilot whose recent point is beyond the radius isn't told. One with

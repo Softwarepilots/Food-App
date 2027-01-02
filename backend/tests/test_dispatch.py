@@ -1,4 +1,4 @@
-"""Migration 0017: nearby job board (#40), the customer's 20 km (#13), idle Pilot release."""
+"""Migration 0017: nearby job board (#40), the customer's 20 km (#13), late Pilot release."""
 
 import pytest
 from sqlalchemy import text
@@ -26,7 +26,7 @@ async def _release() -> int:
 
 
 async def _idle_for(oid: str, minutes: int = 11) -> None:
-    """Pretend the Pilot accepted (and last moved) `minutes` ago."""
+    """Pretend the Pilot accepted `minutes` ago."""
     await _sql(
         "UPDATE orders SET rider_assigned_at = now() - make_interval(mins => :m) WHERE id = :o",
         m=minutes,
@@ -104,24 +104,25 @@ async def test_idle_pilot_loses_the_order_to_a_nearby_one(client, sent_otps):
 
 
 @pytest.mark.usefixtures("db_clean")
-async def test_moving_waiting_at_the_restaurant_or_arrived_keeps_the_order(client, sent_otps):
+async def test_late_pilot_loses_the_order_even_while_moving(client, sent_otps):
+    oid, *_rest, r1, _r2 = await _out_for_delivery(client, sent_otps)
+    assert (await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)).status_code == 200
+    await client.put(LOC, json={"latitude": R_LAT + 0.018, "longitude": R_LNG}, headers=r1)
+    await _sql("UPDATE orders SET rider_assigned_at = now() - interval '9 minutes' WHERE id = :o", o=oid)
+    assert await _release() == 0  # still has a minute
+
+    # Riding (just moved ~110 m) but not there 11 minutes after accepting (Jan 2027 rule).
+    await client.put(LOC, json={"latitude": R_LAT + 0.017, "longitude": R_LNG}, headers=r1)
+    await _sql("UPDATE orders SET rider_assigned_at = now() - interval '11 minutes' WHERE id = :o", o=oid)
+    assert await _release() == 1
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_waiting_at_the_restaurant_or_arrived_keeps_the_order(client, sent_otps):
     from tests.test_riders import _at
 
     oid, *_rest, r1, _r2 = await _out_for_delivery(client, sent_otps)
     assert (await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r1)).status_code == 200
-    start = {"latitude": R_LAT + 0.018, "longitude": R_LNG}
-    await client.put(LOC, json=start, headers=r1)
-
-    # GPS jitter (~30 m) isn't moving; ~110 m is.
-    await _idle_for(oid)
-    await client.put(LOC, json={**start, "latitude": R_LAT + 0.01773}, headers=r1)  # ~30 m from the anchor
-    moved = await _sql("SELECT moved_at > now() - interval '1 minute' FROM delivery_partner_locations")
-    assert moved[0] is False
-    await client.put(LOC, json={**start, "latitude": R_LAT + 0.017}, headers=r1)  # ~110 m
-    moved = await _sql("SELECT moved_at > now() - interval '1 minute' FROM delivery_partner_locations")
-    assert moved[0] is True
-    await _sql("UPDATE orders SET rider_assigned_at = now() - interval '11 minutes' WHERE id = :o", o=oid)
-    assert await _release() == 0  # moved within the last 10 minutes
 
     # Waiting at the restaurant without tapping Arrived: not idle.
     await client.put(LOC, json={"latitude": R_LAT, "longitude": R_LNG}, headers=r1)
@@ -137,3 +138,22 @@ async def test_moving_waiting_at_the_restaurant_or_arrived_keeps_the_order(clien
     assert await _release() == 0
     with pytest.raises(Exception, match="already has a rider"):
         await _sql("UPDATE orders SET delivery_partner_id = NULL WHERE id = :o", o=oid)
+
+
+@pytest.mark.usefixtures("db_clean")
+async def test_declined_order_leaves_only_that_pilots_board(client, sent_otps):
+    oid, _customer, _owner, r1, r2 = await _out_for_delivery(client, sent_otps)
+    near = {"lat": 10.93, "lng": 79.84}
+    url = f"/api/v1/delivery/orders/{oid}/decline/"
+
+    res = await client.post(url, headers=r1)
+    assert res.status_code == 200, res.text
+    assert res.json()["data"] == {"declined": True}
+    assert (await client.post(url, headers=r1)).status_code == 200  # twice is fine
+    assert (await client.get(BOARD, params=near, headers=r1)).json()["data"] == []
+    assert [o["id"] for o in (await client.get(BOARD, params=near, headers=r2)).json()["data"]] == [oid]
+
+    # Taken by another Pilot: nothing left to decline.
+    assert (await client.post(f"/api/v1/delivery/orders/{oid}/accept/", headers=r2)).status_code == 200
+    assert (await client.post(url, headers=r2)).status_code == 404
+    assert (await client.post(url, headers=_customer)).status_code == 403

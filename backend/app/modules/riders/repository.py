@@ -205,8 +205,9 @@ _NEAR_RESTAURANT_SQL = _metres_sql("l.latitude", "l.longitude", "r.latitude", "r
 
 # ---------- idle release (0017, arq worker) ----------
 async def idle_assignments(db: AsyncSession, idle_min: int, geofence_m: int) -> list[dict]:
-    """Orders a Pilot accepted `idle_min`+ minutes ago, hasn't moved since (or never shared a point),
-    hasn't tapped Arrived for, and isn't standing at the restaurant (waiting there is fine)."""
+    """Orders a Pilot accepted `idle_min`+ minutes ago and still hasn't reached: no Arrived tap and
+    not standing at the restaurant (a Pilot there who forgot to tap Arrived keeps it). Moving
+    doesn't count any more (Jan 2027): a Pilot who isn't there in time loses the order."""
     rows = await db.execute(
         text(
             # Constant fragments only (_NEAR_RESTAURANT_SQL); every value is a bound parameter.
@@ -216,7 +217,6 @@ async def idle_assignments(db: AsyncSession, idle_min: int, geofence_m: int) -> 
             " WHERE o.status = 'ready_for_pickup' AND o.delivery_partner_id IS NOT NULL"
             " AND o.rider_arrived_at IS NULL"
             " AND o.rider_assigned_at < now() - make_interval(mins => :idle)"
-            " AND (l.partner_id IS NULL OR l.moved_at < now() - make_interval(mins => :idle))"
             " AND (l.partner_id IS NULL OR r.latitude IS NULL OR " + _NEAR_RESTAURANT_SQL + " > :geofence)"
             " ORDER BY o.rider_assigned_at"
         ),
@@ -243,6 +243,33 @@ async def release_order(db: AsyncSession, order_id: UUID, rider_id: UUID, reason
         {"o": order_id, "r": rider_id, "why": reason},
     )
     return True
+
+
+async def decline_order(db: AsyncSession, order_id: UUID, rider_id: UUID) -> bool:
+    """Log the Pilot's "no" to an open, unassigned order. False if it isn't open any more."""
+    row = await db.scalar(
+        text(
+            "INSERT INTO order_rider_releases (order_id, rider_id, reason)"
+            " SELECT o.id, :r, 'declined' FROM orders o"
+            " WHERE o.id = :o AND o.status = 'ready_for_pickup' AND o.delivery_partner_id IS NULL"
+            " AND NOT EXISTS (SELECT 1 FROM order_rider_releases x"
+            "   WHERE x.order_id = o.id AND x.rider_id = :r AND x.reason = 'declined')"
+            " RETURNING id"
+        ),
+        {"o": order_id, "r": rider_id},
+    )
+    if row is not None:
+        return True
+    # Already declined before: still a success.
+    return bool(
+        await db.scalar(
+            text(
+                "SELECT 1 FROM order_rider_releases WHERE order_id = :o AND rider_id = :r"
+                " AND reason = 'declined'"
+            ),
+            {"o": order_id, "r": rider_id},
+        )
+    )
 
 
 # ---------- admin (A7) ----------
