@@ -11,7 +11,7 @@ import 'veg_indicator.dart';
 /// top, name/rating below, and the price + "ADD" button side by side at the
 /// bottom, fully contained within the card. ADD puts the dish straight into the cart and
 /// turns into a − qty + stepper ([quantity] = how many are in the cart); tapping the card
-/// opens the dish's details.
+/// opens the dish in a quick view sheet over the menu.
 class FoodGridTile extends StatelessWidget {
   final FoodModel food;
   final VoidCallback onTap;

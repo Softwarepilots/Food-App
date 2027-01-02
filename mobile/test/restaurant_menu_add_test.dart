@@ -5,6 +5,8 @@ import 'package:foodapp_customer/core/theme/app_theme.dart';
 import 'package:foodapp_customer/features/cart/presentation/providers/cart_provider.dart';
 import 'package:foodapp_customer/features/menu/data/models/food_model.dart';
 import 'package:foodapp_customer/features/menu/presentation/providers/menu_provider.dart';
+import 'package:foodapp_customer/features/menu/presentation/screens/food_details_screen.dart';
+import 'package:foodapp_customer/features/menu/presentation/widgets/food_quick_view_sheet.dart';
 import 'package:foodapp_customer/features/restaurants/data/models/restaurant_model.dart';
 import 'package:foodapp_customer/features/restaurants/presentation/providers/restaurant_detail_provider.dart';
 import 'package:foodapp_customer/features/restaurants/presentation/screens/restaurant_detail_screen.dart';
@@ -101,5 +103,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pure Veg'), findsNothing);
     expect(find.text('Non-Veg'), findsOneWidget);
+  });
+
+  testWidgets('tapping a dish opens the quick view sheet, not a new page', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app([
+        {
+          ..._food('f-1', 'Ghee Pongal', 'veg'),
+          'description': 'Pure ghee and cashews',
+        },
+      ]),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Ghee Pongal'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FoodQuickViewSheet), findsOneWidget);
+    expect(find.byType(FoodDetailsScreen), findsNothing);
+    expect(find.text('Pure ghee and cashews'), findsOneWidget);
+
+    final sheet = find.byType(FoodQuickViewSheet);
+    await tester.tap(find.descendant(of: sheet, matching: find.text('ADD')));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(RestaurantDetailScreen)),
+    );
+    expect(container.read(cartProvider).itemCount, 1);
+    expect(
+      find.descendant(of: sheet, matching: find.byTooltip('Add one more')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FoodQuickViewSheet), findsNothing);
+    expect(find.byType(RestaurantDetailScreen), findsOneWidget);
   });
 }

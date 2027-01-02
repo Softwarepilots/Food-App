@@ -16,6 +16,7 @@ import '../../../cart/presentation/utils/cart_actions.dart';
 import '../../../menu/data/models/food_model.dart';
 import '../../../menu/presentation/providers/menu_provider.dart';
 import '../../../menu/presentation/widgets/food_grid_tile.dart';
+import '../../../menu/presentation/widgets/food_quick_view_sheet.dart';
 import '../../../menu/presentation/widgets/veg_indicator.dart';
 import '../../data/models/restaurant_model.dart';
 import '../providers/restaurant_detail_provider.dart';
@@ -47,7 +48,9 @@ class _RestaurantDetailScreenState
     return false;
   }
 
-  void _onFoodTap(
+  /// The full dish page: only for dishes with sizes or add-ons to choose (a card tap opens
+  /// the quick view sheet instead).
+  void _openFoodDetails(
     BuildContext context,
     RestaurantModel restaurant,
     FoodModel food,
@@ -80,7 +83,7 @@ class _RestaurantDetailScreenState
           onNotification: _onUserScroll,
           child: _RestaurantDetailBody(
             restaurant: restaurant,
-            onFoodTap: (food) => _onFoodTap(context, restaurant, food),
+            onOpenDetails: (food) => _openFoodDetails(context, restaurant, food),
           ),
         ),
       ),
@@ -99,11 +102,11 @@ class _RestaurantDetailScreenState
 
 class _RestaurantDetailBody extends ConsumerStatefulWidget {
   final RestaurantModel restaurant;
-  final void Function(FoodModel food) onFoodTap;
+  final void Function(FoodModel food) onOpenDetails;
 
   const _RestaurantDetailBody({
     required this.restaurant,
-    required this.onFoodTap,
+    required this.onOpenDetails,
   });
 
   @override
@@ -138,7 +141,7 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
   /// so the customer can choose them.
   Future<void> _addOne(FoodModel food) async {
     if (food.variants.isNotEmpty || food.addons.isNotEmpty) {
-      widget.onFoodTap(food);
+      widget.onOpenDetails(food);
       return;
     }
     await addItemToCart(
@@ -150,6 +153,18 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
         food: food,
         quantity: 1,
       ),
+    );
+  }
+
+  /// Tapping a card opens the dish in a sheet over the menu, never a new page, so a stray
+  /// tap doesn't take the customer away from the menu (or onto the cart bar below).
+  void _openQuickView(FoodModel food) {
+    showFoodQuickView(
+      context,
+      food: food,
+      restaurantId: widget.restaurant.id,
+      onAdd: () => _addOne(food),
+      onRemove: () => _removeOne(food),
     );
   }
 
@@ -446,7 +461,7 @@ class _RestaurantDetailBodyState extends ConsumerState<_RestaurantDetailBody> {
                           return FoodGridTile(
                             food: food,
                             quantity: quantityOf(food),
-                            onTap: () => widget.onFoodTap(food),
+                            onTap: () => _openQuickView(food),
                             onAdd: () => _addOne(food),
                             onRemove: () => _removeOne(food),
                           );
