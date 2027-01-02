@@ -105,6 +105,7 @@ class CustomerAddressCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hideAddress = order.awaitingPickup;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: pilotCardDecoration(),
@@ -124,7 +125,10 @@ class CustomerAddressCard extends StatelessWidget {
                     if (order.customerName.isNotEmpty)
                       Text(order.customerName, style: AppTextStyles.bodyMedium),
                     Text(
-                      order.deliveryAddressText.isEmpty
+                      // The drop shows once the food is picked up: restaurant first.
+                      hideAddress
+                          ? 'Shown after you pick up the order'
+                          : order.deliveryAddressText.isEmpty
                           ? 'No address given'
                           : order.deliveryAddressText,
                       style: AppTextStyles.bodySmall,
@@ -132,7 +136,7 @@ class CustomerAddressCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (order.deliveryAddressText.isNotEmpty)
+              if (!hideAddress && order.deliveryAddressText.isNotEmpty)
                 OutlinedButton(
                   onPressed: onCopy,
                   // The theme's full-width minimumSize would take the whole

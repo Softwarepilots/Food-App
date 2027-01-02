@@ -2,141 +2,138 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/utils/formatters.dart';
+import '../../../earnings/data/incentive_rate_card.dart';
+import '../../../earnings/presentation/widgets/incentive_home_widgets.dart';
+import '../../../earnings/presentation/widgets/incentive_widgets.dart';
 import '../../../orders/data/models/order_model.dart';
-import 'home_status_cards.dart';
 
-/// Rating, Deliveries and this month's Earnings. Each value is already formatted by the
-/// screen ("—" while it loads), so this stays display-only.
-class HomeStatsRow extends StatelessWidget {
-  final String rating;
-  final String deliveries;
-  final String earnings;
+/// Home's "Rate Card & Incentives" card: today's earning against the Daily Minimum
+/// Guarantee, then the Daily Incentive tiers. Numbers are the fixed rate card (display
+/// only); today's earning and deliveries are real (#93).
+class HomeRateCardSection extends StatelessWidget {
+  final double? earnedToday;
+  final int? completedToday;
+  final VoidCallback onOpenRateCard;
+  final VoidCallback onOpenConditions;
 
-  const HomeStatsRow({
+  const HomeRateCardSection({
     super.key,
-    required this.rating,
-    required this.deliveries,
-    required this.earnings,
+    required this.earnedToday,
+    required this.completedToday,
+    required this.onOpenRateCard,
+    required this.onOpenConditions,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _StatTile(
-            icon: Icons.star_rounded,
-            iconColor: AppColors.ratingGold,
-            value: rating,
-            label: 'Rating',
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _StatTile(
-            icon: Icons.two_wheeler_rounded,
-            value: deliveries,
-            label: 'Deliveries',
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _StatTile(
-            icon: Icons.account_balance_wallet_rounded,
-            value: earnings,
-            label: 'Earnings',
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _StatTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String value;
-  final String label;
-
-  const _StatTile({
-    required this.icon,
-    required this.value,
-    required this.label,
-    this.iconColor = AppColors.primary,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-      decoration: homeCardDecoration(),
+    return IncentiveSection(
+      title: 'Rate Card & Incentives',
+      icon: Icons.credit_card_rounded,
+      onTap: onOpenRateCard,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(icon, color: iconColor, size: 24),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(value, style: AppTextStyles.titleLarge),
+          _SubHeading(
+            title: 'Daily Minimum Guarantee',
+            subtitle:
+                'Minimum ${Formatters.currency(IncentiveRateCard.dailyGuarantee)} guaranteed',
+            onTap: onOpenRateCard,
           ),
-          Text(label, style: AppTextStyles.caption),
+          const SizedBox(height: 10),
+          GuaranteeProgress(earnedToday: earnedToday ?? 0),
+          const Divider(height: 28),
+          _SubHeading(
+            title: 'Daily Incentive',
+            subtitle: 'More orders today, bigger incentive',
+            onTap: onOpenConditions,
+          ),
+          const SizedBox(height: 10),
+          DailyIncentiveStrip(completedToday: completedToday),
+          const SizedBox(height: 8),
+          Text(
+            completedToday == null
+                ? 'Orders completed today: —'
+                : 'Orders completed today: $completedToday',
+            style: AppTextStyles.bodyMedium,
+          ),
         ],
       ),
     );
   }
 }
 
-/// One shortcut in Home's 3-column grid.
-class HomeAction {
-  final IconData icon;
-  final String label;
+class _SubHeading extends StatelessWidget {
+  final String title;
+  final String subtitle;
   final VoidCallback onTap;
 
-  const HomeAction({
-    required this.icon,
-    required this.label,
+  const _SubHeading({
+    required this.title,
+    required this.subtitle,
     required this.onTap,
   });
-}
-
-class HomeActionGrid extends StatelessWidget {
-  final List<HomeAction> actions;
-
-  const HomeActionGrid({super.key, required this.actions});
 
   @override
   Widget build(BuildContext context) {
-    return GridView.count(
-      crossAxisCount: 3,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      // Without this the grid adds the status-bar inset as top padding (a blank gap).
-      padding: EdgeInsets.zero,
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 1.25,
-      children: [
-        for (final action in actions)
-          InkWell(
-            onTap: action.onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Ink(
-              decoration: homeCardDecoration(),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(action.icon, color: AppColors.primary, size: 28),
-                  const SizedBox(height: 6),
-                  Text(
-                    action.label,
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ],
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: AppTextStyles.titleLarge),
+                Text(subtitle, style: AppTextStyles.bodySmall),
+              ],
+            ),
+          ),
+          Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.secondary.withValues(alpha: 0.3),
+            ),
+            child: const Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown until the admin verifies the Pilot (#51): going online is refused until then.
+class NotVerifiedNotice extends StatelessWidget {
+  const NotVerifiedNotice({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.error.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.hourglass_top_rounded, color: AppColors.error),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Not verified yet. Garuda is checking your documents; you can go online once '
+              "you're verified.",
+              style: AppTextStyles.bodySmall.copyWith(
+                color: AppColors.textPrimary,
               ),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -195,57 +192,6 @@ class ActiveDeliveryCard extends StatelessWidget {
               ),
             ),
             const Icon(Icons.chevron_right_rounded, color: AppColors.surface),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The "Delivering Happiness..." promo at the bottom of Home (decorative only).
-class DeliveringHappinessBanner extends StatelessWidget {
-  const DeliveringHappinessBanner({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: SizedBox(
-        height: 96,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Image.asset(
-              'assets/images/pilot_hero.jpg',
-              fit: BoxFit.cover,
-              alignment: Alignment.centerRight,
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    AppColors.primaryDeep,
-                    AppColors.primary,
-                    Colors.transparent,
-                  ],
-                  stops: [0.0, 0.5, 1.0],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Delivering\nHappiness...',
-                  style: AppTextStyles.headlineSmall.copyWith(
-                    color: AppColors.surface,
-                    fontStyle: FontStyle.italic,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
           ],
         ),
       ),

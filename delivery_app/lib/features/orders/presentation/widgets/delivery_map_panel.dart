@@ -73,7 +73,12 @@ class _ElapsedTimePillState extends State<ElapsedTimePill> {
 /// estimate), the location-sharing status, and Call / Navigate / Chat / Mark delivered.
 class DeliveryMapPanel extends StatelessWidget {
   final int? etaMinutes;
+
+  /// Where the Pilot is heading: the drop address, or the restaurant's before pickup.
   final String dropAddress;
+
+  /// "Drop at", or "Pick up at" before pickup.
+  final String destinationLabel;
   final LocationSharingState sharing;
   final bool isThisOrder;
   final VoidCallback onAllow;
@@ -89,6 +94,7 @@ class DeliveryMapPanel extends StatelessWidget {
     super.key,
     required this.etaMinutes,
     required this.dropAddress,
+    this.destinationLabel = 'Drop at',
     required this.sharing,
     required this.isThisOrder,
     required this.onAllow,
@@ -158,10 +164,13 @@ class DeliveryMapPanel extends StatelessWidget {
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Drop at', style: AppTextStyles.bodySmall),
+                              Text(
+                                destinationLabel,
+                                style: AppTextStyles.bodySmall,
+                              ),
                               Text(
                                 dropAddress.isEmpty
-                                    ? 'Customer location'
+                                    ? 'Location on the map'
                                     : dropAddress,
                                 style: AppTextStyles.titleMedium,
                                 maxLines: 2,

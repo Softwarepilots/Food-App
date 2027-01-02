@@ -35,10 +35,12 @@ class TrackingMap extends StatelessWidget {
       ),
       children: [
         TileLayer(urlTemplate: AppConstants.mapTileUrl, userAgentPackageName: AppConstants.mapUserAgentPackage),
-        if (me != null && drop != null)
+        // The line runs to where the Pilot is heading: the drop, or the restaurant when the
+        // map shows only the pickup leg.
+        if (me != null && (drop ?? rest) != null)
           PolylineLayer(
             polylines: [
-              Polyline(points: [_ll(me), _ll(drop)], color: AppColors.primary.withValues(alpha: 0.5), strokeWidth: 3),
+              Polyline(points: [_ll(me), _ll((drop ?? rest)!)], color: AppColors.primary.withValues(alpha: 0.5), strokeWidth: 3),
             ],
           ),
         MarkerLayer(

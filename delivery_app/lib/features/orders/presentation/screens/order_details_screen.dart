@@ -19,6 +19,7 @@ import '../providers/my_deliveries_provider.dart';
 import '../widgets/order_details_widgets.dart';
 import '../widgets/order_support_card.dart';
 import '../widgets/pickup_actions.dart';
+import '../widgets/navigate_sheet.dart';
 import '../widgets/tracking_map.dart';
 
 /// Order Details for one of the Pilot's deliveries (#42). Prefers the copy in
@@ -145,6 +146,8 @@ class _Details extends ConsumerWidget {
                   const SizedBox(height: 12),
                   _MapPreview(
                     tracking: tracking,
+                    pickupLeg:
+                        currentLeg(order.status) == NavigateTarget.restaurant,
                     onTap: () => context.push(RoutePaths.deliveryMap(order.id)),
                   ),
                 ],
@@ -187,7 +190,14 @@ class _MapPreview extends StatelessWidget {
   final AsyncValue<OrderTrackingModel> tracking;
   final VoidCallback onTap;
 
-  const _MapPreview({required this.tracking, required this.onTap});
+  /// Before pickup only the restaurant is pinned; the customer's pin comes after.
+  final bool pickupLeg;
+
+  const _MapPreview({
+    required this.tracking,
+    required this.onTap,
+    required this.pickupLeg,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -205,8 +215,8 @@ class _MapPreview extends StatelessWidget {
                 onTap: onTap,
                 child: AbsorbPointer(
                   child: TrackingMap(
-                    restaurant: t?.restaurant,
-                    delivery: t?.delivery,
+                    restaurant: pickupLeg ? t?.restaurant : null,
+                    delivery: pickupLeg ? null : t?.delivery,
                     rider: t?.rider,
                   ),
                 ),

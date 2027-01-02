@@ -9,11 +9,11 @@ import '../../../../core/error/failure.dart';
 import '../../../../core/providers/order_sounds.dart';
 import '../../../../core/router/route_paths.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/utils/formatters.dart';
 import '../../../../core/widgets/empty_view.dart';
 import '../../../../core/widgets/error_view.dart';
 import '../../../../core/widgets/loading_indicator.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../earnings/presentation/widgets/incentive_home_widgets.dart';
 import '../../../earnings/presentation/widgets/incentive_widgets.dart';
 import '../../../earnings/data/datasources/earnings_remote_datasource.dart';
 import '../../../earnings/presentation/providers/earnings_provider.dart';
@@ -132,6 +132,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     }
 
+    final user = ref.watch(authProvider).user;
+    final name = user?.fullName.isNotEmpty == true
+        ? user!.fullName
+        : (profile?.fullName ?? '');
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -139,9 +144,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         body: Column(
           children: [
             HomeHeader(
+              name: name,
+              status: profile?.status ?? PartnerStatus.offline,
+              isUpdating: _isToggling || profile == null,
+              onStatusChanged: _setOnline,
               unreadCount: unread,
-              onMenu: () => context.go(RoutePaths.more),
               onNotifications: () => context.push(RoutePaths.notifications),
+              onSupport: () => context.go(RoutePaths.support),
+              onProfile: () => context.push(RoutePaths.profile),
             ),
             Expanded(child: body),
           ],
@@ -151,7 +161,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildDashboard(PartnerProfileModel profile) {
-    final user = ref.watch(authProvider).user;
     final available = ref.watch(availableOrdersProvider);
     final active = ref
         .watch(myDeliveriesProvider)
@@ -159,25 +168,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         // Riding to the restaurant (ready_for_pickup, mine) counts as active too.
         .where((o) => o.awaitingPickup || o.status == OrderStatus.outForDelivery)
         .firstOrNull;
-    final earnings = ref
-        .watch(earningsProvider(EarningsPeriod.month))
-        .valueOrNull;
-    final name = user?.fullName.isNotEmpty == true
-        ? user!.fullName
-        : profile.fullName;
+    final today = ref.watch(earningsProvider(EarningsPeriod.today));
+    final earnedToday = today.valueOrNull?.total;
+    final completedToday = today.valueOrNull?.deliveries;
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
       children: [
-        HomeProfileCard(
-          name: name.isEmpty ? 'Pilot' : name,
-          pilotCode: user?.pilotCode ?? '—',
-          profile: profile,
-          onTap: () => context.push(RoutePaths.profile),
-        ),
-        if (active != null) ...[
+        if (!profile.isVerified) ...[
+          const NotVerifiedNotice(),
           const SizedBox(height: 12),
+        ],
+        if (active != null) ...[
           ActiveDeliveryCard(
             order: active,
             onTap: () => context.push(
@@ -185,65 +188,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               extra: active,
             ),
           ),
+          const SizedBox(height: 12),
         ],
+        DailyGuaranteeCard(onTap: () => context.push(RoutePaths.incentives)),
+        const SizedBox(height: 12),
+        TodayEarningsCard(
+          earned: earnedToday,
+          failure: today.hasError && !today.hasValue
+              ? Failure.fromException(today.error!)
+              : null,
+          onViewDetails: () => context.go(RoutePaths.earnings),
+        ),
         const SizedBox(height: 12),
         PendingOrdersCard(
           count: available.isOnline ? available.orders.length : null,
           onTap: () => context.push(RoutePaths.available),
         ),
         const SizedBox(height: 12),
-        GoOnlineCard(
-          status: profile.status,
-          isUpdating: _isToggling,
-          onChanged: _setOnline,
+        IncentiveSection(
+          title: 'Daily Incentive Highlights',
+          icon: Icons.star_rounded,
+          onTap: () => context.push(RoutePaths.incentives),
+          child: const IncentiveHighlight(),
         ),
         const SizedBox(height: 12),
-        DailyGuaranteeCard(onTap: () => context.push(RoutePaths.incentives)),
-        const SizedBox(height: 12),
-        HomeStatsRow(
-          rating: profile.ratingAvg.toStringAsFixed(1),
-          deliveries: '${profile.totalDeliveries}',
-          earnings: earnings == null
-              ? '—'
-              : Formatters.currency(earnings.total),
+        HomeRateCardSection(
+          earnedToday: earnedToday,
+          completedToday: completedToday,
+          onOpenRateCard: () => context.push(RoutePaths.incentives),
+          onOpenConditions: () => context.push(RoutePaths.offerConditions),
         ),
         const SizedBox(height: 12),
-        HomeActionGrid(
-          actions: [
-            HomeAction(
-              icon: Icons.receipt_long_rounded,
-              label: 'My Orders',
-              onTap: () => context.push(RoutePaths.deliveries),
-            ),
-            HomeAction(
-              icon: Icons.account_balance_wallet_rounded,
-              label: 'Earnings',
-              onTap: () => context.go(RoutePaths.earnings),
-            ),
-            HomeAction(
-              icon: Icons.person_rounded,
-              label: 'Profile',
-              onTap: () => context.push(RoutePaths.profile),
-            ),
-            HomeAction(
-              icon: Icons.headset_mic_rounded,
-              label: 'Support',
-              onTap: () => context.go(RoutePaths.support),
-            ),
-            HomeAction(
-              icon: Icons.notifications_rounded,
-              label: 'Notifications',
-              onTap: () => context.push(RoutePaths.notifications),
-            ),
-            HomeAction(
-              icon: Icons.settings_rounded,
-              label: 'More',
-              onTap: () => context.go(RoutePaths.more),
-            ),
-          ],
+        IncentiveSection(
+          title: 'Important Conditions',
+          icon: Icons.info_rounded,
+          onTap: () => context.push(RoutePaths.offerConditions),
+          child: const ImportantConditionsList(),
         ),
-        const SizedBox(height: 14),
-        const DeliveringHappinessBanner(),
       ],
     );
   }

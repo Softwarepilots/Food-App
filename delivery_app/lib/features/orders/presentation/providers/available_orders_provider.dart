@@ -174,6 +174,25 @@ class AvailableOrdersNotifier extends Notifier<AvailableOrdersState> {
     await ref.read(myDeliveriesProvider.notifier).refresh();
     return accepted;
   }
+
+  /// The Pilot denied the order (#127): it leaves the board and Home's Pending Orders count
+  /// at once. A failure is ignored: a 404 means it's gone already, and the request's local
+  /// decline still keeps it from popping up again this session.
+  Future<void> decline(String orderId) async {
+    state = state.copyWith(
+      orders: [
+        for (final order in state.orders)
+          if (order.id != orderId) order,
+      ],
+    );
+    try {
+      await ref
+          .read(deliveryOrderRemoteDataSourceProvider)
+          .declineOrder(orderId);
+    } catch (_) {
+      // See above.
+    }
+  }
 }
 
 final availableOrdersProvider =

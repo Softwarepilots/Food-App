@@ -110,6 +110,18 @@ void main() {
     expect(order.customerName, 'Asha');
   });
 
+  test('declineOrder posts #127', () async {
+    final adapter = _FakeAdapter(200, {
+      'success': true,
+      'data': {'declined': true},
+    });
+
+    await _datasource(adapter).declineOrder('o-1');
+
+    final req = adapter.requests.single;
+    expect([req.method, req.path], ['POST', '/delivery/orders/o-1/decline/']);
+  });
+
   test('an order another rider took (409) is a ServerException', () async {
     final adapter = _FakeAdapter(409, {
       'success': false,

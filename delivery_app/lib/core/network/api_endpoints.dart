@@ -63,6 +63,10 @@ class ApiEndpoints {
   static String acceptOrder(String orderId) =>
       '/delivery/orders/$orderId/accept/';
 
+  /// #127 POST - the Pilot denied the New Order Request: #40 stops offering it to them.
+  static String declineOrder(String orderId) =>
+      '/delivery/orders/$orderId/decline/';
+
   /// #124 POST - the Pilot is at the restaurant (the Partner app shows "has arrived").
   static String arrivedAtRestaurant(String orderId) =>
       '/delivery/orders/$orderId/arrived/';

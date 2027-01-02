@@ -59,6 +59,12 @@ class DeliveryOrderRemoteDataSource {
     return OrderModel.fromJson(res.data!['data'] as Map<String, dynamic>);
   });
 
+  /// #127 POST /delivery/orders/{id}/decline/ → the server no longer lists the order on #40
+  /// for this Pilot, nor alerts them about it. 404 = it's gone already (taken or cancelled).
+  Future<void> declineOrder(String orderId) => apiCall(() async {
+    await _dio.post<Map<String, dynamic>>(ApiEndpoints.declineOrder(orderId));
+  });
+
   /// #124 POST /delivery/orders/{id}/arrived/ `{latitude, longitude}` → the order with
   /// `rider_arrived_at` set (repeat taps are harmless). The point must be near the restaurant,
   /// else 409 `too_far` ("You're 1.2 km from the restaurant..."). Already picked up or

@@ -38,8 +38,9 @@ class NewOrderAlertState extends Equatable {
 }
 
 /// Decides which open order (#40) pops up as a New Order Request. Lives for the whole
-/// session (not autoDispose) so declined orders stay declined while the app is open;
-/// the server has no "decline", so a restart may show them once more.
+/// session (not autoDispose) so declined orders stay declined while the app is open. A
+/// decline is also sent to the server (#127), which then stops listing the order for this
+/// Pilot, so it stays declined after a restart too.
 class NewOrderAlertNotifier extends Notifier<NewOrderAlertState> {
   @override
   NewOrderAlertState build() => const NewOrderAlertState();

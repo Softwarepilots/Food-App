@@ -10,6 +10,7 @@ import 'package:garuda_delivery/features/orders/presentation/screens/new_order_r
 import 'package:garuda_delivery/features/orders/presentation/widgets/new_order_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:garuda_delivery/core/constants/app_constants.dart';
+import 'package:garuda_delivery/core/router/route_paths.dart';
 import 'package:garuda_delivery/core/providers/order_sounds.dart';
 import 'package:go_router/go_router.dart';
 
@@ -173,6 +174,53 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Deny declines every shown order on the server and goes Home even with nothing to pop',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      _declinedOnServer.clear();
+      final orders = [_order('1', pin: false), _order('2', pin: false)];
+      // Opened as the first page (e.g. from a link): there is nothing under it to pop.
+      final router = GoRouter(
+        initialLocation: '/request',
+        routes: [
+          GoRoute(
+            path: RoutePaths.home,
+            builder: (_, _) => const Scaffold(body: Text('Home page')),
+          ),
+          GoRoute(
+            path: '/request',
+            builder: (_, _) =>
+                NewOrderRequestScreen(orderId: '1', orders: orders),
+          ),
+        ],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          availableOrdersProvider.overrideWith(_NoBoard.new),
+          pilotPositionProvider.overrideWith((ref) async => null),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Deny'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Home page'), findsOneWidget);
+      expect(_declinedOnServer, ['1', '2']);
+      expect(container.read(newOrderAlertProvider).declinedIds, {'1', '2'});
+    },
+  );
+
   testWidgets('not accepted in 40 s: the request closes itself as a deny', (
     tester,
   ) async {
@@ -222,10 +270,17 @@ void main() {
       findsOneWidget,
     );
     expect(container.read(newOrderAlertProvider).declinedIds, {'1'});
+    expect(_declinedOnServer, contains('1'));
   });
 }
+
+/// Orders the screen sent to #127, across the tests that use [_NoBoard].
+final _declinedOnServer = <String>[];
 
 class _NoBoard extends AvailableOrdersNotifier {
   @override
   AvailableOrdersState build() => const AvailableOrdersState();
+
+  @override
+  Future<void> decline(String orderId) async => _declinedOnServer.add(orderId);
 }

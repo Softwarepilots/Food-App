@@ -14,7 +14,7 @@ void main() {
     final order = OrderModel.fromJson({
       'id': 'o1',
       'order_number': 'GD1',
-      'status': 'ready_for_pickup',
+      'status': 'out_for_delivery',
       'customer_name': 'aravind',
       'delivery_address_text': '20, Nehru Nagar, Karaikal',
     });
@@ -38,5 +38,34 @@ void main() {
     expect(address.width, greaterThan(100));
     final copy = tester.getSize(find.widgetWithText(OutlinedButton, 'Copy'));
     expect(copy.width, lessThan(150));
+  });
+
+  testWidgets('before pickup the drop address stays hidden', (tester) async {
+    final order = OrderModel.fromJson({
+      'id': 'o1',
+      'order_number': 'GD1',
+      'status': 'ready_for_pickup',
+      'customer_name': 'aravind',
+      'delivery_address_text': '20, Nehru Nagar, Karaikal',
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: CustomerAddressCard(
+            order: order,
+            onCopy: () {},
+            onCall: () {},
+            onChat: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('20, Nehru Nagar, Karaikal'), findsNothing);
+    expect(find.text('Shown after you pick up the order'), findsOneWidget);
+    expect(find.text('Copy'), findsNothing);
+    expect(find.text('aravind'), findsOneWidget);
   });
 }

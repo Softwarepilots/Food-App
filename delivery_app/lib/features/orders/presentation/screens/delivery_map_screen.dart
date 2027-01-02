@@ -33,18 +33,9 @@ class DeliveryMapScreen extends ConsumerStatefulWidget {
 class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
   bool _isDelivering = false;
 
-  /// Navigate: pick the restaurant (pickup) or the customer (drop), then hand off to
-  /// Google Maps with the Pilot's vehicle as the travel mode.
-  Future<void> _navigate(OrderTrackingModel t) async {
-    final target = await showNavigateSheet(
-      context,
-      hasRestaurant: t.restaurant != null,
-      hasCustomer: t.delivery != null,
-    );
-    if (target == null || !mounted) return;
-    final point = target == NavigateTarget.restaurant
-        ? t.restaurant!
-        : t.delivery!;
+  /// Navigate: straight to Google Maps for the current leg (the restaurant before pickup,
+  /// then the customer), with the Pilot's vehicle as the travel mode.
+  Future<void> _navigate(MapPointModel point) async {
     final vehicle = ref.read(myPartnerProfileProvider).valueOrNull?.vehicleType;
     final messenger = ScaffoldMessenger.of(context);
     var opened = false;
@@ -117,7 +108,10 @@ class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
           final me = gps != null
               ? MapPointModel(latitude: gps.latitude, longitude: gps.longitude)
               : t.rider;
-          final destination = t.delivery;
+          // Only the leg the Pilot is on: the customer's pin appears after pickup.
+          final leg = currentLeg(order?.status);
+          final pickupLeg = leg == NavigateTarget.restaurant;
+          final target = legPoint(t, leg);
           final phone = order?.customerPhone ?? '';
           return Column(
             children: [
@@ -126,8 +120,8 @@ class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
                   children: [
                     Positioned.fill(
                       child: TrackingMap(
-                        restaurant: t.restaurant,
-                        delivery: destination,
+                        restaurant: pickupLeg ? t.restaurant : null,
+                        delivery: pickupLeg ? null : t.delivery,
                         rider: me,
                       ),
                     ),
@@ -143,8 +137,16 @@ class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
                 ),
               ),
               DeliveryMapPanel(
-                etaMinutes: order?.minutesUntilEstimatedDelivery(),
-                dropAddress: order?.deliveryAddressText ?? '',
+                etaMinutes: pickupLeg
+                    ? null
+                    : order?.minutesUntilEstimatedDelivery(),
+                dropAddress: pickupLeg
+                    ? [
+                        order?.restaurantName ?? '',
+                        order?.restaurantAddress ?? '',
+                      ].where((s) => s.isNotEmpty).join(', ')
+                    : order?.deliveryAddressText ?? '',
+                destinationLabel: pickupLeg ? 'Pick up at' : 'Drop at',
                 sharing: sharing,
                 isThisOrder: sharing.orderId == orderId,
                 onAllow: () async {
@@ -156,9 +158,7 @@ class _DeliveryMapScreenState extends ConsumerState<DeliveryMapScreen> {
                 onCall: phone.isEmpty
                     ? null
                     : () => launchUrl(Uri(scheme: 'tel', path: phone)),
-                onNavigate: t.restaurant == null && destination == null
-                    ? null
-                    : () => _navigate(t),
+                onNavigate: target == null ? null : () => _navigate(target),
                 onChat: () => context.push(
                   RoutePaths.deliveryChat(orderId),
                   extra: (order?.customerName.isEmpty ?? true)

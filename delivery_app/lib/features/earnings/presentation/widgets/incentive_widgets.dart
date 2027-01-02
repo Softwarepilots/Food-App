@@ -73,7 +73,8 @@ class IncentiveSection extends StatelessWidget {
   }
 }
 
-/// "Daily Minimum Guarantee ₹400 — Earn more with Garuda!" (Home and the rate card).
+/// "Daily Minimum Guarantee ₹400 — Earn more with Garuda!" with the Pilot artwork on the
+/// right (Home and the rate card).
 class DailyGuaranteeCard extends StatelessWidget {
   final VoidCallback? onTap;
 
@@ -84,49 +85,80 @@ class DailyGuaranteeCard extends StatelessWidget {
     return Material(
       color: AppColors.cream,
       borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
         child: Container(
-          padding: const EdgeInsets.all(16),
+          height: 120,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.secondary),
           ),
-          child: Row(
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              const Icon(
-                Icons.verified_user_rounded,
-                size: 44,
-                color: AppColors.secondaryDark,
+              Align(
+                alignment: Alignment.centerRight,
+                child: FractionallySizedBox(
+                  widthFactor: 0.5,
+                  heightFactor: 1,
+                  child: Image.asset(
+                    'assets/images/pilot_hero.jpg',
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(-0.2, 0),
+                  ),
+                ),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              // Fades the artwork into the cream card under the text.
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      AppColors.cream,
+                      AppColors.cream,
+                      Colors.transparent,
+                    ],
+                    stops: [0.0, 0.5, 0.75],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
                   children: [
-                    Text(
-                      'Daily Minimum Guarantee',
-                      style: AppTextStyles.bodyMedium,
+                    const Icon(
+                      Icons.verified_user_rounded,
+                      size: 44,
+                      color: AppColors.secondaryDark,
                     ),
-                    Text(
-                      Formatters.currency(IncentiveRateCard.dailyGuarantee),
-                      style: AppTextStyles.headlineLarge.copyWith(
-                        color: AppColors.primary,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Daily Minimum Guarantee',
+                            style: AppTextStyles.bodyMedium,
+                          ),
+                          Text(
+                            Formatters.currency(
+                              IncentiveRateCard.dailyGuarantee,
+                            ),
+                            style: AppTextStyles.headlineLarge.copyWith(
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          Text(
+                            'Earn more with Garuda!',
+                            style: AppTextStyles.bodySmall,
+                          ),
+                        ],
                       ),
-                    ),
-                    Text(
-                      'Earn more with Garuda!',
-                      style: AppTextStyles.bodySmall,
                     ),
                   ],
                 ),
               ),
-              if (onTap != null)
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.primary,
-                ),
             ],
           ),
         ),

@@ -85,10 +85,15 @@ class _NewOrderRequestScreenState extends ConsumerState<NewOrderRequestScreen> {
   }
 
   void _deny(List<OrderModel> orders) {
+    final board = ref.read(availableOrdersProvider.notifier);
     for (final order in orders) {
       _alerts.decline(order.id);
+      unawaited(
+        board.decline(order.id),
+      ); // #127: the server stops offering it to this Pilot
     }
-    context.pop();
+    // Opened straight from a link (nothing under it): go Home instead of a pop that can't.
+    context.canPop() ? context.pop() : context.go(RoutePaths.home);
   }
 
   /// Accepts each order in turn. The first failing stops everything (cash limit, someone else

@@ -11,6 +11,7 @@ import '../../../../core/widgets/pilot_app_bar.dart';
 import '../../data/datasources/earnings_remote_datasource.dart';
 import '../../data/incentive_rate_card.dart';
 import '../providers/earnings_provider.dart';
+import '../widgets/incentive_home_widgets.dart';
 import '../widgets/incentive_widgets.dart';
 
 /// Rate Card & Incentives: the Daily Minimum Guarantee, today's order earning against it,
@@ -47,7 +48,7 @@ class IncentivesScreen extends ConsumerWidget {
           children: [
             const DailyGuaranteeCard(),
             const SizedBox(height: 12),
-            _TodayCard(
+            TodayEarningsCard(
               earned: earned,
               failure: today.hasError && !today.hasValue
                   ? Failure.fromException(today.error!)
@@ -55,37 +56,10 @@ class IncentivesScreen extends ConsumerWidget {
               onViewDetails: () => context.go(RoutePaths.earnings),
             ),
             const SizedBox(height: 12),
-            IncentiveSection(
+            const IncentiveSection(
               title: 'Daily Incentive Highlights',
               icon: Icons.star_rounded,
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.rocket_launch_rounded,
-                    size: 36,
-                    color: AppColors.primary,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        text: 'Earn up to ',
-                        style: AppTextStyles.bodyLarge,
-                        children: [
-                          TextSpan(
-                            text:
-                                '${Formatters.currency(IncentiveRateCard.maxDailyExtra)} extra',
-                            style: AppTextStyles.titleLarge.copyWith(
-                              color: AppColors.primary,
-                            ),
-                          ),
-                          const TextSpan(text: ' with more orders today!'),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              child: IncentiveHighlight(),
             ),
             const SizedBox(height: 12),
             IncentiveSection(
@@ -115,19 +89,10 @@ class IncentivesScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 12),
-            IncentiveSection(
+            const IncentiveSection(
               title: 'Important Conditions',
               icon: Icons.info_rounded,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final line in IncentiveRateCard.importantConditions)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text('•  $line', style: AppTextStyles.bodyMedium),
-                    ),
-                ],
-              ),
+              child: ImportantConditionsList(),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
@@ -137,66 +102,6 @@ class IncentivesScreen extends ConsumerWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _TodayCard extends StatelessWidget {
-  final double? earned;
-  final Failure? failure;
-  final VoidCallback onViewDetails;
-
-  const _TodayCard({
-    required this.earned,
-    required this.failure,
-    required this.onViewDetails,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.account_balance_wallet_rounded,
-            size: 36,
-            color: AppColors.primary,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Your Order Earnings today',
-                  style: AppTextStyles.bodyMedium,
-                ),
-                Text(
-                  failure != null
-                      ? failure!.message
-                      : earned == null
-                      ? '—'
-                      : Formatters.currency(earned!),
-                  style: failure != null
-                      ? AppTextStyles.bodySmall.copyWith(color: AppColors.error)
-                      : AppTextStyles.headlineLarge,
-                ),
-              ],
-            ),
-          ),
-          FilledButton(
-            onPressed: onViewDetails,
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-            child: const Text('View Details'),
-          ),
-        ],
       ),
     );
   }
