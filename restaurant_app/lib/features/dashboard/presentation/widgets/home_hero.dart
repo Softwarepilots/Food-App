@@ -355,6 +355,10 @@ class StatusPill extends StatelessWidget {
     final online = approved && restaurant.isAcceptingOrders;
     // Switched on but outside today's business hours: customers see "Closed", so say so here.
     final outsideHours = online && restaurant.displayStatus == 'closed';
+    // Additional Options (#133): say why it's closed instead of "Outside hours".
+    final now = DateTime.now();
+    final closedFor = restaurant.closedUntil?.isAfter(now) ?? false;
+    final busy = restaurant.busyUntil?.isAfter(now) ?? false;
     final (label, color, icon) = !approved
         ? (
             restaurant.displayStatus.isNotEmpty
@@ -363,6 +367,10 @@ class StatusPill extends StatelessWidget {
             AppColors.warning,
             Icons.hourglass_top_rounded,
           )
+        : online && closedFor
+        ? ('Temporarily closed', AppColors.warning, Icons.pause_circle_rounded)
+        : online && busy
+        ? ('Busy', AppColors.warning, Icons.bolt_rounded)
         : outsideHours
         ? ('Outside hours', AppColors.warning, Icons.schedule_rounded)
         : online

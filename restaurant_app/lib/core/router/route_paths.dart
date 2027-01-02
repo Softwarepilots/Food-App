@@ -45,6 +45,14 @@ class RoutePaths {
   static const String orderDetailPattern = '/orders/:id';
   static const String businessHours = '/business-hours';
 
+  /// Business Hours → Additional Options; extra: the restaurant id.
+  static const String additionalOptions = '/business-hours/options';
+
+  /// Holiday Schedule (`holidays`) or Special Timings; extra: the restaurant id.
+  static const String specialDaysPattern = '/business-hours/options/:kind';
+  static String specialDays({required bool holidays}) =>
+      '/business-hours/options/${holidays ? 'holidays' : 'timings'}';
+
   /// Map picker (extra: the starting `PickedLocation?`); pops the chosen one. Reachable from
   /// Setup too, before the restaurant exists.
   static const String locationPicker = '/location-picker';

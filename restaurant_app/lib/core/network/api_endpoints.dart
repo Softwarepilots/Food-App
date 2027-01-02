@@ -75,6 +75,19 @@ class ApiEndpoints {
   /// #35 GET / #36 PUT /restaurants/{id}/business-hours/ - weekly hours.
   static String businessHours(String id) => '/restaurants/$id/business-hours/';
 
+  /// #128 GET / #129 PUT /restaurants/{id}/schedule/ - meal slots + open weekdays (0019).
+  static String restaurantSchedule(String id) => '/restaurants/$id/schedule/';
+
+  /// #130 GET /restaurants/{id}/special-days/ - holidays and special timings from today on.
+  static String specialDays(String id) => '/restaurants/$id/special-days/';
+
+  /// #131 PUT / #132 DELETE one date ("2027-01-14").
+  static String specialDay(String id, String day) =>
+      '/restaurants/$id/special-days/$day/';
+
+  /// #133 PATCH /restaurants/{id}/pause/ - Busy Mode and Temporary Closure.
+  static String restaurantPause(String id) => '/restaurants/$id/pause/';
+
   /// #53 GET / #54 POST (multipart) /restaurants/{id}/documents/ - FSSAI, PAN and GSTIN proofs.
   static String restaurantDocuments(String id) => '/restaurants/$id/documents/';
 

@@ -8,9 +8,9 @@ import '../../../../core/network/dio_client.dart';
 import '../../../../core/storage/api_cache.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/datasources/restaurant_remote_datasource.dart';
-import '../../data/models/business_hours_model.dart';
 import '../../data/models/restaurant_document_model.dart';
 import '../../data/models/restaurant_model.dart';
+import '../../data/models/schedule_model.dart';
 
 final restaurantRemoteDataSourceProvider = Provider<RestaurantRemoteDataSource>((ref) {
   return RestaurantRemoteDataSource(ref.watch(dioProvider), cache: ref.watch(apiCacheProvider));
@@ -161,30 +161,77 @@ class MyRestaurantNotifier extends AsyncNotifier<RestaurantModel?> {
         .updateDeliveryRadius(restaurantId: current.id, km: km);
     state = AsyncValue.data(updated);
   }
-}
 
-final myRestaurantProvider = AsyncNotifierProvider<MyRestaurantNotifier, RestaurantModel?>(MyRestaurantNotifier.new);
+  /// #133 Busy Mode: stop new orders for [minutes] (null = back to normal now). Throws on
+  /// failure; the server's copy replaces the restaurant once saved.
+  Future<void> setBusy(int? minutes) => _pause({'busy_minutes'}, busyMinutes: minutes);
 
-class BusinessHoursNotifier extends FamilyAsyncNotifier<List<BusinessHoursEntry>, String> {
-  @override
-  FutureOr<List<BusinessHoursEntry>> build(String restaurantId) {
-    final dataSource = ref.watch(restaurantRemoteDataSourceProvider);
-    return cachedThenFresh(
-      ref,
-      cached: dataSource.cachedBusinessHours(restaurantId),
-      fetch: () => dataSource.getBusinessHours(restaurantId),
-      onFresh: (fresh) => state = AsyncValue.data(fresh),
-    );
-  }
+  /// #133 Temporary Closure until [until] (null = reopen now).
+  Future<void> setClosedUntil(DateTime? until) => _pause({'closed_until'}, closedUntil: until);
 
-  Future<void> save(List<BusinessHoursEntry> entries) async {
-    final updated = await ref.read(restaurantRemoteDataSourceProvider).updateBusinessHours(arg, entries);
+  Future<void> _pause(Set<String> fields, {int? busyMinutes, DateTime? closedUntil}) async {
+    final current = state.value;
+    if (current == null) return;
+    final updated = await ref
+        .read(restaurantRemoteDataSourceProvider)
+        .setPause(current.id, fields: fields, busyMinutes: busyMinutes, closedUntil: closedUntil);
     state = AsyncValue.data(updated);
   }
 }
 
-final businessHoursProvider = AsyncNotifierProvider.family<BusinessHoursNotifier, List<BusinessHoursEntry>, String>(
-  BusinessHoursNotifier.new,
+final myRestaurantProvider = AsyncNotifierProvider<MyRestaurantNotifier, RestaurantModel?>(MyRestaurantNotifier.new);
+
+/// Business Hours (#128): meal slots + open weekdays. The last saved reply shows first.
+class ScheduleNotifier extends FamilyAsyncNotifier<ScheduleModel, String> {
+  @override
+  FutureOr<ScheduleModel> build(String restaurantId) {
+    final dataSource = ref.watch(restaurantRemoteDataSourceProvider);
+    return cachedThenFresh(
+      ref,
+      cached: dataSource.cachedSchedule(restaurantId),
+      fetch: () => dataSource.getSchedule(restaurantId),
+      onFresh: (fresh) => state = AsyncValue.data(fresh),
+    );
+  }
+
+  /// #129. Throws on failure (the screen shows it); state changes only once saved. The
+  /// restaurant is refetched so Home's Open / Outside hours pill follows the new slots.
+  Future<void> save(ScheduleModel schedule) async {
+    final updated = await ref.read(restaurantRemoteDataSourceProvider).saveSchedule(arg, schedule);
+    state = AsyncValue.data(updated);
+    unawaited(ref.read(myRestaurantProvider.notifier).refresh());
+  }
+}
+
+final scheduleProvider = AsyncNotifierProvider.family<ScheduleNotifier, ScheduleModel, String>(
+  ScheduleNotifier.new,
+);
+
+/// Holiday Schedule + Special Timings (#130-#132), soonest first. Not cached: dates move on.
+class SpecialDaysNotifier extends AutoDisposeFamilyAsyncNotifier<List<SpecialDayModel>, String> {
+  @override
+  Future<List<SpecialDayModel>> build(String restaurantId) =>
+      ref.watch(restaurantRemoteDataSourceProvider).getSpecialDays(restaurantId);
+
+  /// #131: add or replace a date. Throws on failure.
+  Future<void> save(SpecialDayModel day) async {
+    final saved = await ref.read(restaurantRemoteDataSourceProvider).saveSpecialDay(arg, day);
+    final rest = [...?state.valueOrNull]..removeWhere((d) => d.day == saved.day);
+    state = AsyncValue.data([...rest, saved]..sort((a, b) => a.day.compareTo(b.day)));
+    unawaited(ref.read(myRestaurantProvider.notifier).refresh());
+  }
+
+  /// #132. Throws on failure.
+  Future<void> remove(DateTime day) async {
+    await ref.read(restaurantRemoteDataSourceProvider).deleteSpecialDay(arg, day);
+    state = AsyncValue.data([...?state.valueOrNull]..removeWhere((d) => d.day == day));
+    unawaited(ref.read(myRestaurantProvider.notifier).refresh());
+  }
+}
+
+final specialDaysProvider =
+    AsyncNotifierProvider.autoDispose.family<SpecialDaysNotifier, List<SpecialDayModel>, String>(
+  SpecialDaysNotifier.new,
 );
 
 /// Profile → GST / Documents (#53): the owner's FSSAI / PAN / GSTIN rows and their admin

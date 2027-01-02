@@ -8,6 +8,7 @@ import '../../../../core/storage/api_cache.dart';
 import '../models/business_hours_model.dart';
 import '../models/restaurant_document_model.dart';
 import '../models/restaurant_model.dart';
+import '../models/schedule_model.dart';
 
 class RestaurantRemoteDataSource {
   RestaurantRemoteDataSource(this._dio, {ApiCache? cache}) : _cache = cache ?? ApiCache.memory();
@@ -157,6 +158,72 @@ class RestaurantRemoteDataSource {
     _cache.write(ApiEndpoints.businessHours(restaurantId), res.data);
     return _parseHours(res.data!);
   });
+
+  /// The last #128 reply for [restaurantId]; null when nothing is saved.
+  ScheduleModel? cachedSchedule(String restaurantId) =>
+      _cache.read(ApiEndpoints.restaurantSchedule(restaurantId), _parseSchedule);
+
+  /// #128 GET /restaurants/{id}/schedule/ → the meal slots and open weekdays.
+  Future<ScheduleModel> getSchedule(String restaurantId) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.restaurantSchedule(restaurantId));
+    _cache.write(ApiEndpoints.restaurantSchedule(restaurantId), res.data);
+    return _parseSchedule(res.data!);
+  });
+
+  /// #129 PUT /restaurants/{id}/schedule/ `{ open_days, slots: [4] }` → the saved schedule.
+  /// No slot switched on, or closing before opening → [ValidationException].
+  Future<ScheduleModel> saveSchedule(String restaurantId, ScheduleModel schedule) => apiCall(() async {
+    final res = await _dio.put<Map<String, dynamic>>(
+      ApiEndpoints.restaurantSchedule(restaurantId),
+      data: schedule.toJson(),
+    );
+    _cache.write(ApiEndpoints.restaurantSchedule(restaurantId), res.data);
+    return _parseSchedule(res.data!);
+  });
+
+  /// #130 GET /restaurants/{id}/special-days/ → holidays and special timings, soonest first.
+  Future<List<SpecialDayModel>> getSpecialDays(String restaurantId) => apiCall(() async {
+    final res = await _dio.get<Map<String, dynamic>>(ApiEndpoints.specialDays(restaurantId));
+    return [
+      for (final json in res.data!['data'] as List<dynamic>)
+        SpecialDayModel.fromJson(json as Map<String, dynamic>),
+    ];
+  });
+
+  /// #131 PUT /restaurants/{id}/special-days/{day}/ → the saved date (added or replaced).
+  Future<SpecialDayModel> saveSpecialDay(String restaurantId, SpecialDayModel day) => apiCall(() async {
+    final res = await _dio.put<Map<String, dynamic>>(
+      ApiEndpoints.specialDay(restaurantId, SpecialDayModel.dayKey(day.day)),
+      data: day.toJson(),
+    );
+    return SpecialDayModel.fromJson(res.data!['data'] as Map<String, dynamic>);
+  });
+
+  /// #132 DELETE /restaurants/{id}/special-days/{day}/: the usual hours apply again.
+  Future<void> deleteSpecialDay(String restaurantId, DateTime day) => apiCall(() async {
+    await _dio.delete<Map<String, dynamic>>(ApiEndpoints.specialDay(restaurantId, SpecialDayModel.dayKey(day)));
+  });
+
+  /// #133 PATCH /restaurants/{id}/pause/ → the updated restaurant. Send [busyMinutes] and/or
+  /// [closedUntil] (only the keys given in [fields]); null ends that pause.
+  Future<RestaurantModel> setPause(
+    String restaurantId, {
+    required Set<String> fields,
+    int? busyMinutes,
+    DateTime? closedUntil,
+  }) => apiCall(() async {
+    final res = await _dio.patch<Map<String, dynamic>>(
+      ApiEndpoints.restaurantPause(restaurantId),
+      data: {
+        if (fields.contains('busy_minutes')) 'busy_minutes': busyMinutes,
+        if (fields.contains('closed_until')) 'closed_until': closedUntil?.toUtc().toIso8601String(),
+      },
+    );
+    return _savedRestaurant(res.data!);
+  });
+
+  static ScheduleModel _parseSchedule(Map<String, dynamic> body) =>
+      ScheduleModel.fromJson(body['data'] as Map<String, dynamic>);
 
   /// #53 GET /restaurants/{id}/documents/ → the owner's FSSAI / PAN / GSTIN documents
   /// (`restaurant_documents` rows) with short-lived signed `file_url`s.

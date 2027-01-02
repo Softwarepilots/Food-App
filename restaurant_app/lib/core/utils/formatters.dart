@@ -26,6 +26,15 @@ class Formatters {
 
   static String time(DateTime dateTime) => DateFormat('h:mm a').format(dateTime.toLocal());
 
+  /// "19:00" → "07:00 PM" (Business Hours slots). "00:00" reads "12:00 AM" (midnight).
+  static String clock12(String hhmm) {
+    final parts = hhmm.split(':');
+    final h = int.tryParse(parts[0]) ?? 0;
+    final m = parts.length > 1 ? parts[1].padLeft(2, '0') : '00';
+    final h12 = h % 12 == 0 ? 12 : h % 12;
+    return '${h12.toString().padLeft(2, '0')}:$m ${h < 12 ? 'AM' : 'PM'}';
+  }
+
   static String dateTime(DateTime dateTime) => DateFormat('d MMM yyyy, h:mm a').format(dateTime.toLocal());
 
   static String relative(DateTime dateTime) {

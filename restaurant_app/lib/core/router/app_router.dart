@@ -25,7 +25,9 @@ import '../../features/restaurant/data/models/place_address_model.dart';
 import '../../features/restaurant/data/models/restaurant_model.dart';
 import '../../features/orders/presentation/providers/order_list_provider.dart';
 import '../../features/restaurant/presentation/providers/restaurant_provider.dart';
+import '../../features/restaurant/presentation/screens/additional_options_screen.dart';
 import '../../features/restaurant/presentation/screens/business_hours_screen.dart';
+import '../../features/restaurant/presentation/screens/special_days_screen.dart';
 import '../../features/restaurant/presentation/screens/location_picker_screen.dart';
 import '../../features/restaurant/presentation/screens/restaurant_profile_screen.dart';
 import '../../features/restaurant/presentation/screens/restaurant_location_screen.dart';
@@ -118,6 +120,25 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           final id = state.extra as String?;
           if (id != null) return BusinessHoursScreen(restaurantId: id);
           return _WithRestaurant(builder: (restaurant) => BusinessHoursScreen(restaurantId: restaurant.id));
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.additionalOptions,
+        builder: (context, state) {
+          final id = state.extra as String?;
+          if (id != null) return AdditionalOptionsScreen(restaurantId: id);
+          return _WithRestaurant(builder: (restaurant) => AdditionalOptionsScreen(restaurantId: restaurant.id));
+        },
+      ),
+      GoRoute(
+        path: RoutePaths.specialDaysPattern,
+        builder: (context, state) {
+          final holidays = state.pathParameters['kind'] == 'holidays';
+          final id = state.extra as String?;
+          if (id != null) return SpecialDaysScreen(restaurantId: id, holidays: holidays);
+          return _WithRestaurant(
+            builder: (restaurant) => SpecialDaysScreen(restaurantId: restaurant.id, holidays: holidays),
+          );
         },
       ),
       GoRoute(path: RoutePaths.offers, builder: (context, state) => const OffersScreen()),

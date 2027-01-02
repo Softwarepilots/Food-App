@@ -30,6 +30,10 @@ class RestaurantModel extends Equatable {
   /// not send `avg_prep_time_minutes`, and callers fall back to the DB default (30).
   final int? avgPrepTimeMinutes;
 
+  /// Temporary Closure / Busy Mode end times (#133, migration 0019); null when not paused.
+  final DateTime? closedUntil;
+  final DateTime? busyUntil;
+
   const RestaurantModel({
     required this.id,
     required this.name,
@@ -46,6 +50,8 @@ class RestaurantModel extends Equatable {
     required this.displayStatus,
     this.deliveryRadiusKm,
     this.avgPrepTimeMinutes,
+    this.closedUntil,
+    this.busyUntil,
   });
 
   factory RestaurantModel.fromJson(Map<String, dynamic> json) => RestaurantModel(
@@ -64,6 +70,8 @@ class RestaurantModel extends Equatable {
         displayStatus: json['display_status'] as String? ?? 'pending',
         deliveryRadiusKm: json['delivery_radius_km'] == null ? null : _parseDecimal(json['delivery_radius_km']),
         avgPrepTimeMinutes: (json['avg_prep_time_minutes'] as num?)?.toInt(),
+        closedUntil: DateTime.tryParse(json['closed_until'] as String? ?? '')?.toLocal(),
+        busyUntil: DateTime.tryParse(json['busy_until'] as String? ?? '')?.toLocal(),
       );
 
   bool get isApproved => approvalStatus == 'approved';
@@ -85,5 +93,7 @@ class RestaurantModel extends Equatable {
         displayStatus,
         deliveryRadiusKm,
         avgPrepTimeMinutes,
+        closedUntil,
+        busyUntil,
       ];
 }
